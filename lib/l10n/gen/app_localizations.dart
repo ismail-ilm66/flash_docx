@@ -706,6 +706,30 @@ abstract class AppLocalizations {
   /// **'Printing tips'**
   String get printTips;
 
+  /// No description provided for @printTipsDuplexShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Double-sided, flip on long edge, 100% size'**
+  String get printTipsDuplexShort;
+
+  /// No description provided for @printTipsShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Print at 100% size'**
+  String get printTipsShort;
+
+  /// No description provided for @printNoCutGuides.
+  ///
+  /// In en, this message translates to:
+  /// **'No cut guides'**
+  String get printNoCutGuides;
+
+  /// No description provided for @printSwapped.
+  ///
+  /// In en, this message translates to:
+  /// **'Front & back swapped'**
+  String get printSwapped;
+
   /// No description provided for @printCutGuidesHint.
   ///
   /// In en, this message translates to:

@@ -193,11 +193,11 @@ void main() {
     await tmp.delete(recursive: true);
   });
 
-  Future<void> setUpView(WidgetTester tester) async {
+  Future<void> setUpView(WidgetTester tester, {double textScale = 2}) async {
     tester.view
       ..physicalSize = _size
       ..devicePixelRatio = 1;
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   }
@@ -244,8 +244,8 @@ void main() {
     expect(cut, isEmpty, reason: '$screen: labels cut off at 2× font');
   }
 
-  Future<GoRouter> pumpApp(WidgetTester tester, {ThemeMode mode = ThemeMode.light, String location = Routes.home}) async {
-    await setUpView(tester);
+  Future<GoRouter> pumpApp(WidgetTester tester, {ThemeMode mode = ThemeMode.light, String location = Routes.home, double textScale = 2}) async {
+    await setUpView(tester, textScale: textScale);
     // "Share to Flash Dox" has no platform side in tests.
     tester.binding.defaultBinaryMessenger.setMockStreamHandler(
       const EventChannel('com.swtnoa.flashdox/share_in/events'),
@@ -275,6 +275,14 @@ void main() {
     for (var i = 0; i < 20; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
       await tester.pump(const Duration(milliseconds: 20));
+    }
+  }
+
+  /// [real] until [done] holds (at most ~6 s): steps that do real work
+  /// (images, files) take longer when the whole suite runs in parallel.
+  Future<void> realUntil(WidgetTester tester, bool Function() done) async {
+    for (var i = 0; i < 10 && !done(); i++) {
+      await real(tester);
     }
   }
 
@@ -508,6 +516,40 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('round 11d (ShareMore): share and print main screens fit 360 × 740 without scrolling', (tester) async {
+    final photoPath = getIt<FileStore>().newCapturePath('face_fit');
+    await tester.runAsync(() => File('test/fixtures/edges/box_colors_photo.jpg').copy(photoPath));
+    final photo = (await tester.runAsync(
+      () => getIt<CreateDocument>()(
+        mode: ScanMode.photo,
+        pages: [ScanPage(id: 'fit', documentId: '', originalPath: photoPath, edits: const PageEdits(photoWidthMm: 35, photoHeightMm: 45), order: 0)],
+        title: 'Passport photo',
+      ),
+    ))!
+        .getOrElse((f) => throw StateError('$f'));
+    final router = await pumpApp(tester, textScale: 1);
+    void fits(String screen) {
+      final more = tester.getRect(find.byType(MoreOptionsRow).last);
+      final share = tester.getRect(find.byType(PrimaryButton).last);
+      expect(more.bottom, lessThanOrEqualTo(share.top), reason: '$screen: More options above the buttons, not under them');
+      expect(more.top, greaterThanOrEqualTo(0), reason: screen);
+      expect(share.bottom, lessThanOrEqualTo(_size.height), reason: screen);
+    }
+
+    router.go(Routes.print(card.id));
+    await settle(tester);
+    fits('ID print layout');
+    router.go(Routes.photoSheet(photo.id));
+    await settle(tester);
+    fits('Passport photo sheet');
+    router.go(Routes.viewer(doc.id));
+    await settle(tester);
+    await tester.tap(find.text(l.viewerShare).first);
+    await settle(tester);
+    fits('Document share');
+    await close(tester);
+  });
+
   testWidgets('Print', (tester) async {
     final router = await pumpApp(tester);
     router.go(Routes.print(card.id));
@@ -519,7 +561,23 @@ void main() {
     expect(double.values.first, PrintOutput.pdfDoubleSided);
     expect(double.selected, PrintOutput.pdfDoubleSided);
     expect(find.text(l.printSheetTitleFronts(1, 2)), findsOneWidget);
+    // Round 11d (ShareMore): cut guides, swap and tips under More options;
+    // no tip box on the main screen.
+    expect(find.text(l.printSwapSides), findsNothing);
+    await tester.ensureVisible(find.byType(MoreOptionsRow));
+    await tester.tap(find.byType(MoreOptionsRow));
+    await settle(tester);
     expect(find.text(l.printSwapSides), findsOneWidget, reason: 'round 10, P1-4');
+    expect(find.text(l.printCutGuides), findsWidgets);
+    expectNothingCutOff(tester, 'Print, More options');
+    await tester.tap(find.text(l.printTips).last);
+    await settle(tester);
+    expectNothingCutOff(tester, 'Printing tips');
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.text(l.printSwapSides), findsNothing, reason: 'both sheets closed');
     await tester.drag(find.byType(PageView), const Offset(-300, 0));
     await settle(tester);
     expect(find.text(l.printSheetTitleBacks(2, 2, 1)), findsOneWidget);
@@ -530,6 +588,8 @@ void main() {
     await tester.binding.handlePopRoute();
     await settle(tester);
     for (final output in [l.printOutputOnePage, l.printOutputImage]) {
+      await tester.ensureVisible(find.text(output));
+      await settle(tester);
       await tester.tap(find.text(output));
       await settle(tester);
       expectNothingCutOff(tester, 'Print, $output');
@@ -619,12 +679,14 @@ void main() {
       await getIt<SignatureStore>().save(png, ink: InkColor.blue);
     });
     await pumpApp(tester, location: Routes.sign(doc.id));
-    await real(tester);
+    // The add buttons work once the page itself is loaded.
+    final add = find.widgetWithText(PrimaryButton, l.signAddSignature);
+    await realUntil(tester, () => add.evaluate().isNotEmpty && tester.widget<PrimaryButton>(add).onPressed != null);
     expect(find.text(l.signAddSignature), findsOneWidget);
     expectNothingCutOff(tester, 'Sign document');
 
     await tester.tap(find.text(l.signAddSignature));
-    await real(tester);
+    await realUntil(tester, () => find.byType(OverlayBox).evaluate().isNotEmpty);
     expect(find.byType(OverlayBox), findsOneWidget);
     final before = tester.widget<OverlayBox>(find.byType(OverlayBox)).overlay;
     final sigImage = find.descendant(of: find.byType(OverlayBox), matching: find.byType(Image));
@@ -659,13 +721,18 @@ void main() {
     expect(tester.widget<OverlayBox>(find.byType(OverlayBox)).overlay.rotation, 90, reason: 'snapped');
 
     await tester.tap(find.text(l.signAddDate));
-    await real(tester);
+    await realUntil(tester, () => find.byType(OverlayBox).evaluate().length == 2);
     expect(find.byType(OverlayBox), findsNWidgets(2));
     expectNothingCutOff(tester, 'Sign document with overlays');
 
     await tester.tap(find.text(l.enhanceDone));
-    await real(tester);
-    final saved = (await tester.runAsync(() => getIt<DocumentRepository>().get(doc.id)))!.getOrElse((f) => throw StateError('$f'));
+    // Done composes the signed page, then saves it.
+    late ScanDocument saved;
+    for (var i = 0; i < 10; i++) {
+      await real(tester);
+      saved = (await tester.runAsync(() => getIt<DocumentRepository>().get(doc.id)))!.getOrElse((f) => throw StateError('$f'));
+      if (saved.sortedPages.first.edits.overlays.length == 2) break;
+    }
     // F3: the signed page is handed to the viewer, drawn from memory.
     expect(getIt<PreviewCache>().handedOff(saved.sortedPages.first), isNotNull);
     final overlays = saved.sortedPages.first.edits.overlays;
@@ -755,9 +822,18 @@ void main() {
     expectNothingCutOff(tester, 'Print sheet');
 
     // Round 10, P1-8: PDF to print or JPG for a photo shop; 25 on A4.
-    await tester.ensureVisible(find.text(l.photoSheetJpgHint));
-    expect(find.text(l.photoSheetPdfHint), findsOneWidget);
+    await tester.ensureVisible(find.text(l.shareJpg));
+    expect(find.text(l.sharePdf), findsOneWidget);
     expect(find.text('25'), findsOneWidget);
+    // Round 11d (ShareMore): cut lines and printing tips under More options.
+    expect(find.text(l.photoPrintTip), findsNothing, reason: 'no tip box on the main screen');
+    await tester.ensureVisible(find.byType(MoreOptionsRow));
+    await tester.tap(find.byType(MoreOptionsRow));
+    await settle(tester);
+    expect(find.text(l.photoCutLinesHint), findsOneWidget);
+    expectNothingCutOff(tester, 'Print sheet, More options');
+    await tester.binding.handlePopRoute();
+    await settle(tester);
     await tester.ensureVisible(find.text(l.photoPaper4x6));
     await tester.tap(find.text(l.photoPaper4x6));
     await tester.pump();

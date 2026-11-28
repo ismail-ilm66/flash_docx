@@ -352,6 +352,50 @@ class _PhotoSheetPageState extends State<PhotoSheetPage> {
       ),
     );
 
+  /// Round 11d (design ShareMore): Cut lines · Printing tips.
+  Future<void> _openMore() {
+    final l = context.l10n;
+    final c = context.colors;
+    return AppBottomSheet.show<void>(
+      context,
+      builder: (sheet) => StatefulBuilder(
+        builder: (ctx, setSheet) => AppBottomSheet(
+          title: l.shareMoreOptions,
+          footer: PrimaryButton(label: l.commonDone, onPressed: () => Navigator.of(sheet).pop()),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: Text(l.photoCutLines, style: ctx.text.titleSmall?.copyWith(fontSize: 15, fontWeight: FontWeight.w800)),
+                subtitle: Text(l.photoCutLinesHint, style: ctx.text.bodySmall?.copyWith(color: c.muted)),
+                value: _cutLines,
+                onChanged: (v) {
+                  setState(() => _cutLines = v);
+                  setSheet(() {});
+                },
+              ),
+              Divider(height: 1, color: c.border),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(l.printTips, style: ctx.text.titleSmall?.copyWith(fontSize: 15, fontWeight: FontWeight.w800)),
+                trailing: AppIcon(AppIcons.chevronRight, size: 18, color: c.muted),
+                onTap: () => AppBottomSheet.show<void>(
+                  ctx,
+                  builder: (tips) => AppBottomSheet(
+                    title: l.printTips,
+                    footer: PrimaryButton(label: l.commonDone, onPressed: () => Navigator.of(tips).pop()),
+                    child: Text(l.photoPrintTip, style: ctx.text.bodyMedium?.copyWith(height: 1.45)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Round 11b, H5: tap the preview for a full-screen one with pinch zoom.
   void _openFull(List<PlacedItem> items) {
     Navigator.of(context, rootNavigator: true).push(
@@ -504,74 +548,22 @@ class _PhotoSheetPageState extends State<PhotoSheetPage> {
                               ],
                             ],
                           ),
-                          const SizedBox(height: Space.x2),
-                          Row(
-                            children: [
-                              Switch.adaptive(
-                                value: _cutLines,
-                                onChanged: (v) => setState(() => _cutLines = v),
-                              ),
-                              const SizedBox(width: Space.x1),
-                              Expanded(
-                                child: Text(
-                                  l.photoCutLines,
-                                  style: context.text.labelMedium,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Container(
-                            margin: const EdgeInsets.only(
-                              top: Space.x1,
-                              bottom: Space.x3,
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: Space.x3,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: c.accentSoft,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                AppIcon(
-                                  AppIcons.print,
-                                  size: 18,
-                                  color: c.accentText,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    l.photoPrintTip,
-                                    style: context.text.bodySmall?.copyWith(
-                                      height: 1.45,
-                                      color: c.text,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                          const SizedBox(height: Space.x3),
                           // Round 10, P1-8: PDF to print, or a picture for a
                           // photo shop.
                           SectionLabel(l.shareFormat, padding: const EdgeInsets.only(bottom: Space.x2)),
-                          Row(
-                            children: [
-                              for (final (i, jpg) in const [false, true].indexed) ...[
-                                if (i > 0) const SizedBox(width: Space.x2),
-                                Expanded(
-                                  child: OptionCard(
-                                    height: 56,
-                                    title: jpg ? l.shareJpg : l.sharePdf,
-                                    subtitle: jpg ? l.photoSheetJpgHint : l.photoSheetPdfHint,
-                                    selected: _jpg == jpg,
-                                    onTap: () => setState(() => _jpg = jpg),
-                                  ),
-                                ),
-                              ],
-                            ],
+                          SegmentedPills<bool>(
+                            values: const [false, true],
+                            selected: _jpg,
+                            labelOf: (jpg) => jpg ? l.shareJpg : l.sharePdf,
+                            onChanged: (jpg) => setState(() => _jpg = jpg),
+                          ),
+                          const SizedBox(height: Space.x3),
+                          // Round 11d (ShareMore): cut lines and the printing
+                          // tips under More options.
+                          MoreOptionsRow(
+                            summary: [if (_cutLines) l.photoCutLines else l.printNoCutGuides, l.printTips].join(' · '),
+                            onTap: _openMore,
                           ),
                           const SizedBox(height: Space.x3),
                           Row(
@@ -633,9 +625,19 @@ class _Body extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Round 11b, H5: the sheet preview gets about 55 % of the screen
-    // height (it was ~100 px wide); the options scroll under it.
-    final stage = MediaQuery.sizeOf(context).height * (scroll ? 0.4 : 0.55);
+    // Round 11d (ShareMore): at normal font sizes the screen fits without
+    // scrolling and the sheet preview takes what the controls leave (tap
+    // it for full screen). Large fonts and the single photo scroll, the
+    // preview at 40 % of the height.
+    final large = MediaQuery.textScalerOf(context).scale(10) > 13;
+    if (!large && !scroll) {
+      return Column(
+        children: [
+          for (final c in children) c is _StageSlot ? Expanded(child: c) : c,
+        ],
+      );
+    }
+    final stage = MediaQuery.sizeOf(context).height * 0.4;
     return SingleChildScrollView(
       child: Column(
         children: [

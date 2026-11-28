@@ -332,6 +332,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get printTips => 'Printing tips';
 
   @override
+  String get printTipsDuplexShort =>
+      'Double-sided, flip on long edge, 100% size';
+
+  @override
+  String get printTipsShort => 'Print at 100% size';
+
+  @override
+  String get printNoCutGuides => 'No cut guides';
+
+  @override
+  String get printSwapped => 'Front & back swapped';
+
+  @override
   String get printCutGuidesHint => 'Thin marks to cut the cards out';
 
   @override

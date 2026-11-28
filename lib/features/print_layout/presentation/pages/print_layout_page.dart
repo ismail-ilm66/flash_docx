@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flash_dox/app/di/injection.dart';
 import 'package:flash_dox/app/theme/app_tokens.dart';
@@ -130,9 +131,6 @@ class _PrintViewState extends State<_PrintView> {
         final backPage = pages.length > 1
             ? (s.swapSides ? pages.first : pages[1])
             : null;
-        final scale = l.printTipScale;
-        final flip = l.printTipFlip;
-
         Widget sheetAt(int i) => AspectRatio(
           aspectRatio: page.w / page.h,
           child: _SheetPreview(
@@ -154,7 +152,9 @@ class _PrintViewState extends State<_PrintView> {
         // Each sheet 85 % of the full width (24 dp margins), so the next one
         // peeks in.
         final previewWidth = MediaQuery.sizeOf(context).width - 2 * Space.x6;
-        final previewHeight = previewWidth * _peek * page.h / page.w;
+        // Round 11d (ShareMore): at most a third of the screen, so the main
+        // screen fits a 360 × 740 phone without scrolling.
+        final previewHeight = math.min(previewWidth * _peek * page.h / page.w, MediaQuery.sizeOf(context).height * 0.34);
 
         return AppScaffold(
           topBar: AppTopBar(title: l.printTitle, subtitle: doc.title),
@@ -254,43 +254,17 @@ class _PrintViewState extends State<_PrintView> {
                                   ],
                                 ],
                               ),
-                              const SizedBox(height: Space.x3),
-                              Row(
-                                children: [
-                                  Switch.adaptive(value: s.cutGuides, onChanged: cubit.setCutGuides),
-                                  const SizedBox(width: Space.x1),
-                                  Flexible(child: Text(l.printCutGuides, style: context.text.labelMedium)),
-                                ],
-                              ),
                             ],
-                            // Round 10, P1-4: a real button on its own row (it
-                            // doesn't fit beside Cut guides at 360 dp).
-                            if (s.hasBack) ...[
-                              const SizedBox(height: Space.x2),
-                              _SwapButton(label: l.printSwapSides, onTap: cubit.toggleSwapSides),
-                              const SizedBox(height: Space.x1),
-                              Text(l.printSwapHint, style: context.text.labelSmall?.copyWith(color: c.muted)),
-                            ],
+                            // Round 11d (design ShareMore): cut guides, swap and
+                            // the printing tips under More options.
                             const SizedBox(height: Space.x3),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: Space.x3, vertical: 10),
-                              decoration: BoxDecoration(color: c.accentSoft, borderRadius: BorderRadius.circular(12)),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 1),
-                                    child: AppIcon(AppIcons.print, size: 20, color: c.accentText),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: _BoldParts(
-                                      text: s.output == PrintOutput.pdfDoubleSided ? l.printTipDuplex(flip, scale) : l.printTipSingle(scale),
-                                      bold: [flip, scale],
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            MoreOptionsRow(
+                              summary: [
+                                if (s.output != PrintOutput.image) s.cutGuides ? l.printCutGuides : l.printNoCutGuides,
+                                if (s.hasBack && s.swapSides) l.printSwapped,
+                                l.printTips,
+                              ].join(' · '),
+                              onTap: () => _openMore(context),
                             ),
                             const SizedBox(height: Space.x3),
                           ],
@@ -333,6 +307,92 @@ class _PrintViewState extends State<_PrintView> {
           ),
         );
       },
+    );
+  }
+
+  /// Round 11d (design ShareMore): Cut guides · Swap front & back ·
+  /// Printing tips, in a sheet; kept for next time (the cubit saves them).
+  Future<void> _openMore(BuildContext context) {
+    final cubit = context.read<PrintLayoutCubit>();
+    return AppBottomSheet.show<void>(
+      context,
+      builder: (sheet) => BlocProvider.value(
+        value: cubit,
+        child: BlocBuilder<PrintLayoutCubit, PrintLayoutState>(
+          builder: (ctx, s) {
+            final l = ctx.l10n;
+            final c = ctx.colors;
+            Widget row(String title, String hint, Widget trailing, {VoidCallback? onTap}) => InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: Space.x3),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(title, style: ctx.text.titleSmall?.copyWith(fontSize: 15, fontWeight: FontWeight.w800)),
+                          const SizedBox(height: 2),
+                          Text(hint, style: ctx.text.bodySmall?.copyWith(color: c.muted)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: Space.x2),
+                    trailing,
+                  ],
+                ),
+              ),
+            );
+            return AppBottomSheet(
+              title: l.shareMoreOptions,
+              footer: PrimaryButton(label: l.commonDone, onPressed: () => Navigator.of(sheet).pop()),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (s.output != PrintOutput.image) ...[
+                    row(l.printCutGuides, l.printCutGuidesHint, Switch.adaptive(value: s.cutGuides, onChanged: cubit.setCutGuides)),
+                    Divider(height: 1, color: c.border),
+                  ],
+                  if (s.hasBack) ...[
+                    row(
+                      l.printSwapSides,
+                      l.printSwapHint,
+                      OutlinedButton(onPressed: cubit.toggleSwapSides, child: Text(l.printSwap)),
+                    ),
+                    Divider(height: 1, color: c.border),
+                  ],
+                  row(
+                    l.printTips,
+                    s.output == PrintOutput.pdfDoubleSided ? l.printTipsDuplexShort : l.printTipsShort,
+                    AppIcon(AppIcons.chevronRight, size: 18, color: c.muted),
+                    onTap: () => _openTips(ctx, s.output),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  /// The printing tips, in their own short sheet (no longer a box on the
+  /// main screen).
+  Future<void> _openTips(BuildContext context, PrintOutput output) {
+    final l = context.l10n;
+    final scale = l.printTipScale;
+    final flip = l.printTipFlip;
+    return AppBottomSheet.show<void>(
+      context,
+      builder: (sheet) => AppBottomSheet(
+        title: l.printTips,
+        footer: PrimaryButton(label: l.commonDone, onPressed: () => Navigator.of(sheet).pop()),
+        child: _BoldParts(
+          text: output == PrintOutput.pdfDoubleSided ? l.printTipDuplex(flip, scale) : l.printTipSingle(scale),
+          bold: [flip, scale],
+        ),
+      ),
     );
   }
 
@@ -384,35 +444,6 @@ class _Dots extends StatelessWidget {
             ),
           ),
       ],
-    );
-  }
-}
-
-/// "⇅ Swap front & back" (round 10, P1-4): outlined in amber, dark text in
-/// the light theme, light text in the dark theme.
-class _SwapButton extends StatelessWidget {
-  const _SwapButton({required this.label, required this.onTap});
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final ink = Theme.of(context).brightness == Brightness.dark ? const Color(0xFFF3F3F1) : const Color(0xFF1B1B1B);
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: OutlinedButton.icon(
-        onPressed: onTap,
-        icon: AppIcon(AppIcons.reorder, size: 18, color: ink),
-        label: Text(label, style: context.text.labelLarge?.copyWith(fontWeight: FontWeight.w700, color: ink)),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: ink,
-          side: BorderSide(color: c.accent, width: 1.5),
-          minimumSize: const Size(0, Sizes.tap),
-          padding: const EdgeInsets.symmetric(horizontal: Space.x4),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        ),
-      ),
     );
   }
 }
