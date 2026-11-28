@@ -15,6 +15,7 @@ _PageOverlay _$PageOverlayFromJson(Map<String, dynamic> json) => _PageOverlay(
   width: (json['width'] as num).toDouble(),
   height: (json['height'] as num).toDouble(),
   ink: $enumDecodeNullable(_$InkColorEnumMap, json['ink']) ?? InkColor.blue,
+  rotation: (json['rotation'] as num?)?.toDouble() ?? 0,
 );
 
 Map<String, dynamic> _$PageOverlayToJson(_PageOverlay instance) =>
@@ -27,6 +28,7 @@ Map<String, dynamic> _$PageOverlayToJson(_PageOverlay instance) =>
       'width': instance.width,
       'height': instance.height,
       'ink': _$InkColorEnumMap[instance.ink]!,
+      'rotation': instance.rotation,
     };
 
 const _$OverlayKindEnumMap = {

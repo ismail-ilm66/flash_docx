@@ -25,6 +25,9 @@ abstract class PageOverlay with _$PageOverlay {
     required double width,
     required double height,
     @Default(InkColor.blue) InkColor ink,
+
+    /// Round 11d, P1-16: clockwise turn in degrees around the box's centre.
+    @Default(0) double rotation,
   }) = _PageOverlay;
 
   factory PageOverlay.fromJson(Map<String, dynamic> json) => _$PageOverlayFromJson(json);

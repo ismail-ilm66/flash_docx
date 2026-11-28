@@ -812,6 +812,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get keepPagesSave => 'Save as document';
 
   @override
+  String get signRotate => 'Rotate';
+
+  @override
   String get keepPagesSaved => 'Saved as a document. Open it from Home.';
 
   @override

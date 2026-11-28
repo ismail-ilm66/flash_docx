@@ -90,6 +90,26 @@ void main() {
     }
   });
 
+  test('round 11d, P1-16: a turned signature is merged at its angle, around the box centre', () {
+    final page = cv.Mat.fromScalar(1000, 1000, cv.MatType.CV_8UC3, cv.Scalar.all(240));
+    // A wide bar: 200 × 20 in a box of 0.2 × 0.02 of the page, centred at
+    // (500, 500), turned a quarter.
+    final bar = cv.Mat.fromScalar(20, 200, cv.MatType.CV_8UC4, cv.Scalar(0, 0, 0, 255));
+    final barPath = p.join(tmp.path, 'bar.png');
+    cv.imwrite(barPath, bar);
+    PageOverlay box(double rotation) => PageOverlay(id: 'b', kind: OverlayKind.signature, imagePath: barPath, left: 0.4, top: 0.49, width: 0.2, height: 0.02, ink: InkColor.black, rotation: rotation);
+    final flat = pipe.withOverlays(page, [box(0)]);
+    final turned = pipe.withOverlays(page, [box(90)]);
+    int level(cv.Mat m, int y, int x) => m.at<cv.Vec3b>(y, x).val1;
+    expect(level(flat, 500, 420), lessThan(60), reason: 'flat: along x');
+    expect(level(flat, 420, 500), greaterThan(200));
+    expect(level(turned, 420, 500), lessThan(60), reason: 'turned: along y');
+    expect(level(turned, 500, 420), greaterThan(200));
+    for (final m in [page, bar, flat, turned]) {
+      m.dispose();
+    }
+  });
+
   test('renderEdits composites overlays last, in page space', () {
     final photo = cv.Mat.fromScalar(1200, 900, cv.MatType.CV_8UC3, cv.Scalar.all(240));
     // A line of text: Auto (what OCR reads) expects a page with ink on it.

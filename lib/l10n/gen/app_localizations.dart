@@ -1486,6 +1486,12 @@ abstract class AppLocalizations {
   /// **'Save as document'**
   String get keepPagesSave;
 
+  /// No description provided for @signRotate.
+  ///
+  /// In en, this message translates to:
+  /// **'Rotate'**
+  String get signRotate;
+
   /// No description provided for @keepPagesSaved.
   ///
   /// In en, this message translates to:

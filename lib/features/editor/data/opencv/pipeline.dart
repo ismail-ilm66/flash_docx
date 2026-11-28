@@ -4528,9 +4528,46 @@ cv.Scalar? _inkBgr(InkColor ink) => switch (ink) {
   InkColor.original => null,
 };
 
+/// [rgba] (the overlay at its box size) turned by [o]'s rotation on a
+/// canvas big enough for it, centred on the box's centre on a page of
+/// `cols` × `rows`: the part on the page and where it goes, or null when
+/// none of it is on the page.
+({cv.Mat img, cv.Rect at})? _turnedOverlay(cv.Mat rgba, PageOverlay o, int cols, int rows) {
+  final w = rgba.cols;
+  final h = rgba.rows;
+  final rad = o.rotation * math.pi / 180;
+  final c = math.cos(rad).abs();
+  final sn = math.sin(rad).abs();
+  final nw = math.max(1, (w * c + h * sn).ceil());
+  final nh = math.max(1, (w * sn + h * c).ceil());
+  // OpenCV turns counter-clockwise for a positive angle; ours is clockwise.
+  final m = cv.getRotationMatrix2D(cv.Point2f(w / 2, h / 2), -o.rotation, 1);
+  m.set<double>(0, 2, m.at<double>(0, 2) + (nw - w) / 2);
+  m.set<double>(1, 2, m.at<double>(1, 2) + (nh - h) / 2);
+  final turned = cv.warpAffine(rgba, m, (nw, nh), flags: cv.INTER_LINEAR, borderMode: cv.BORDER_CONSTANT, borderValue: cv.Scalar.all(0));
+  m.dispose();
+  final cx = (o.left + o.width / 2) * cols;
+  final cy = (o.top + o.height / 2) * rows;
+  final x0 = (cx - nw / 2).round();
+  final y0 = (cy - nh / 2).round();
+  final sx = math.max(0, -x0);
+  final sy = math.max(0, -y0);
+  final ex = math.min(nw, cols - x0);
+  final ey = math.min(nh, rows - y0);
+  if (ex <= sx || ey <= sy) {
+    turned.dispose();
+    return null;
+  }
+  final part = turned.region(cv.Rect(sx, sy, ex - sx, ey - sy));
+  final img = part.clone();
+  part.dispose();
+  turned.dispose();
+  return (img: img, at: cv.Rect(x0 + sx, y0 + sy, ex - sx, ey - sy));
+}
+
 /// Signatures and date stamps (feature 4): each transparent PNG is fitted
 /// into its rect (fractions of [page], aspect kept, centred) and alpha
-/// blended. Returns [page] itself when there's nothing to draw; a grayscale
+/// blended (turned by their rotation, round 11d). Returns [page] itself when there's nothing to draw; a grayscale
 /// page becomes colour so blue ink stays blue.
 cv.Mat withOverlays(cv.Mat page, List<PageOverlay> overlays) {
   if (overlays.isEmpty) return page;
@@ -4546,13 +4583,13 @@ cv.Mat withOverlays(cv.Mat page, List<PageOverlay> overlays) {
     final boxW = o.width * out.cols;
     final boxH = o.height * out.rows;
     final s = math.min(boxW / png.cols, boxH / png.rows);
-    final w = math.max(1, (png.cols * s).round());
-    final h = math.max(1, (png.rows * s).round());
-    final x = (o.left * out.cols + (boxW - w) / 2)
+    var w = math.max(1, (png.cols * s).round());
+    var h = math.max(1, (png.rows * s).round());
+    var x = (o.left * out.cols + (boxW - w) / 2)
         .round()
         .clamp(0, math.max(0, out.cols - w))
         .toInt();
-    final y = (o.top * out.rows + (boxH - h) / 2)
+    var y = (o.top * out.rows + (boxH - h) / 2)
         .round()
         .clamp(0, math.max(0, out.rows - h))
         .toInt();
@@ -4560,10 +4597,22 @@ cv.Mat withOverlays(cv.Mat page, List<PageOverlay> overlays) {
       png.dispose();
       continue;
     }
-    final sized = cv.resize(png, (
+    var sized = cv.resize(png, (
       w,
       h,
     ), interpolation: s < 1 ? cv.INTER_AREA : cv.INTER_LINEAR);
+    // Round 11d, P1-16: a turned signature, turned around the box's centre
+    // (the part off the page is cut).
+    if (o.rotation % 360 != 0) {
+      final placed = _turnedOverlay(sized, o, out.cols, out.rows);
+      sized.dispose();
+      if (placed == null) {
+        png.dispose();
+        continue;
+      }
+      sized = placed.img;
+      (x, y, w, h) = (placed.at.x, placed.at.y, placed.at.width, placed.at.height);
+    }
     final ch = cv.split(sized);
     final ink = _inkBgr(o.ink);
     final color = ink == null

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -641,6 +642,21 @@ void main() {
     expect(after.left, greaterThan(before.left));
     expect(after.top, lessThan(before.top));
 
+    // Round 11d, P1-16: the rotate handle turns it around its centre and
+    // snaps to a quarter turn.
+    final centre = tester.getCenter(sigImage);
+    final handle = tester.getCenter(find.byIcon(Icons.rotate_right_rounded));
+    final r = (handle - centre).distance;
+    final turn = await tester.startGesture(handle);
+    for (var i = 1; i <= 6; i++) {
+      final a = -math.pi / 2 + (math.pi / 2) * i / 6 + 0.03; // ends ~2° past 90°
+      await turn.moveTo(centre + Offset(math.cos(a), math.sin(a)) * r);
+      await tester.pump();
+    }
+    await turn.up();
+    await tester.pump();
+    expect(tester.widget<OverlayBox>(find.byType(OverlayBox)).overlay.rotation, 90, reason: 'snapped');
+
     await tester.tap(find.text(l.signAddDate));
     await real(tester);
     expect(find.byType(OverlayBox), findsNWidgets(2));
@@ -654,6 +670,7 @@ void main() {
     final overlays = saved.sortedPages.first.edits.overlays;
     expect(overlays.map((o) => o.kind), [OverlayKind.signature, OverlayKind.date]);
     expect(overlays.first.left, closeTo(after.left, 1e-9));
+    expect(overlays.first.rotation, 90);
     expect(saved.lastActivity?.type, ActivityType.signed);
     expect(File(overlays.first.imagePath).existsSync(), isTrue);
     await close(tester);

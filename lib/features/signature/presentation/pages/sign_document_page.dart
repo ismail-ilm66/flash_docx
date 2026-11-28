@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flash_dox/app/di/injection.dart';
@@ -21,6 +20,7 @@ import 'package:flash_dox/features/signature/data/signature_store.dart';
 import 'package:flash_dox/features/signature/presentation/widgets/ink.dart';
 import 'package:flash_dox/shared/widgets/widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as p;
 
@@ -78,9 +78,15 @@ Future<Uint8List> composeSigned(String base, List<PageOverlay> overlays) async {
     final img = await decode(o.imagePath);
     final color = inkColor(o.ink);
     final box = Rect.fromLTWH(o.left * w, o.top * h, o.width * w, o.height * h);
-    // BoxFit.contain, like the on-screen box.
+    // BoxFit.contain, like the on-screen box; turned around its centre
+    // (round 11d, P1-16).
     final src = Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble());
     final fit = applyBoxFit(BoxFit.contain, src.size, box.size);
+    canvas
+      ..save()
+      ..translate(box.center.dx, box.center.dy)
+      ..rotate(o.rotation * math.pi / 180)
+      ..translate(-box.center.dx, -box.center.dy);
     final dst = Alignment.center.inscribe(fit.destination, box);
     canvas.drawImageRect(
       img,
@@ -90,6 +96,7 @@ Future<Uint8List> composeSigned(String base, List<PageOverlay> overlays) async {
         ..filterQuality = FilterQuality.medium
         ..colorFilter = color == null ? null : ColorFilter.mode(color, BlendMode.srcIn),
     );
+    canvas.restore();
     img.dispose();
   }
   final out = await rec.endRecording().toImage(page.width, page.height);
@@ -610,9 +617,25 @@ class _OverlayBoxState extends State<OverlayBox> {
   late final ValueNotifier<PageOverlay> _live = ValueNotifier(widget.overlay);
   bool _dragging = false;
 
-  /// Room around the box for the ✕ and the handle, so they stay tappable.
+  /// Room around the box for the ✕ and the resize handle.
   static const _m = 14.0;
+
+  /// Round 11d, P1-16: room above the box for the rotate handle (32 dp,
+  /// 24 dp above the top centre).
+  static const double _rt = 24.0 + 32;
   static const _minPx = 36.0;
+
+  /// Snap to 0 / 90 / 180 / 270 within this many degrees.
+  static const _snap = 4.0;
+
+  // Gesture state, in global coordinates (the box itself turns).
+  Offset? _last;
+  double _startRotation = 0;
+  double _startAngle = 0;
+  double _startDistance = 1;
+  double _startWidth = 0;
+  double _startHeight = 0;
+  bool _snapped = false;
 
   @override
   void didUpdateWidget(OverlayBox old) {
@@ -626,17 +649,39 @@ class _OverlayBoxState extends State<OverlayBox> {
     super.dispose();
   }
 
-  void _start() {
+  /// The box centre on screen.
+  Offset _centre() {
+    final box = context.findRenderObject()! as RenderBox;
+    final o = _live.value;
+    final page = widget.page;
+    return box.localToGlobal(Offset((o.left + o.width / 2) * page.width, (o.top + o.height / 2) * page.height));
+  }
+
+  void _begin(Offset global) {
     _dragging = true;
+    _last = global;
+    final o = _live.value;
+    final c = _centre();
+    final v = global - c;
+    _startRotation = o.rotation;
+    _startAngle = math.atan2(v.dy, v.dx);
+    _startDistance = math.max(1, v.distance);
+    _startWidth = o.width;
+    _startHeight = o.height;
+    _snapped = _isSnapped(o.rotation);
     if (!widget.selected) widget.onSelect();
   }
 
   void _end() {
     _dragging = false;
+    _last = null;
     if (_live.value != widget.overlay) widget.onChanged(_live.value);
   }
 
-  void _move(Offset d) {
+  void _moveTo(Offset global) {
+    final last = _last ?? global;
+    _last = global;
+    final d = global - last;
     final o = _live.value;
     final page = widget.page;
     _live.value = o.copyWith(
@@ -645,15 +690,46 @@ class _OverlayBoxState extends State<OverlayBox> {
     );
   }
 
-  void _resize(Offset d) {
-    final o = _live.value;
+  static bool _isSnapped(double deg) {
+    final r = ((deg % 360) + 360) % 360;
+    final k = (r / 90).round() * 90;
+    return (r - k).abs() < 1e-6;
+  }
+
+  /// [deg] snapped to a quarter turn when within [_snap]; a light tick when
+  /// it first snaps.
+  double _withSnap(double deg) {
+    final r = ((deg % 360) + 360) % 360;
+    final k = (r / 90).round() * 90.0;
+    final snapped = (r - k).abs() <= _snap;
+    if (snapped && !_snapped) unawaited(HapticFeedback.selectionClick());
+    _snapped = snapped;
+    return snapped ? k % 360 : r;
+  }
+
+  void _turnTo(double deg) => _live.value = _live.value.copyWith(rotation: _withSnap(deg));
+
+  /// The rotate handle: the box turns with the finger around its centre.
+  void _rotateBy(Offset global) {
+    final v = global - _centre();
+    final a = math.atan2(v.dy, v.dx);
+    _turnTo(_startRotation + (a - _startAngle) * 180 / math.pi);
+  }
+
+  /// The corner handle: the size follows the finger's distance from the
+  /// centre, shape kept.
+  void _resizeBy(Offset global) {
     final page = widget.page;
-    final w = o.width * page.width;
-    final h = o.height * page.height;
-    final ratio = h / w;
-    final maxW = math.min((1 - o.left) * page.width, (1 - o.top) * page.height / ratio);
-    final nw = (w + d.dx).clamp(math.min(_minPx, maxW), maxW);
-    _live.value = o.copyWith(width: nw / page.width, height: nw * ratio / page.height);
+    final k = (global - _centre()).distance / _startDistance;
+    final o = _live.value;
+    final ratio = _startHeight * page.height / math.max(1e-6, _startWidth * page.width);
+    final cx = o.left + o.width / 2;
+    final cy = o.top + o.height / 2;
+    final maxW = math.min(math.min(cx, 1 - cx) * 2 * page.width, math.min(cy, 1 - cy) * 2 * page.height / ratio);
+    final nw = (_startWidth * page.width * k).clamp(math.min(_minPx, maxW), math.max(_minPx, maxW));
+    final w = nw / page.width;
+    final h = nw * ratio / page.height;
+    _live.value = o.copyWith(left: cx - w / 2, top: cy - h / 2, width: w, height: h);
   }
 
   @override
@@ -662,97 +738,134 @@ class _OverlayBoxState extends State<OverlayBox> {
     final c = context.colors;
     final page = widget.page;
     final base = widget.overlay;
-    // Drawn once; moves and resizes only re-lay this out.
+    // Drawn once; moves, turns and resizes only re-lay this out.
     final image = RepaintBoundary(
       child: inkedImage(Image.file(File(base.imagePath), fit: BoxFit.contain, gaplessPlayback: true), base.ink),
     );
-    return Positioned(
-      left: base.left * page.width - _m,
-      top: base.top * page.height - _m,
-      width: (1 - base.left) * page.width + _m * 2,
-      height: (1 - base.top) * page.height + _m * 2,
+    return Positioned.fill(
       child: ValueListenableBuilder<PageOverlay>(
         valueListenable: _live,
         child: image,
         builder: (context, o, image) {
           final w = o.width * page.width;
           final h = o.height * page.height;
-          return Transform.translate(
-            offset: Offset((o.left - base.left) * page.width, (o.top - base.top) * page.height),
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: SizedBox(
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                left: o.left * page.width - _m,
+                top: o.top * page.height - _rt,
                 width: w + _m * 2,
-                height: h + _m * 2,
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      left: _m,
-                      top: _m,
-                      right: _m,
-                      bottom: _m,
-                      child: GestureDetector(
-                        onTap: widget.onSelect,
-                        onPanStart: (_) => _start(),
-                        onPanUpdate: (d) => _move(d.delta),
-                        onPanEnd: (_) => _end(),
-                        onPanCancel: _end,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            border: widget.selected ? Border.all(color: c.accent, width: 2) : null,
-                            borderRadius: BorderRadius.circular(6),
+                height: h + _m + _rt,
+                // Round 11d, P1-16: turned around the box's centre (the
+                // handles turn with it).
+                child: Transform.rotate(
+                  angle: o.rotation * math.pi / 180,
+                  origin: const Offset(0, (_rt - _m) / 2),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned(
+                        left: _m,
+                        top: _rt,
+                        width: w,
+                        height: h,
+                        child: GestureDetector(
+                          onTap: widget.onSelect,
+                          // One finger moves it; two fingers also turn it.
+                          onScaleStart: (d) {
+                            _begin(d.focalPoint);
+                            _startRotation = o.rotation;
+                          },
+                          onScaleUpdate: (d) {
+                            _moveTo(d.focalPoint);
+                            if (d.pointerCount >= 2) _turnTo(_startRotation + d.rotation * 180 / math.pi);
+                          },
+                          onScaleEnd: (_) => _end(),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              border: widget.selected ? Border.all(color: c.accent, width: 2) : null,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Padding(padding: const EdgeInsets.all(2), child: image),
                           ),
-                          child: Padding(padding: const EdgeInsets.all(2), child: image),
                         ),
                       ),
-                    ),
-                    if (widget.selected) ...[
-                      Positioned(
-                        left: 0,
-                        top: 0,
-                        child: Semantics(
-                          button: true,
-                          label: l.signRemove,
+                      if (widget.selected) ...[
+                        // ✕ at the top left corner of the box.
+                        Positioned(
+                          left: 0,
+                          top: _rt - _m,
+                          child: Semantics(
+                            button: true,
+                            label: l.signRemove,
+                            child: GestureDetector(
+                              onTap: widget.onRemove,
+                              child: Container(
+                                width: 28,
+                                height: 28,
+                                decoration: BoxDecoration(
+                                  color: c.surface,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: c.accent, width: 2),
+                                ),
+                                child: AppIcon(AppIcons.close, size: 14, color: c.text),
+                              ),
+                            ),
+                          ),
+                        ),
+                        // The rotate handle above the top centre.
+                        Positioned(
+                          left: _m + w / 2 - 16,
+                          top: 0,
+                          child: Semantics(
+                            label: l.signRotate,
+                            child: GestureDetector(
+                              onPanStart: (d) => _begin(d.globalPosition),
+                              onPanUpdate: (d) => _rotateBy(d.globalPosition),
+                              onPanEnd: (_) => _end(),
+                              onPanCancel: _end,
+                              child: Container(
+                                width: 32,
+                                height: 32,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: c.surface,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: c.accent, width: 2),
+                                ),
+                                child: Icon(Icons.rotate_right_rounded, size: 18, color: c.text),
+                              ),
+                            ),
+                          ),
+                        ),
+                        // The resize handle at the bottom right corner.
+                        Positioned(
+                          right: 0,
+                          bottom: 0,
                           child: GestureDetector(
-                            onTap: widget.onRemove,
+                            onPanStart: (d) => _begin(d.globalPosition),
+                            onPanUpdate: (d) => _resizeBy(d.globalPosition),
+                            onPanEnd: (_) => _end(),
+                            onPanCancel: _end,
                             child: Container(
                               width: 28,
                               height: 28,
-                              decoration: BoxDecoration(
-                                color: c.surface,
-                                shape: BoxShape.circle,
-                                border: Border.all(color: c.accent, width: 2),
+                              alignment: Alignment.center,
+                              child: Container(
+                                width: 18,
+                                height: 18,
+                                decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
                               ),
-                              child: AppIcon(AppIcons.close, size: 14, color: c.text),
                             ),
                           ),
                         ),
-                      ),
-                      Positioned(
-                        right: 0,
-                        bottom: 0,
-                        child: GestureDetector(
-                          onPanStart: (_) => _start(),
-                          onPanUpdate: (d) => _resize(d.delta),
-                          onPanEnd: (_) => _end(),
-                          onPanCancel: _end,
-                          child: Container(
-                            width: 28,
-                            height: 28,
-                            alignment: Alignment.center,
-                            child: Container(
-                              width: 18,
-                              height: 18,
-                              decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
-                            ),
-                          ),
-                        ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
+            ],
           );
         },
       ),

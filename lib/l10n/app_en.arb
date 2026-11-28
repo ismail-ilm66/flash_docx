@@ -415,6 +415,7 @@
     }
   },
   "keepPagesSave": "Save as document",
+  "signRotate": "Rotate",
   "keepPagesSaved": "Saved as a document. Open it from Home.",
   "adjustEdgesNotFound": "Couldn't find the edges — drag the corners",
   "settingsShutterSound": "Shutter sound",
