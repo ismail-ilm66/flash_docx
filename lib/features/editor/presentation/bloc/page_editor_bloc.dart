@@ -388,8 +388,11 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
       final look = _lookDone;
       if (look != null && !look.isCompleted) await look.future;
       if (!outputs.values.every((p) => File(p).existsSync())) {
+        // Round 11d, P0-24: from the 1000 px work copy when it's there
+        // (same upright photo), cut to 240 px; never the camera file.
+        final work = _files.basePreviewPath(cur.id, cur.originalPath);
         await _processor.renderFilterStrip(
-          cur.originalPath,
+          File(work).existsSync() ? work : cur.originalPath,
           cur.edits,
           outputs: outputs,
         );
@@ -801,10 +804,14 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     if (state.fingers.containsKey(key) || !_fingersInFlight.add(key)) return;
     try {
       final mask = _files.fingerMaskTempPath(page.id, page.originalPath, page.edits);
+      // Round 11d, P0-24: on the page's 1200 px copy made while shooting
+      // when there's no work image yet (no decode of the camera photo).
+      final work = _files.workPath(page.id, page.originalPath, page.edits);
+      final warmed = _bases.previewPath(page, card: _card);
       final outline = await _processor.findFingers(
         page.originalPath,
         page.edits,
-        workPath: _files.workPath(page.id, page.originalPath, page.edits),
+        workPath: !File(work).existsSync() && File(warmed).existsSync() ? warmed : work,
         maskOut: mask,
         priority: JobPriority.interactive,
       );

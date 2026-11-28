@@ -1033,9 +1033,11 @@ class StripMsg {
   final Map<FilterType, String> outputs;
 }
 
+/// Round 11d, P0-24: from a 240 px copy of the page (callers pass the
+/// 1000 px work copy, not the camera photo).
 void stripInIsolate(StripMsg m) {
   final img = pipe.readUprightAtMost(m.path, 640);
-  final small = pipe.cropAndRotate(img, m.edits, maxLongEdge: 160);
+  final small = pipe.cropAndRotate(img, m.edits, maxLongEdge: 240);
   pipe.disposeUnless(img, small);
   try {
     for (final MapEntry(key: f, value: out) in m.outputs.entries) {
