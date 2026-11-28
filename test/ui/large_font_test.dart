@@ -208,7 +208,8 @@ void main() {
     }
   }
 
-  /// Round 10, P1-1: Max file size / Image size sit under More options.
+  /// Round 10, P1-1 / 11d: Max file size, quality, page size… sit under
+  /// More options, a sheet of its own.
   Future<void> openMoreOptions(WidgetTester tester, Finder scrollable) async {
     if (find.text(l.shareMaxSize).evaluate().isNotEmpty) return;
     await tester.scrollUntilVisible(find.text(l.shareMoreOptions), 200, scrollable: scrollable);
@@ -775,11 +776,14 @@ void main() {
     expect(find.text(l.shareJpg), findsOneWidget);
     expect(find.text(l.sharePng), findsOneWidget);
     expectNothingCutOff(tester, 'Single photo');
-    await openMoreOptions(tester, find.byType(Scrollable).first);
-    await tester.scrollUntilVisible(find.text(l.shareImageSize), 200, scrollable: find.byType(Scrollable).first);
-    expect(find.text(l.shareMaxSize), findsOneWidget);
     expect(find.text(l.shareButtonFormat(l.shareJpg)), findsOneWidget);
+    await openMoreOptions(tester, find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(find.text(l.shareImageSize), 200, scrollable: find.byType(Scrollable).last);
+    expect(find.text(l.shareMaxSize), findsOneWidget);
     expectNothingCutOff(tester, 'Single photo, options');
+    // Round 11d: More options is a sheet; Done closes it.
+    await tester.tap(find.text(l.commonDone).last);
+    await settle(tester);
     await tester.ensureVisible(find.text(l.photoModeSheet));
     await tester.pump();
     await tester.tap(find.text(l.photoModeSheet));

@@ -673,8 +673,68 @@ abstract class AppLocalizations {
   /// No description provided for @shareQualityHigh.
   ///
   /// In en, this message translates to:
-  /// **'High'**
+  /// **'Best for printing'**
   String get shareQualityHigh;
+
+  /// No description provided for @shareQualitySmall.
+  ///
+  /// In en, this message translates to:
+  /// **'Smaller file'**
+  String get shareQualitySmall;
+
+  /// No description provided for @shareSummaryStandard.
+  ///
+  /// In en, this message translates to:
+  /// **'Standard quality'**
+  String get shareSummaryStandard;
+
+  /// No description provided for @shareSummaryNoLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'no size limit'**
+  String get shareSummaryNoLimit;
+
+  /// No description provided for @shareImageType.
+  ///
+  /// In en, this message translates to:
+  /// **'Image type'**
+  String get shareImageType;
+
+  /// No description provided for @printTips.
+  ///
+  /// In en, this message translates to:
+  /// **'Printing tips'**
+  String get printTips;
+
+  /// No description provided for @printCutGuidesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Thin marks to cut the cards out'**
+  String get printCutGuidesHint;
+
+  /// No description provided for @printSwapHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Use this if the back prints behind the wrong card.'**
+  String get printSwapHint;
+
+  /// No description provided for @printSwap.
+  ///
+  /// In en, this message translates to:
+  /// **'Swap'**
+  String get printSwap;
+
+  /// No description provided for @printCopies.
+  ///
+  /// In en, this message translates to:
+  /// **'Copies per sheet'**
+  String get printCopies;
+
+  /// No description provided for @photoCutLinesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Dashed lines to cut the photos out'**
+  String get photoCutLinesHint;
 
   /// No description provided for @sharePageSize.
   ///
@@ -813,12 +873,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'PDF\none page'**
   String get printOutputOnePage;
-
-  /// No description provided for @printCopies.
-  ///
-  /// In en, this message translates to:
-  /// **'Copies per sheet'**
-  String get printCopies;
 
   /// No description provided for @printActualSize.
   ///
@@ -1527,12 +1581,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Swap front & back'**
   String get printSwapSides;
-
-  /// No description provided for @printSwapHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Use this if the back prints behind the wrong card.'**
-  String get printSwapHint;
 
   /// No description provided for @printSheetTitleFronts.
   ///

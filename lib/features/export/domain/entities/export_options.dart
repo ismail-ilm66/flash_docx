@@ -5,7 +5,9 @@ part 'export_options.freezed.dart';
 
 enum ExportFormat { pdf, jpg, png }
 
-enum ExportQuality { standard, high }
+/// Round 11d (design ShareMore): Smaller file · Standard · Best for printing
+/// (`high`). `small` is last so saved choices keep their meaning.
+enum ExportQuality { standard, high, small }
 
 /// Round 8, P0-8: Auto (the default) fills A4 when the image is within 6 %
 /// of its shape, else the page takes the image's shape at A4 width. A4 and

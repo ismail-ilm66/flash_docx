@@ -48,6 +48,8 @@ abstract final class Limits {
   /// Round 10, P1-1: Standard = 2000 px at q80, High = 3000 px at q92, so
   /// the two really differ.
   static const int standardJpegQuality = 80;
+  /// Round 11d: "Smaller file" (1200 px).
+  static const int smallJpegQuality = 70;
   static const int highJpegQuality = 92;
   static const int cacheJpegQuality = 90;
   /// The viewer's display image and the thumbnail (round 10, P0-3).

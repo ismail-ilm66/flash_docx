@@ -62,8 +62,6 @@ class SharePanel extends StatefulWidget {
 class _SharePanelState extends State<SharePanel> {
   late final TextEditingController _name;
 
-  /// More options, open as the user last left it (round 10, P1-1).
-  bool _moreOpen = getIt<PrefsService>().shareMoreOpen;
 
   @override
   void initState() {
@@ -95,6 +93,141 @@ class _SharePanelState extends State<SharePanel> {
       bloc.add(ExportFeatureUnlocked(needed));
     }
     bloc.add(ExportRequested(target));
+  }
+
+  /// Round 11d (design ShareMore): the rest of the options in a sheet; the
+  /// choices are kept for next time per scan type (ExportBloc).
+  Future<void> _openMore(BuildContext context) {
+    final bloc = context.read<ExportBloc>();
+    final l = context.l10n;
+    return AppBottomSheet.show<void>(
+      context,
+      builder: (sheet) => BlocProvider.value(
+        value: bloc,
+        child: BlocBuilder<ExportBloc, ExportState>(
+          builder: (ctx, s) => AppBottomSheet(
+            title: l.shareMoreOptions,
+            footer: PrimaryButton(label: l.commonDone, onPressed: () => Navigator.of(sheet).pop()),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _moreOptions(ctx, s)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _moreOptions(BuildContext context, ExportState s) {
+    final l = context.l10n;
+    final o = s.options;
+    const gap = SizedBox(height: 18);
+    final photo = s.document.mode == ScanMode.photo;
+    String perPage(ExportQuality q) =>
+        l.shareQualityPerPage(formatBytes(ExportDocument.estimatePageBytes(o.copyWith(quality: q))));
+    final layoutShown = s.document.mode.supportsPrintLayout && s.document.pages.length >= 2;
+    return [
+      if (!o.isImage) ...[
+        SectionLabel(l.sharePageSize, padding: const EdgeInsets.only(bottom: Space.x2)),
+        for (final p in PdfPageSize.values)
+          Padding(
+            padding: const EdgeInsets.only(bottom: Space.x2),
+            child: _PageSizeOption(
+              size: p,
+              label: switch (p) {
+                PdfPageSize.auto => l.sharePageAutoRecommended,
+                PdfPageSize.a4 => l.sharePageA4,
+                PdfPageSize.letter => l.sharePageLetter,
+                PdfPageSize.fit => l.sharePageFit,
+              },
+              hint: p == PdfPageSize.fit ? l.sharePageFitHint : null,
+              selected: o.pageSize == p,
+              onTap: () => _update(o.copyWith(pageSize: p)),
+            ),
+          ),
+        const SizedBox(height: Space.x2),
+      ],
+      // Images as JPG (smaller) or PNG (lossless).
+      if (o.isImage && !photo) ...[
+        SectionLabel(l.shareImageType, padding: const EdgeInsets.only(bottom: Space.x2)),
+        SegmentedPills<ExportFormat>(
+          values: const [ExportFormat.jpg, ExportFormat.png],
+          selected: o.format,
+          labelOf: (f) => f == ExportFormat.png ? l.sharePng : l.shareJpg,
+          onChanged: (f) => _update(o.copyWith(format: f)),
+        ),
+        gap,
+      ],
+      if (layoutShown) ...[
+        SectionLabel(l.shareLayout, padding: const EdgeInsets.only(bottom: Space.x2)),
+        SegmentedPills<ExportLayout>(
+          values: ExportLayout.values,
+          selected: o.layout,
+          labelOf: (v) => v == ExportLayout.oneImage ? l.shareLayoutOneImage : l.shareLayoutSeparate,
+          onChanged: (v) => _update(o.copyWith(layout: v)),
+        ),
+        gap,
+      ],
+      if (!photo) ...[
+        SectionLabel(l.shareQuality, padding: const EdgeInsets.only(bottom: Space.x2)),
+        for (final q in const [ExportQuality.small, ExportQuality.standard, ExportQuality.high])
+          Padding(
+            padding: const EdgeInsets.only(bottom: Space.x2),
+            child: OptionCard(
+              height: 56,
+              title: qualityLabel(context, q),
+              subtitle: perPage(q),
+              selected: o.quality == q,
+              gated: q == ExportQuality.high && !s.unlocked.contains(PremiumFeature.highQualityExport),
+              onTap: () => _update(o.copyWith(quality: q)),
+            ),
+          ),
+        const SizedBox(height: Space.x2),
+      ],
+      // Passport photo: the exact pixels an online form asks for.
+      if (photo) ...[
+        _SettingRow(
+          title: l.shareImageSize,
+          hint: l.shareImageSizeHint,
+          value: imageSizeLabel(context, o.hasPixelSize ? (width: o.pixelWidth!, height: o.pixelHeight!) : null),
+          onTap: () async {
+            final e = s.document.cover?.edits;
+            final picked = await showImageSizeSheet(
+              context,
+              current: o.hasPixelSize ? (width: o.pixelWidth!, height: o.pixelHeight!) : null,
+              widthMm: e?.photoWidthMm ?? 35,
+              heightMm: e?.photoHeightMm ?? 45,
+            );
+            if (picked == null || !context.mounted) return;
+            final cur = context.read<ExportBloc>().state.options;
+            _update(cur.copyWith(pixelWidth: picked.size?.width, pixelHeight: picked.size?.height));
+          },
+        ),
+        const SizedBox(height: Space.x3),
+      ],
+      if (ExportDocument.canShrink(s.document, o)) ...[
+        _SettingRow(
+          title: l.shareMaxSize,
+          hint: l.shareMaxSizeHint,
+          value: maxSizeLabel(context, o.maxBytes),
+          onTap: () async {
+            final picked = await showMaxSizeSheet(context, o.maxBytes, photo: photo);
+            if (picked == null || !context.mounted) return;
+            final cur = context.read<ExportBloc>().state.options;
+            _update(cur.copyWith(maxBytes: picked.bytes, grayscaleToFit: false));
+          },
+        ),
+        const SizedBox(height: Space.x3),
+      ],
+      // Round 10, P1-6: the same switch as in Settings.
+      if (PageFooter.appliesTo(s.document))
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: Text(l.shareFooter, style: context.text.titleSmall?.copyWith(fontSize: 14, fontWeight: FontWeight.w800)),
+          value: o.footer,
+          onChanged: (v) {
+            _update(o.copyWith(footer: v));
+            unawaited(getIt<PrefsService>().setExportFooter(v));
+          },
+        ),
+    ];
   }
 
   @override
@@ -137,112 +270,51 @@ class _SharePanelState extends State<SharePanel> {
           ExportFormat.jpg => l.shareJpg,
           ExportFormat.png => l.sharePng,
         };
-        const gap = SizedBox(height: 18);
         final isIdCard = s.document.mode == ScanMode.idCard;
-        // Round 10, P1-2: ID cards are shared as images first.
-        final formats = s.document.mode == ScanMode.photo
-            ? const [ExportFormat.jpg, ExportFormat.png]
-            : isIdCard
-            ? const [ExportFormat.jpg, ExportFormat.pdf, ExportFormat.png]
-            : ExportFormat.values;
         String formatLabel(ExportFormat f) => isIdCard && f == ExportFormat.jpg ? l.shareImages : formatName(f);
-        String perPage(ExportQuality q) =>
-            l.shareQualityPerPage(formatBytes(ExportDocument.estimatePageBytes(o.copyWith(quality: q))));
-        final layoutShown = s.document.mode.supportsPrintLayout && s.document.pages.length >= 2;
-        final more = <Widget>[
-          if (!o.isImage) ...[
-            SectionLabel(l.sharePageSize, padding: const EdgeInsets.only(bottom: Space.x2)),
-            for (final p in PdfPageSize.values)
-              Padding(
-                padding: const EdgeInsets.only(bottom: Space.x2),
-                child: _PageSizeOption(
-                  size: p,
-                  label: switch (p) {
-                    PdfPageSize.auto => l.sharePageAutoRecommended,
-                    PdfPageSize.a4 => l.sharePageA4,
-                    PdfPageSize.letter => l.sharePageLetter,
-                    PdfPageSize.fit => l.sharePageFit,
-                  },
-                  hint: p == PdfPageSize.fit ? l.sharePageFitHint : null,
-                  selected: o.pageSize == p,
-                  onTap: () => _update(o.copyWith(pageSize: p)),
-                ),
-              ),
-            const SizedBox(height: Space.x2),
-          ],
-          if (layoutShown) ...[
-            SectionLabel(l.shareLayout, padding: const EdgeInsets.only(bottom: Space.x2)),
-            SegmentedPills<ExportLayout>(
-              values: ExportLayout.values,
-              selected: o.layout,
-              labelOf: (v) => v == ExportLayout.oneImage ? l.shareLayoutOneImage : l.shareLayoutSeparate,
-              onChanged: (v) => _update(o.copyWith(layout: v)),
-            ),
-            gap,
-          ],
-          // Passport photo: the exact pixels an online form asks for.
-          if (s.document.mode == ScanMode.photo) ...[
-            _SettingRow(
-              title: l.shareImageSize,
-              hint: l.shareImageSizeHint,
-              value: imageSizeLabel(context, o.hasPixelSize ? (width: o.pixelWidth!, height: o.pixelHeight!) : null),
-              onTap: () async {
-                final e = s.document.cover?.edits;
-                final picked = await showImageSizeSheet(
-                  context,
-                  current: o.hasPixelSize ? (width: o.pixelWidth!, height: o.pixelHeight!) : null,
-                  widthMm: e?.photoWidthMm ?? 35,
-                  heightMm: e?.photoHeightMm ?? 45,
-                );
-                if (picked == null || !context.mounted) return;
-                final cur = context.read<ExportBloc>().state.options;
-                _update(cur.copyWith(pixelWidth: picked.size?.width, pixelHeight: picked.size?.height));
-              },
-            ),
-            const SizedBox(height: Space.x3),
-          ],
-          // Round 10, P1-6: the same switch as in Settings.
-          if (PageFooter.appliesTo(s.document))
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              title: Text(l.shareFooter, style: context.text.titleSmall?.copyWith(fontSize: 14, fontWeight: FontWeight.w800)),
-              value: o.footer,
-              onChanged: (v) {
-                _update(o.copyWith(footer: v));
-                unawaited(getIt<PrefsService>().setExportFooter(v));
-              },
-            ),
-          if (ExportDocument.canShrink(s.document, o)) ...[
-            _SettingRow(
-              title: l.shareMaxSize,
-              hint: l.shareMaxSizeHint,
-              value: maxSizeLabel(context, o.maxBytes),
-              onTap: () async {
-                final picked = await showMaxSizeSheet(context, o.maxBytes, photo: s.document.mode == ScanMode.photo);
-                if (picked == null || !context.mounted) return;
-                final cur = context.read<ExportBloc>().state.options;
-                _update(cur.copyWith(maxBytes: picked.bytes, grayscaleToFit: false));
-              },
-            ),
-            const SizedBox(height: Space.x3),
-          ],
-        ];
+        // Round 11d (design ShareMore): the main screen has only what most
+        // people change; everything else is under "More options ›".
+        final photo = s.document.mode == ScanMode.photo;
+        final main = photo ? const [ExportFormat.jpg, ExportFormat.png] : isIdCard ? const [ExportFormat.jpg, ExportFormat.pdf] : const [ExportFormat.pdf, ExportFormat.jpg];
+        bool chosen(ExportFormat f) => !photo && f == ExportFormat.jpg ? o.isImage : o.format == f;
+        final summary = [
+          if (!o.isImage) _pageSizeShort(context, o.pageSize),
+          if (!photo) o.quality == ExportQuality.standard ? l.shareSummaryStandard : qualityLabel(context, o.quality),
+          if (ExportDocument.canShrink(s.document, o)) o.maxBytes == null ? l.shareSummaryNoLimit : maxSizeLabel(context, o.maxBytes),
+        ].join(' · ');
         final top = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Round 10, P1-1: file name · format · quality, the rest under
-            // More options.
-            SectionLabel(l.shareFileName, padding: const EdgeInsets.only(bottom: 6)),
+            Row(
+              children: [
+                for (final (i, f) in main.indexed) ...[
+                  if (i > 0) const SizedBox(width: Space.x2),
+                  Expanded(
+                    child: OptionCard(
+                      height: 64,
+                      titleSize: 17,
+                      title: formatLabel(f == ExportFormat.jpg && !photo ? ExportFormat.jpg : f),
+                      subtitle: f == ExportFormat.pdf ? l.shareOneFile : l.shareImagesCount(pageCount),
+                      selected: chosen(f),
+                      gated: f == ExportFormat.png && !s.unlocked.contains(PremiumFeature.pngExport),
+                      onTap: () => _update(o.copyWith(format: !photo && f == ExportFormat.jpg && o.isImage ? o.format : f)),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: Space.x3),
             TextField(
               controller: _name,
               textInputAction: TextInputAction.done,
-              style: context.text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+              style: context.text.bodyLarge?.copyWith(fontWeight: FontWeight.w700),
               decoration: InputDecoration(
+                labelText: l.shareFileName,
                 suffixText: '.${o.extension}',
                 suffixStyle: context.text.bodyMedium?.copyWith(color: c.muted, fontWeight: FontWeight.w600),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.borderStrong)),
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.borderStrong)),
-                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.accent, width: 1.5)),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: c.borderStrong)),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: c.borderStrong)),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: c.accent, width: 1.5)),
               ),
             ),
             // Round 11, P0-13: "Pages: All (10) ›" / "Pages: 2 of 10".
@@ -250,7 +322,6 @@ class _SharePanelState extends State<SharePanel> {
               const SizedBox(height: Space.x3),
               _SettingRow(
                 title: l.sharePages,
-                hint: l.sharePagesHint,
                 value: s.somePages ? l.sharePagesSome(pageCount, s.all.pages.length) : l.sharePagesAll(s.all.pages.length),
                 onTap: () async {
                   final bloc = context.read<ExportBloc>();
@@ -264,65 +335,8 @@ class _SharePanelState extends State<SharePanel> {
                 },
               ),
             ],
-            gap,
-            SectionLabel(l.shareFormat, padding: const EdgeInsets.only(bottom: Space.x2)),
-            Row(
-              children: [
-                for (final (i, f) in formats.indexed) ...[
-                  if (i > 0) const SizedBox(width: Space.x2),
-                  Expanded(
-                    child: OptionCard(
-                      centered: true,
-                      height: 64,
-                      titleSize: 15,
-                      title: formatLabel(f),
-                      subtitle: f == ExportFormat.pdf ? l.shareOneFile : l.shareImagesCount(pageCount),
-                      selected: o.format == f,
-                      gated: f == ExportFormat.png && !s.unlocked.contains(PremiumFeature.pngExport),
-                      onTap: () => _update(o.copyWith(format: f)),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            gap,
-            SectionLabel(l.shareQuality, padding: const EdgeInsets.only(bottom: Space.x2)),
-            Row(
-              children: [
-                Expanded(
-                  child: OptionCard(
-                    height: 56,
-                    title: l.shareQualityStandard,
-                    subtitle: perPage(ExportQuality.standard),
-                    selected: o.quality == ExportQuality.standard,
-                    onTap: () => _update(o.copyWith(quality: ExportQuality.standard)),
-                  ),
-                ),
-                const SizedBox(width: Space.x2),
-                Expanded(
-                  child: OptionCard(
-                    height: 56,
-                    title: l.shareQualityHigh,
-                    subtitle: perPage(ExportQuality.high),
-                    selected: o.quality == ExportQuality.high,
-                    gated: !s.unlocked.contains(PremiumFeature.highQualityExport),
-                    onTap: () => _update(o.copyWith(quality: ExportQuality.high)),
-                  ),
-                ),
-              ],
-            ),
-            if (more.isNotEmpty) ...[
-              const SizedBox(height: Space.x3),
-              _MoreOptions(
-                label: l.shareMoreOptions,
-                open: _moreOpen,
-                onToggle: () {
-                  setState(() => _moreOpen = !_moreOpen);
-                  unawaited(getIt<PrefsService>().setShareMoreOpen(_moreOpen));
-                },
-                children: more,
-              ),
-            ],
+            const SizedBox(height: Space.x3),
+            MoreOptionsRow(summary: summary, onTap: () => _openMore(context)),
           ],
         );
         final bottom = Column(
@@ -441,12 +455,12 @@ List<Widget> _result(BuildContext context, ExportPrep prep, ExportOptions o) {
 class _SettingRow extends StatelessWidget {
   const _SettingRow({
     required this.title,
-    required this.hint,
     required this.value,
     required this.onTap,
+    this.hint,
   });
   final String title;
-  final String hint;
+  final String? hint;
   final String value;
   final VoidCallback onTap;
 
@@ -477,14 +491,16 @@ class _SettingRow extends StatelessWidget {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    hint,
-                    style: context.text.labelSmall?.copyWith(
-                      fontSize: 11,
-                      color: c.muted,
+                  if (hint != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      hint!,
+                      style: context.text.labelSmall?.copyWith(
+                        fontSize: 11,
+                        color: c.muted,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -505,46 +521,6 @@ class _SettingRow extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// "More options ›": one row, closed by default; the options under it when
-/// open (round 10, P1-1).
-class _MoreOptions extends StatelessWidget {
-  const _MoreOptions({required this.label, required this.open, required this.onToggle, required this.children});
-  final String label;
-  final bool open;
-  final VoidCallback onToggle;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        InkWell(
-          onTap: onToggle,
-          borderRadius: BorderRadius.circular(12),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: Sizes.tap),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(label, style: context.text.titleSmall?.copyWith(fontSize: 14, fontWeight: FontWeight.w800)),
-                ),
-                AnimatedRotation(
-                  turns: open ? 0.25 : 0,
-                  duration: Motion.fast,
-                  child: AppIcon(AppIcons.chevronRight, size: 18, color: c.muted),
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (open) ...[const SizedBox(height: Space.x2), ...children],
-      ],
     );
   }
 }
@@ -749,3 +725,17 @@ class _PagePickerState extends State<_PagePicker> {
     );
   }
 }
+
+/// "Smaller file" · "Standard" · "Best for printing" (round 11d).
+String qualityLabel(BuildContext context, ExportQuality q) => switch (q) {
+  ExportQuality.small => context.l10n.shareQualitySmall,
+  ExportQuality.standard => context.l10n.shareQualityStandard,
+  ExportQuality.high => context.l10n.shareQualityHigh,
+};
+
+String _pageSizeShort(BuildContext context, PdfPageSize p) => switch (p) {
+  PdfPageSize.auto => context.l10n.sharePageAuto,
+  PdfPageSize.a4 => context.l10n.sharePageA4,
+  PdfPageSize.letter => context.l10n.sharePageLetter,
+  PdfPageSize.fit => context.l10n.sharePageFit,
+};

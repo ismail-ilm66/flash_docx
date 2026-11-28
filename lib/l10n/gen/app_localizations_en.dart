@@ -314,7 +314,38 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shareQualityStandard => 'Standard';
 
   @override
-  String get shareQualityHigh => 'High';
+  String get shareQualityHigh => 'Best for printing';
+
+  @override
+  String get shareQualitySmall => 'Smaller file';
+
+  @override
+  String get shareSummaryStandard => 'Standard quality';
+
+  @override
+  String get shareSummaryNoLimit => 'no size limit';
+
+  @override
+  String get shareImageType => 'Image type';
+
+  @override
+  String get printTips => 'Printing tips';
+
+  @override
+  String get printCutGuidesHint => 'Thin marks to cut the cards out';
+
+  @override
+  String get printSwapHint =>
+      'Use this if the back prints behind the wrong card.';
+
+  @override
+  String get printSwap => 'Swap';
+
+  @override
+  String get printCopies => 'Copies per sheet';
+
+  @override
+  String get photoCutLinesHint => 'Dashed lines to cut the photos out';
 
   @override
   String get sharePageSize => 'Page size';
@@ -386,9 +417,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get printOutputOnePage => 'PDF\none page';
-
-  @override
-  String get printCopies => 'Copies per sheet';
 
   @override
   String get printActualSize =>
@@ -832,10 +860,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get printSwapSides => 'Swap front & back';
-
-  @override
-  String get printSwapHint =>
-      'Use this if the back prints behind the wrong card.';
 
   @override
   String printSheetTitleFronts(int n, int total) {

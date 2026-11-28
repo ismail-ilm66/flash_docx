@@ -98,12 +98,13 @@ class ExportDocument {
   static int estimatePageBytes(ExportOptions o) {
     // Round 11c: pages are at most 2000 px (PAGE_MAX); High is the better
     // JPEG quality.
-    const long = RenderPx.standardExportLongEdge;
-    const px = long * long / 1.414;
+    final long = o.quality == ExportQuality.small ? RenderPx.previewLongEdge : RenderPx.standardExportLongEdge;
+    final px = long * long / 1.414;
     final perPixel = switch ((o.format, o.quality)) {
       (ExportFormat.png, _) => 0.9,
       (_, ExportQuality.high) => 0.19,
       (_, ExportQuality.standard) => 0.14,
+      (_, ExportQuality.small) => 0.10,
     };
     return (px * perPixel).round();
   }
@@ -142,12 +143,16 @@ class ExportDocument {
   }) async {
     final pages = doc.sortedPages;
     if (pages.isEmpty) return const Left(NotFoundFailure());
-    final size = options.quality == ExportQuality.high
-        ? RenderSize.full
-        : RenderSize.standard;
-    final jpegQ = options.quality == ExportQuality.high
-        ? Limits.highJpegQuality
-        : Limits.standardJpegQuality;
+    final size = switch (options.quality) {
+      ExportQuality.high => RenderSize.full,
+      ExportQuality.standard => RenderSize.standard,
+      ExportQuality.small => RenderSize.preview,
+    };
+    final jpegQ = switch (options.quality) {
+      ExportQuality.high => Limits.highJpegQuality,
+      ExportQuality.standard => Limits.standardJpegQuality,
+      ExportQuality.small => Limits.smallJpegQuality,
+    };
     final imgExt = options.format == ExportFormat.png ? 'png' : 'jpg';
     // One staging folder per set of options, so an older, superseded job
     // never writes over a newer one.

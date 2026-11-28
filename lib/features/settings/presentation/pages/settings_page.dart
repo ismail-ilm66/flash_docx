@@ -11,6 +11,7 @@ import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/export/domain/entities/export_options.dart';
+import 'package:flash_dox/features/export/presentation/share_sheet.dart';
 import 'package:flash_dox/features/settings/presentation/cubit/settings_cubit.dart';
 import 'package:flash_dox/features/settings/presentation/cubit/theme_cubit.dart';
 import 'package:flash_dox/features/signature/data/signature_store.dart';
@@ -164,14 +165,14 @@ class _SettingsView extends StatelessWidget {
                       ),
                       _Row(
                         label: l.settingsDefaultQuality,
-                        value: s.defaultQuality == ExportQuality.high ? l.shareQualityHigh : l.shareQualityStandard,
+                        value: qualityLabel(context, s.defaultQuality),
                         onTap: () async {
                           final v = await showChoiceSheet<ExportQuality>(
                             context,
                             title: l.settingsDefaultQuality,
                             values: ExportQuality.values,
                             selected: s.defaultQuality,
-                            labelOf: (q) => q == ExportQuality.high ? l.shareQualityHigh : l.shareQualityStandard,
+                            labelOf: (q) => qualityLabel(context, q),
                           );
                           if (v != null) await cubit.setDefaultQuality(v);
                         },
