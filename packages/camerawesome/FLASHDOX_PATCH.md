@@ -15,5 +15,10 @@ example and tests. One change, Android only:
   unreliable with the phone held flat over a page and turned photos upside
   down; Flash Dox adds how the phone was held from its own tracker.
 
+- Round 11e: `ImageAnalysisBuilder.build` asks for a 4:3 analysis frame
+  with a `ResolutionSelector` (sensor frame) instead of
+  `setTargetResolution`, which reads its size after the target rotation and
+  could give a 16:9 frame next to the 4:3 photo.
+
 To update: copy the new version the same way and re-apply the change (search
 for "Flash Dox patch").

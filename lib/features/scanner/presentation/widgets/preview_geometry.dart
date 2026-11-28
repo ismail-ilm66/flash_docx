@@ -65,6 +65,21 @@ abstract final class PreviewGeometry {
     return Offset(((vw - shownW) / 2 + p.dx * shownW) / vw, ((vh - shownH) / 2 + p.dy * shownH) / vh);
   }
 
+  /// Round 11e, P0-28: a point of the analysis frame (fractions, portrait
+  /// [frameAspect] = width / height) as fractions of the photo
+  /// ([photoAspect]). Both see the same view; a frame of another shape is
+  /// its centred part (CameraX crops the middle), so a 4:3 frame maps 1:1.
+  static Offset frameToPhoto(Offset p, {required double frameAspect, required double photoAspect}) {
+    if ((frameAspect - photoAspect).abs() < 1e-3) return p;
+    if (frameAspect < photoAspect) {
+      // Narrower: the frame has the photo's full height, part of its width.
+      final k = frameAspect / photoAspect;
+      return Offset((1 - k) / 2 + p.dx * k, p.dy);
+    }
+    final k = photoAspect / frameAspect;
+    return Offset(p.dx, (1 - k) / 2 + p.dy * k);
+  }
+
   /// The guide frame in photo coordinates, as a [Quad].
   static Quad guideQuad(
     double aspect, {
@@ -82,28 +97,45 @@ abstract final class PreviewGeometry {
   }
 }
 
-/// Round 11d, P0-25: the preview fills the whole screen ("cover": scaled
-/// up until both sides are filled, the extra width cut off left and
-/// right); the top bar and the controls sit on top of it on gradients. The
-/// photo is the full sensor frame (Adjust edges shows all of it). The live
-/// outline and the ID / passport frames map through the same cover scale
-/// ([PreviewGeometry]), so they line up with the page.
+/// Round 11e, P0-28 (replaces 11d's full-screen cover): what you see is
+/// exactly what you get. The preview, the analysis frames and the photo
+/// are all 4:3; the preview is shown whole ("contain", nothing cut off) at
+/// full width, 3:4 portrait, right under the status bar. The top bar sits
+/// on it; under it, on black, the status chip, the mode strip and the
+/// shutter row. On a phone too short for that, the chip and the strip sit
+/// on the bottom of the preview (on a gradient); the shutter row is always
+/// on black, and the preview shrinks (centred, still 3:4) only if even the
+/// shutter row wouldn't fit.
 class CameraLayout {
-  const CameraLayout._(this.box, this.guideArea, this.controlsTop);
+  const CameraLayout._(this.box, this.guideArea, this.controlsTop, {required this.controlsOnPreview});
 
   /// Builds the layout for a [screen] with system [padding]. [modes]: the
-  /// mode strip is shown above the shutter row. The box is the screen,
-  /// whatever the photo's shape.
+  /// mode strip is shown. The preview has the photo's shape (3:4).
   factory CameraLayout.of(Size screen, EdgeInsets padding, {required bool modes}) {
-    final box = Offset.zero & screen;
-    final h = screen.height;
-    final controlsTop = h - padding.bottom - controlsHeight;
-    final top = padding.top + topBar;
-    final bottom = controlsTop - bottomOverlay(modes: modes);
-    final guideTop = math.min(top / h, 0.4);
-    final guideBottom = math.max(bottom / h, 0.6);
-    return CameraLayout._(box, Rect.fromLTRB(0, guideTop, 1, guideBottom), controlsTop);
+    const aspect = PreviewGeometry.defaultPhotoAspect;
+    final controlsTop = screen.height - padding.bottom - controlsHeight;
+    var w = screen.width;
+    var h = w / aspect;
+    final maxH = controlsTop - padding.top;
+    if (h > maxH && maxH > 0) {
+      h = maxH;
+      w = h * aspect;
+    }
+    final box = Rect.fromLTWH((screen.width - w) / 2, padding.top, w, h);
+    final under = bottomOverlay(modes: modes) + chipGap;
+    final onPreview = controlsTop - box.bottom < under;
+    final top = topBar / h;
+    final bottom = onPreview ? (h - bottomOverlay(modes: modes)) / h : 1.0;
+    return CameraLayout._(
+      box,
+      Rect.fromLTRB(0, math.min(top, 0.4), 1, math.max(bottom, 0.6)),
+      controlsTop,
+      controlsOnPreview: onPreview,
+    );
   }
+
+  /// The status chip's gap under the preview.
+  static const double chipGap = 12;
 
   /// ✕ · title · flash, over the top of the box.
   static const double topBar = 70;
@@ -111,8 +143,6 @@ class CameraLayout {
   /// The shutter row (80) and its margins, at the bottom of the screen.
   static const double controlsHeight = 80 + 2 * 14;
 
-  /// The dark gradient under the controls (round 11d: #000 0 → 70 %).
-  static const double bottomGradient = 190;
 
   static const double modePills = 36;
   static const double hintChip = 40;
@@ -121,11 +151,15 @@ class CameraLayout {
   /// How much of the box bottom the pills and the hint cover.
   static double bottomOverlay({required bool modes}) => (modes ? modePills + gap : 0) + hintChip + gap;
 
-  /// The preview box, in screen pixels: the whole screen (round 11d).
+  /// The preview box, in screen pixels: 3:4, the photo exactly.
   final Rect box;
 
   /// Where the shutter row starts, in screen pixels.
   final double controlsTop;
+
+  /// The chip and the mode strip sit on the bottom of the preview (a phone
+  /// too short to put them under it).
+  final bool controlsOnPreview;
 
   /// Where the ID / passport frame is centred: the part of the box between
   /// the top bar and the pills, as fractions of the box.

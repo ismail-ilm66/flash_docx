@@ -358,8 +358,18 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         _autoCapture &&
         context.read<ScanSessionBloc>().state.mode == ScanMode.document &&
         _ready;
+    // Round 11e, P0-28: from the analysis frame into the photo (a frame of
+    // another shape is a centred part of the same view).
+    final outline = s.outline;
+    Pt toPhoto(Pt p) {
+      final o = PreviewGeometry.frameToPhoto(Offset(p.x, p.y), frameAspect: fw / fh, photoAspect: _photoAspect);
+      return Pt(o.dx, o.dy);
+    }
+
     setState(() {
-      _outline = s.outline;
+      _outline = outline == null
+          ? null
+          : Quad(tl: toPhoto(outline.tl), tr: toPhoto(outline.tr), br: toPhoto(outline.br), bl: toPhoto(outline.bl));
       _autoProgress = auto ? s.progress : 0;
     });
     if (auto && s.capture && !_capturing) {
@@ -1335,7 +1345,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                     pathBuilder: (sensors) async =>
                         aw.SingleCaptureRequest(_nextShot, sensors.first),
                   ),
-                  previewFit: aw.CameraPreviewFit.cover,
+                  // Round 11e, P0-28: the whole preview, never cut (contain); the
+                  // box has its 3:4 shape, so it fills it exactly.
+                  previewFit: aw.CameraPreviewFit.contain,
                   progressIndicator: const SizedBox.expand(),
                   // Our own tap-to-focus and zoom (the overlay above it).
                   onPreviewTapBuilder: (_) =>
