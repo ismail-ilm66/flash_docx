@@ -74,7 +74,7 @@ Future<void> startPassportPhoto(BuildContext context, {String? addToDocumentId, 
     ),
   );
   if (camera == null || !context.mounted) return;
-  final path = await _pickPhoto(context, camera: camera);
+  final path = await _pickPhoto(context, camera: camera, retake: false);
   if (path == null || !context.mounted) return;
   await context.push(
     Routes.photoCrop,
@@ -82,14 +82,15 @@ Future<void> startPassportPhoto(BuildContext context, {String? addToDocumentId, 
   );
 }
 
-Future<String?> _pickPhoto(BuildContext context, {required bool camera}) async {
+Future<String?> _pickPhoto(BuildContext context, {required bool camera, bool retake = true}) async {
   if (camera) {
     final shot = await context.push<RetakeShot>(
       Routes.camera,
-      extra: const CameraArgs(
+      extra: CameraArgs(
         retake: true,
         mode: ScanMode.document,
         hint: CameraHint.passportPhoto,
+        showRetakeTitle: retake,
       ),
     );
     if (shot == null) return null;

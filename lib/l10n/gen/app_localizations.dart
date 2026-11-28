@@ -1465,14 +1465,32 @@ abstract class AppLocalizations {
   /// No description provided for @homeDraftTitle.
   ///
   /// In en, this message translates to:
-  /// **'Continue your last scan'**
-  String get homeDraftTitle;
+  /// **'{count, plural, =1{You have 1 unsaved page} other{You have {count} unsaved pages}}'**
+  String homeDraftTitle(int count);
 
   /// No description provided for @homeDraftContinue.
   ///
   /// In en, this message translates to:
-  /// **'Continue'**
+  /// **'Open'**
   String get homeDraftContinue;
+
+  /// No description provided for @keepPagesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Keep your page?} other{Keep your {count} pages?}}'**
+  String keepPagesTitle(int count);
+
+  /// No description provided for @keepPagesSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save as document'**
+  String get keepPagesSave;
+
+  /// No description provided for @keepPagesSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved as a document. Open it from Home.'**
+  String get keepPagesSaved;
 
   /// No description provided for @adjustEdgesNotFound.
   ///

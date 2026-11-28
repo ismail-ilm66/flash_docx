@@ -74,6 +74,12 @@ class SessionFinished extends ScanSessionEvent {
   final bool waitAll;
 }
 
+/// Round 11d, P0-26: the pages were saved as a document; the session
+/// starts over and their files stay.
+class SessionCleared extends ScanSessionEvent {
+  const SessionCleared();
+}
+
 class SessionReset extends ScanSessionEvent {
   const SessionReset();
 }

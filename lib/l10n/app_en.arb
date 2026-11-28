@@ -397,8 +397,25 @@
   },
   "discardScan": "Discard",
   "keepEditing": "Keep editing",
-  "homeDraftTitle": "Continue your last scan",
-  "homeDraftContinue": "Continue",
+  "homeDraftTitle": "{count, plural, =1{You have 1 unsaved page} other{You have {count} unsaved pages}}",
+  "@homeDraftTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "homeDraftContinue": "Open",
+  "keepPagesTitle": "{count, plural, =1{Keep your page?} other{Keep your {count} pages?}}",
+  "@keepPagesTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "keepPagesSave": "Save as document",
+  "keepPagesSaved": "Saved as a document. Open it from Home.",
   "adjustEdgesNotFound": "Couldn't find the edges — drag the corners",
   "settingsShutterSound": "Shutter sound",
   "settingsDefaultQuality": "Default quality",

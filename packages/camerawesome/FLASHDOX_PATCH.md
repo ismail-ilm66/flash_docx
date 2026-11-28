@@ -9,5 +9,11 @@ example and tests. One change, Android only:
   line was commented out, so photos were always the sensor's largest size.
   Flash Dox takes ~8 MP photos and the full sensor only in HD.
 
+- Round 11d: `CameraAwesomeX.takePhotoWith` and
+  `CameraXState.onOrientationChanged` keep the photo and the analysis frames
+  at `Surface.ROTATION_0` (portrait). Android's orientation listener is
+  unreliable with the phone held flat over a page and turned photos upside
+  down; Flash Dox adds how the phone was held from its own tracker.
+
 To update: copy the new version the same way and re-apply the change (search
 for "Flash Dox patch").

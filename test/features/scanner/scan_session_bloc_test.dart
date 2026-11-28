@@ -287,7 +287,7 @@ void main() {
     await bloc.close();
   });
 
-  test('round 7, P0-3: a new scan saves each page to the draft as it is ready; Discard deletes it', () async {
+  test('round 7 / 11d: a new scan keeps every photo in the draft from the shutter on; Discard deletes it', () async {
     final drafts = FakeDrafts();
     final bloc = ScanSessionBloc(prepare, prefs, previews, drafts, _NoWarm(), ScanMode.document, true);
     final a = shot('a');
@@ -296,9 +296,9 @@ void main() {
       ..add(SessionCaptured(a))
       ..add(SessionCaptured(b));
     await pump();
-    expect([for (final d in drafts.saved) d.map((p) => p.id).toList()], [
-      [a],
-    ], reason: 'b is still being processed');
+    // Round 11d, P0-26: b is in the draft as taken while it's processed.
+    expect(drafts.saved.last.map((p) => p.originalPath), [a, b]);
+    expect(drafts.saved.last.last.edits.crop, isNull);
     gates[b]!.complete();
     await pump();
     expect(drafts.saved.last.map((p) => p.id), [a, b]);
@@ -310,6 +310,26 @@ void main() {
     bloc.add(const SessionReset());
     await pump();
     expect(drafts.discardCalls, 1);
+    await bloc.close();
+  });
+
+  test('round 11d, P0-26: Save as document gets every page (waiting for one still prepared); the files stay', () async {
+    final drafts = FakeDrafts();
+    final bloc = ScanSessionBloc(prepare, prefs, previews, drafts, _NoWarm(), ScanMode.document, true);
+    final a = shot('a');
+    final b = shot('b', hold: true);
+    bloc
+      ..add(SessionCaptured(a))
+      ..add(SessionCaptured(b));
+    await pump();
+    final all = bloc.allPages();
+    gates[b]!.complete();
+    expect((await all).map((p) => p.id), [a, b]);
+    bloc.add(const SessionCleared());
+    await pump();
+    expect(bloc.state.count, 0);
+    expect(drafts.discardCalls, 0);
+    expect(File(a).existsSync(), isTrue, reason: 'the document owns it now');
     await bloc.close();
   });
 

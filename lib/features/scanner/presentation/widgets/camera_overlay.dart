@@ -42,6 +42,7 @@ class CameraOverlay extends StatelessWidget {
     this.onTimer,
     this.countdown,
     this.photoAspect = PreviewGeometry.defaultPhotoAspect,
+    this.shownMode,
     this.saving = false,
     this.ready = true,
     this.onUndo,
@@ -97,6 +98,10 @@ class CameraOverlay extends StatelessWidget {
   /// Portrait aspect (width / height) of the photo: the preview box's shape.
   final double photoAspect;
 
+  /// The mode the strip shows as chosen when it isn't the session's (the
+  /// passport photo camera scans in Document mode).
+  final ScanMode? shownMode;
+
   /// The shutter fired and the photo is being saved: "Hold still…".
   final bool saving;
 
@@ -146,7 +151,7 @@ class CameraOverlay extends StatelessWidget {
 
   /// Round 7, P0-2: where the preview box and the frame go on this screen.
   static CameraLayout layoutFor(MediaQueryData mq, double photoAspect, {required bool modes}) =>
-      CameraLayout.of(mq.size, mq.padding, photoAspect, modes: modes);
+      CameraLayout.of(mq.size, mq.padding, modes: modes);
 
   @override
   Widget build(BuildContext context) {
@@ -254,22 +259,34 @@ class CameraOverlay extends StatelessWidget {
             ),
           ),
         ),
-        // ---- over the bottom of the box: notices, the hint, the modes ----
+        // ---- round 11d, P0-25: the controls sit on the preview, on a dark
+        // gradient (#000 0 % → 70 %, ~190 dp) ----
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: CameraLayout.bottomGradient + mq.padding.bottom,
+          child: const IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x00000000), Color(0xB3000000)],
+                ),
+              ),
+            ),
+          ),
+        ),
+        // ---- above the shutter row: notices, the hint, the modes ----
         Positioned(
           left: box.left,
           width: box.width,
-          bottom: mq.size.height - box.bottom,
+          bottom: mq.size.height - layout.controlsTop,
           child: IgnorePointer(
             ignoring: false,
             child: Container(
               padding: const EdgeInsets.only(top: Space.x6, bottom: CameraLayout.gap),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0x00000000), Color(0x8C000000)],
-                ),
-              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -292,18 +309,18 @@ class CameraOverlay extends StatelessWidget {
                   ),
                   if (showModes) ...[
                     const SizedBox(height: CameraLayout.gap),
-                    _ModeStrip(selected: rules.mode, onMode: onMode),
+                    _ModeStrip(selected: shownMode ?? rules.mode, onMode: onMode),
                   ],
                 ],
               ),
             ),
           ),
         ),
-        // ---- below the box: Import · shutter · stack ----
+        // ---- the shutter row: Import · shutter · stack ----
         Positioned(
           left: 0,
           right: 0,
-          top: box.bottom,
+          top: layout.controlsTop,
           bottom: mq.padding.bottom,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: Space.x6),

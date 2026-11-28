@@ -784,10 +784,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String get keepEditing => 'Keep editing';
 
   @override
-  String get homeDraftTitle => 'Continue your last scan';
+  String homeDraftTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'You have $count unsaved pages',
+      one: 'You have 1 unsaved page',
+    );
+    return '$_temp0';
+  }
 
   @override
-  String get homeDraftContinue => 'Continue';
+  String get homeDraftContinue => 'Open';
+
+  @override
+  String keepPagesTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Keep your $count pages?',
+      one: 'Keep your page?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get keepPagesSave => 'Save as document';
+
+  @override
+  String get keepPagesSaved => 'Saved as a document. Open it from Home.';
 
   @override
   String get adjustEdgesNotFound =>

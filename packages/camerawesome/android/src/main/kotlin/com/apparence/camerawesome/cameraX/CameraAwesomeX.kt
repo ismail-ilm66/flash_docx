@@ -12,6 +12,7 @@ import android.os.*
 import android.util.Log
 import android.util.Rational
 import android.util.Size
+import android.view.Surface
 import androidx.camera.camera2.Camera2Config
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.*
@@ -381,7 +382,10 @@ class CameraAwesomeX : CameraInterface, FlutterPlugin, ActivityAware {
         val outputFileOptions =
             ImageCapture.OutputFileOptions.Builder(imageFile).setMetadata(metadata).build()
 //        for (imageCapture in cameraState.imageCaptures) {
-        imageCapture.targetRotation = orientationStreamListener!!.surfaceOrientation
+        // Flash Dox patch (round 11d): always portrait. Android's orientation
+        // listener is unreliable with the phone held flat over a page (it can
+        // say "upside down"); the app adds how the phone was held itself.
+        imageCapture.targetRotation = Surface.ROTATION_0
         imageCapture.takePicture(outputFileOptions,
             ContextCompat.getMainExecutor(activity!!),
             object : ImageCapture.OnImageSavedCallback {

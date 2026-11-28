@@ -849,14 +849,33 @@ void main() {
             onFinish: () {},
             onGallery: () {},
             banner: Text(l.cameraDark),
-            // Round 7, P0-2: the 16:9 photo, shown whole; "Hold still…".
-            photoAspect: 9 / 16,
+            // Round 11d, P0-25: full screen; the passport photo camera
+            // shows its own mode in the strip (P1-15).
+            shownMode: hint == CameraHint.passportPhoto ? ScanMode.photo : null,
             saving: hint == CameraHint.document,
           ),
         ),
       );
       await settle(tester);
       expectNothingCutOff(tester, 'Camera');
+      expect(find.text(l.modePhoto), findsWidgets, reason: 'the mode strip, every mode');
     });
   }
+
+  testWidgets('round 11d, P0-26: "Keep your 5 pages?" fits at the largest font', (tester) async {
+    await setUpView(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(builder: (context) => Scaffold(body: Center(child: TextButton(onPressed: () => askKeepPages(context, 5), child: const Text('open'))))),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await settle(tester);
+    expect(find.text(l.keepPagesTitle(5)), findsOneWidget);
+    expect(find.text(l.keepPagesSave), findsOneWidget);
+    expectNothingCutOff(tester, 'Keep pages dialog');
+  });
 }

@@ -18,10 +18,12 @@ import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/services/storage_service.dart';
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
+import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/documents/presentation/tools/tool_target.dart';
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/photo/presentation/photo_crop_page.dart';
 import 'package:flash_dox/features/scanner/data/device_orientation_tracker.dart';
+import 'package:flash_dox/features/scanner/data/draft_service.dart';
 import 'package:flash_dox/features/scanner/data/import_service.dart';
 import 'package:flash_dox/features/scanner/data/live_page_detector.dart';
 import 'package:flash_dox/features/scanner/data/motion_monitor.dart';
@@ -73,9 +75,14 @@ class CameraArgs {
     this.returnPages = false,
     this.hint,
     this.tool,
+    this.showRetakeTitle = true,
   });
 
   final CameraHint? hint;
+
+  /// Round 11d, P1-15: "Retake" as the title only when a Retake button
+  /// opened the camera; a new passport photo says "Passport photo".
+  final bool showRetakeTitle;
 
   /// A scan made for a Home tool (P1-4), handed on to the editor.
   final ToolTarget? tool;
@@ -140,9 +147,6 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// Where the next photo is written (camerawesome asks when it saves).
   String? _nextShot;
 
-  /// The analysis frame's turn to the portrait screen, learned while the
-  /// phone is upright (the stream follows how the phone is held).
-  int? _portraitRotation;
   bool _permissionDenied = false;
   bool _initializing = true;
   bool _capturing = false;
@@ -303,8 +307,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       aw.InputAnalysisImageRotation.rotation270deg => 270,
       _ => 0,
     };
-    if (_orientation.turns == 0) _portraitRotation = reported;
-    final rotation = _portraitRotation ?? (_front ? 270 : 90);
+    // Round 11d: the patched camera keeps analysis frames portrait, so the
+    // reported turn is always the one to the screen.
+    final rotation = reported;
     img.when(
       nv21: (f) => live.offerFrame(
         f.bytes,
@@ -506,7 +511,6 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     if (_capturing || _countdown != null) return;
     await _stopOutline();
     _front = !_front;
-    _portraitRotation = null;
     if (mounted) await _openCamera();
   }
 
@@ -693,14 +697,14 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       // How the phone is held right now (round 5, P0-1): from the
       // accelerometer, since the plugin's orientation follows the UI, which
       // is locked to portrait. Applied with the sensor angle at ingest.
-      // camerawesome turns the photo for how the phone is held and says so
-      // in its EXIF tag; the turns here only map the guide and the live
-      // outline into the photo.
+      // Round 11d, P0-27: camerawesome always captures portrait (patched);
+      // how the phone was held comes from our own tracker, which keeps the
+      // last pose while the phone is flat over a page (Android's listener
+      // flipped photos upside down there).
       final capture = CaptureMeta(
         sensorOrientation: _front ? 270 : 90,
         deviceTurns: _orientation.turns,
         frontCamera: _front,
-        deviceInExif: true,
       );
       // Round 11c, B2: the live outline at the shutter, the page's corners
       // if detection finds none.
@@ -759,9 +763,10 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// analysis stream runs gets a second try without it (P1-7).
   Future<String> _takePhoto(aw.PhotoCameraState cam) async {
     Future<String> once() async {
-      final path = _nextShot = getIt<FileStore>().newCapturePath(
-        'shot_${newId()}',
-      );
+      // Round 11d, P0-26: a new scan's photo goes straight into the draft
+      // folder (kept across a crash), not temp.
+      final id = 'shot_${newId()}';
+      final path = _nextShot = _keepsDraft ? getIt<FileStore>().newOriginalPath(id) : getIt<FileStore>().newCapturePath(id);
       Object? failure;
       await cam.takePhoto(onPhotoFailed: (e) => failure = e);
       final f = File(path);
@@ -783,6 +788,50 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         unawaited(_startOutline());
       }
     }
+  }
+
+  /// A new scan (not a retake, added pages or a tool scan): kept as a
+  /// draft, and offered to keep when the user leaves it.
+  bool get _keepsDraft =>
+      !widget.args.retake && !widget.args.returnPages && widget.args.addToDocumentId == null && widget.args.tool == null;
+
+  /// Round 11d, P0-26: before a mode change, ✕ or Back with pages taken:
+  /// "Keep your 5 pages?" Save as document (then Home has it) · Discard ·
+  /// Cancel. True when the camera may go on.
+  Future<bool> _settlePages() async {
+    final bloc = context.read<ScanSessionBloc>();
+    final n = bloc.state.count;
+    if (n == 0) return true;
+    if (!_keepsDraft) {
+      if (!await confirmDiscardScan(context, n)) return false;
+      bloc.add(const SessionReset());
+      return true;
+    }
+    final choice = await askKeepPages(context, n);
+    if (choice == null || !mounted) return false;
+    if (choice == KeepPages.discard) {
+      bloc.add(const SessionReset());
+      return true;
+    }
+    final pages = await bloc.allPages();
+    if (pages.isEmpty) {
+      bloc.add(const SessionReset());
+      return true;
+    }
+    final r = await getIt<CreateDocument>()(mode: bloc.state.mode, pages: pages);
+    if (!mounted) return false;
+    return r.fold(
+      (f) {
+        context.showSnack(failureMessage(context, f), error: true);
+        return false;
+      },
+      (_) {
+        unawaited(getIt<DraftService>().finished());
+        bloc.add(const SessionCleared());
+        context.showSnack(context.l10n.keepPagesSaved);
+        return true;
+      },
+    );
   }
 
   /// Round 11b, P0-15.6: leaving the camera (Done, ✕, the app going to
@@ -908,7 +957,15 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// camera and crop screen.
   Future<void> _onMode(ScanMode m) async {
     final bloc = context.read<ScanSessionBloc>();
+    // Round 11d, P1-15: from the passport photo camera, another mode opens
+    // the scanner in that mode.
+    if (_selfieTools) {
+      if (m != ScanMode.photo) context.pushReplacement(Routes.camera, extra: CameraArgs(mode: m));
+      return;
+    }
     if (m == bloc.state.mode) return;
+    // Round 11d, P0-26: never lose the pages taken so far.
+    if (!await _settlePages() || !mounted) return;
     if (m == ScanMode.photo) {
       final root = rootNavigatorKey.currentContext;
       context.pop();
@@ -927,7 +984,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       ScanMode.document,
       ScanMode.photo,
     ];
-    final i = modes.indexOf(context.read<ScanSessionBloc>().state.mode) + step;
+    final i = modes.indexOf(_selfieTools ? ScanMode.photo : context.read<ScanSessionBloc>().state.mode) + step;
     if (i >= 0 && i < modes.length) unawaited(_onMode(modes[i]));
   }
 
@@ -1030,8 +1087,10 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     return Quad(tl: map(q.tl), tr: map(q.tr), br: map(q.br), bl: map(q.bl));
   }
 
+  /// Round 11d, P1-15: the strip in every mode, the passport photo camera
+  /// included (not for a Retake or pages added to a document).
   bool get _showModes =>
-      !widget.args.retake &&
+      (!widget.args.retake || (_selfieTools && !widget.args.showRetakeTitle)) &&
       !widget.args.returnPages &&
       widget.args.addToDocumentId == null;
 
@@ -1137,6 +1196,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         final side = widget.args.retake ? widget.args.retakeSide : s.nextSide;
         final title = side != null
             ? '${modeLabel(context, s.mode)} · ${side == CardSide.back ? l.cameraGuideBack : l.cameraGuideFront}'
+            : _selfieTools && !widget.args.showRetakeTitle
+            ? l.modePhoto
             : widget.args.retake
             ? l.adjustRetake
             : s.count == 0
@@ -1152,6 +1213,10 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
           onDiscard: () {
             context.read<ScanSessionBloc>().add(const SessionReset());
             context.pop();
+          },
+          onBack: () async {
+            final router = GoRouter.of(context);
+            if (await _settlePages() && mounted) router.pop();
           },
           child: AppScaffold(
             backgroundColor: Colors.black,
@@ -1169,6 +1234,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                   lastCapturePath: s.captures.lastOrNull?.thumb,
                   canFinish: s.canFinish && !widget.args.retake,
                   showModes: _showModes,
+                  shownMode: _selfieTools ? ScanMode.photo : null,
                   photoAspect: PreviewGeometry.defaultPhotoAspect,
                   ready: _ready,
                   // P0-17: never grey while a photo is being taken.

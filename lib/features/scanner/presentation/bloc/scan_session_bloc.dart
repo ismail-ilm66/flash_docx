@@ -65,6 +65,10 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
     on<SessionNoticeDismissed>((_, emit) => emit(state.copyWith(clearNotice: true)));
     on<SessionImported>(_onImported);
     on<SessionFinished>(_onFinished);
+    on<SessionCleared>((_, emit) {
+      _jobs.clear();
+      emit(ScanSessionState(mode: state.mode, flashOn: state.flashOn));
+    });
     on<SessionReset>((_, emit) {
       _discardAll(state.captures);
       if (_keepDraft) unawaited(_drafts.discard());
@@ -84,7 +88,13 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
     final before = change.currentState.captures;
     final after = change.nextState.captures;
     if (identical(before, after)) return;
-    List<ScanPage> pages(List<Capture> cs) => [for (final c in cs) ?c.page];
+    // Round 11d, P0-26: a photo is in the draft from the shutter on (as
+    // taken until it's prepared), so a crash right after loses nothing.
+    List<ScanPage> pages(List<Capture> cs) => [
+      for (final (i, c) in cs.indexed)
+        if (c.status != CaptureStatus.failed)
+          c.page ?? ScanPage(id: c.id, documentId: '', originalPath: c.path, edits: const PageEdits(), order: i, side: c.side),
+    ];
     final next = pages(after);
     if (listEquals(pages(before), next)) return;
     unawaited(_drafts.save(change.nextState.mode, next));
@@ -94,6 +104,18 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
   final PrefsService _prefs;
   final PreviewCache _previews;
   final ScanWarmer _warmer;
+
+  /// Round 11d, P0-26: every page of this session, the ones still being
+  /// prepared included (waited for), in order: for "Save as document".
+  Future<List<ScanPage>> allPages() async {
+    final out = <ScanPage>[];
+    for (final c in state.captures) {
+      final job = _jobs[c.id];
+      final page = c.page ?? (job == null ? null : (await job)?.page);
+      if (page != null) out.add(page.copyWith(order: out.length));
+    }
+    return out;
+  }
 
   /// Serial background queue: one page at a time.
   Future<void> _queue = Future.value();

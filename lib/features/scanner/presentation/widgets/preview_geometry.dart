@@ -82,37 +82,37 @@ abstract final class PreviewGeometry {
   }
 }
 
-/// Round 7, P0-2: what you see is what you get. The preview is shown whole
-/// (no cover crop) in a box of the photo's own aspect, top-aligned under
-/// the status bar, as wide as the screen unless the shutter row below
-/// wouldn't fit. The top bar, mode pills and hint sit over the box.
+/// Round 11d, P0-25: the preview fills the whole screen ("cover": scaled
+/// up until both sides are filled, the extra width cut off left and
+/// right); the top bar and the controls sit on top of it on gradients. The
+/// photo is the full sensor frame (Adjust edges shows all of it). The live
+/// outline and the ID / passport frames map through the same cover scale
+/// ([PreviewGeometry]), so they line up with the page.
 class CameraLayout {
-  const CameraLayout._(this.box, this.guideArea);
+  const CameraLayout._(this.box, this.guideArea, this.controlsTop);
 
-  /// Builds the layout for a [screen] with system [padding] and a photo of
-  /// [photoAspect] (portrait width / height). [modes]: the mode pills are
-  /// shown over the bottom of the box.
-  factory CameraLayout.of(Size screen, EdgeInsets padding, double photoAspect, {required bool modes}) {
-    final top = padding.top;
-    final maxH = screen.height - top - controlsHeight - padding.bottom;
-    var w = screen.width;
-    var h = w / photoAspect;
-    if (h > maxH && maxH > 0) {
-      h = maxH;
-      w = h * photoAspect;
-    }
-    final box = Rect.fromLTWH((screen.width - w) / 2, top, w, h);
-    final below = bottomOverlay(modes: modes);
-    final guideTop = math.min(topBar / h, 0.4);
-    final guideBottom = math.max((h - below) / h, 0.6);
-    return CameraLayout._(box, Rect.fromLTRB(0, guideTop, 1, guideBottom));
+  /// Builds the layout for a [screen] with system [padding]. [modes]: the
+  /// mode strip is shown above the shutter row. The box is the screen,
+  /// whatever the photo's shape.
+  factory CameraLayout.of(Size screen, EdgeInsets padding, {required bool modes}) {
+    final box = Offset.zero & screen;
+    final h = screen.height;
+    final controlsTop = h - padding.bottom - controlsHeight;
+    final top = padding.top + topBar;
+    final bottom = controlsTop - bottomOverlay(modes: modes);
+    final guideTop = math.min(top / h, 0.4);
+    final guideBottom = math.max(bottom / h, 0.6);
+    return CameraLayout._(box, Rect.fromLTRB(0, guideTop, 1, guideBottom), controlsTop);
   }
 
   /// ✕ · title · flash, over the top of the box.
   static const double topBar = 70;
 
-  /// The shutter row (80) and its margins, below the box.
+  /// The shutter row (80) and its margins, at the bottom of the screen.
   static const double controlsHeight = 80 + 2 * 14;
+
+  /// The dark gradient under the controls (round 11d: #000 0 → 70 %).
+  static const double bottomGradient = 190;
 
   static const double modePills = 36;
   static const double hintChip = 40;
@@ -121,8 +121,11 @@ class CameraLayout {
   /// How much of the box bottom the pills and the hint cover.
   static double bottomOverlay({required bool modes}) => (modes ? modePills + gap : 0) + hintChip + gap;
 
-  /// The preview box, in screen pixels. The photo is exactly what's in it.
+  /// The preview box, in screen pixels: the whole screen (round 11d).
   final Rect box;
+
+  /// Where the shutter row starts, in screen pixels.
+  final double controlsTop;
 
   /// Where the ID / passport frame is centred: the part of the box between
   /// the top bar and the pills, as fractions of the box.

@@ -9,8 +9,8 @@ import 'package:flash_dox/shared/widgets/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-/// "Continue your last scan · 8 pages" (round 7, P0-3): a scan the app was
-/// closed, killed or crashed on. Shown on Home until it's continued or
+/// "You have 5 unsaved pages · Open · Discard" (round 7 P0-3, round 11d
+/// P0-26): a scan the app was closed, killed or crashed on. Shown on Home until it's continued or
 /// discarded.
 class DraftCard extends StatelessWidget {
   const DraftCard({required this.drafts, super.key});
@@ -58,7 +58,7 @@ class DraftCard extends StatelessWidget {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          '${l.homeDraftTitle} · ${l.pagesCount(n)}',
+                          l.homeDraftTitle(n),
                           style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                         ),
                       ),

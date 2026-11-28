@@ -461,24 +461,11 @@ data class CameraXState(
     }
 
     override fun onOrientationChanged(orientation: Int) {
-        imageAnalysis?.targetRotation = when (orientation) {
-            in 225 until 315 -> {
-                Surface.ROTATION_90
-            }
-
-            in 135 until 225 -> {
-                Surface.ROTATION_180
-            }
-
-            in 45 until 135 -> {
-                Surface.ROTATION_270
-            }
-
-            else -> {
-                Surface.ROTATION_0
-            }
-        }
+        // Flash Dox patch (round 11d): analysis frames stay portrait too, so
+        // the live outline is always in the screen's frame.
+        imageAnalysis?.targetRotation = Surface.ROTATION_0
     }
+
 
     fun updateAspectRatio(newAspectRatio: String) {
         // In CameraX, aspect ratio is an Int. RATIO_4_3 = 0 (default), RATIO_16_9 = 1
