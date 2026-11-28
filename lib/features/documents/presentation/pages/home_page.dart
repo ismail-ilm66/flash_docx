@@ -51,7 +51,8 @@ class _HomeView extends StatefulWidget {
 
 /// Home, round 11 redesign (artboards *HomeV11*, *HomeSelect*,
 /// *HomeSearch*): a fixed header (logo · search · settings), then one
-/// scrolling list: greeting, the Scan a document card with ID Card ·
+/// scrolling list (round 11e, P1-17: no greeting; the scan card 16 dp under
+/// the header): the Scan a document card with ID Card ·
 /// Passport · Import, Tools, folder pills and the documents. A floating
 /// camera button sits bottom right; no bottom navigation.
 class _HomeViewState extends State<_HomeView> {
@@ -321,17 +322,9 @@ class _HomeViewState extends State<_HomeView> {
         final list = <Widget>[
           if (!_searching) ...[
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(Space.x5, Space.x2, Space.x5, 0),
+              padding: const EdgeInsets.fromLTRB(Space.x5, Space.x4, Space.x5, 0),
               sliver: SliverList.list(
                 children: [
-                  // Round 11: one line, nothing under it.
-                  FitText(
-                    _greeting(context),
-                    maxLines: 1,
-                    textAlign: TextAlign.start,
-                    style: context.text.headlineMedium?.copyWith(fontSize: 24, fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: Space.x4),
                   DraftCard(drafts: getIt<DraftService>()),
                   _ScanCard(onTap: () => _scan(context, ScanMode.document)),
                   const SizedBox(height: 10),
@@ -495,18 +488,6 @@ class _HomeViewState extends State<_HomeView> {
         );
       },
     );
-  }
-
-  /// "Good morning" before 12:00, "Good afternoon" until 17:00, then "Good
-  /// evening".
-  String _greeting(BuildContext context) {
-    final l = context.l10n;
-    final h = DateTime.now().hour;
-    return h < 12
-        ? l.homeGreetingMorning
-        : h < 17
-        ? l.homeGreetingAfternoon
-        : l.homeGreetingEvening;
   }
 }
 

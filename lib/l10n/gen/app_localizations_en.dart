@@ -1133,15 +1133,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backPressAgain => 'Press back again to exit';
 
   @override
-  String get homeGreetingMorning => 'Good morning';
-
-  @override
-  String get homeGreetingAfternoon => 'Good afternoon';
-
-  @override
-  String get homeGreetingEvening => 'Good evening';
-
-  @override
   String get homeScanTitle => 'Scan a document';
 
   @override

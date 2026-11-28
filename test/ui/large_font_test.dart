@@ -310,10 +310,14 @@ void main() {
     router.go(Routes.home);
     await settle(tester);
     expectNothingCutOff(tester, 'Home');
-    // Round 11 redesign: greeting, the Scan a document card, then ID Card ·
-    // Passport · Import (one line each, 48 dp), a floating camera button,
-    // settings in the header, no bottom navigation.
+    // Round 11 redesign: the Scan a document card, then ID Card · Passport
+    // · Import (one line each, 48 dp), a floating camera button, settings in
+    // the header, no bottom navigation. Round 11e, P1-17: no greeting; the
+    // scan card 16 dp under the header.
     expect(find.text(l.homeScanTitle), findsOneWidget);
+    expect(find.textContaining('Good '), findsNothing);
+    final card = tester.getRect(find.ancestor(of: find.text(l.homeScanTitle), matching: find.byType(InkWell)).first);
+    expect(card.top - tester.getRect(find.byType(CustomScrollView).first).top, 16);
     // Round 11b: the scan card is 96 dp tall at any font size.
     expect(tester.getSize(find.ancestor(of: find.text(l.homeScanTitle), matching: find.byType(InkWell)).first).height, 96);
     expect(find.text(l.homeHeadline), findsNothing);
@@ -347,6 +351,9 @@ void main() {
     await settle(tester);
     final list = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(find.text('Lease'), 200, scrollable: list);
+    // Fully on screen (it can stop just under the bottom edge).
+    await tester.drag(list, const Offset(0, -150));
+    await settle(tester);
     await tester.longPress(find.text('Lease'));
     await settle(tester);
     expect(find.text(l.homeSelectedCount(1)), findsOneWidget);

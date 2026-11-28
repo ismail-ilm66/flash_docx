@@ -602,9 +602,6 @@
     }
   },
   "backPressAgain": "Press back again to exit",
-  "homeGreetingMorning": "Good morning",
-  "homeGreetingAfternoon": "Good afternoon",
-  "homeGreetingEvening": "Good evening",
   "homeScanTitle": "Scan a document",
   "homeScanSubtitle": "Auto crop · PDF in seconds",
   "homeRecent": "Recent",
