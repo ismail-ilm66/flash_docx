@@ -15,6 +15,8 @@ import 'package:flash_dox/core/utils/exif_orientation.dart';
 import 'package:flash_dox/core/utils/step_timer.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/export/domain/entities/page_footer.dart';
+import 'package:flash_dox/features/photo/domain/brush_stroke.dart';
+import 'package:flash_dox/features/photo/domain/person_masker.dart' show personMaxCover, personMinCover;
 import 'package:flash_dox/features/scanner/domain/entities/capture_meta.dart';
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:opencv_dart/opencv.dart' as cv;
@@ -3561,31 +3563,29 @@ cv.Scalar? photoBackgroundColor(PhotoBackground b) {
   return cv.Scalar((c & 0xFF).toDouble(), ((c >> 8) & 0xFF).toDouble(), ((c >> 16) & 0xFF).toDouble());
 }
 
-/// Passport photo finish: [enhancePhoto] (if on), then the background
-/// colour. The person mask (whole upright photo) is warped with the same
-/// crop as the photo. Returns [page] itself when there's nothing to do.
+/// Passport photo finish (round 11f, P0-31): Natural's white balance and
+/// exposure (if on), then the background colour. The person mask and the
+/// refine brush (both for the whole upright photo) are cropped like the
+/// photo. Returns [page] itself when there's nothing to do.
 cv.Mat _withPhotoFinish(cv.Mat page, PageEdits edits) {
   final color = photoBackgroundColor(edits.photoBackground);
   final enhance = edits.photoEnhance;
   if (color == null && enhance == PhotoEnhance.off) return page;
-  cv.Mat? warped;
-  // The whole-photo mask, kept for placing the face box.
-  cv.Mat? mask0;
-  final path = edits.backgroundMaskPath;
-  if (path != null) {
-    final mask = cv.imread(path, flags: cv.IMREAD_GRAYSCALE);
-    if (mask.isEmpty) {
-      mask.dispose();
-    } else {
-      // The crop is in fractions of the upright photo, so it fits the mask too.
-      warped = cropAndRotate(mask, edits);
-      if (identical(mask, warped)) {
-        mask0 = mask.clone();
-      } else {
-        mask0 = mask;
-      }
+  cv.Mat? cropped(String? path) {
+    if (path == null) return null;
+    final m = cv.imread(path, flags: cv.IMREAD_GRAYSCALE);
+    if (m.isEmpty) {
+      m.dispose();
+      return null;
     }
+    // The crop is in fractions of the upright photo, so it fits these too.
+    final warped = cropAndRotate(m, edits);
+    if (!identical(m, warped)) m.dispose();
+    return warped;
   }
+
+  final mask = cropped(edits.backgroundMaskPath);
+  final brush = cropped(edits.backgroundBrushPath);
   // A passport photo never needs more than this (35 × 45 mm at ~900 dpi;
   // the largest pixel size offered is 1200 × 1543), and the finish holds
   // several full-size float copies: a 48 MP crop would need gigabytes.
@@ -3598,15 +3598,12 @@ cv.Mat _withPhotoFinish(cv.Mat page, PageEdits edits) {
           interpolation: cv.INTER_AREA,
         );
   try {
-    final face = edits.faceBox == null || mask0 == null
-        ? null
-        : _faceInCrop(edits.faceBox!, mask0, edits, (capped.cols, capped.rows));
-    final out = finishPhoto(capped, warped, color: color, enhance: enhance, face: face);
+    final out = finishPhoto(capped, mask, color: color, enhance: enhance, brush: brush);
     if (!identical(capped, page) && !identical(out, capped)) capped.dispose();
     return out;
   } finally {
-    warped?.dispose();
-    mask0?.dispose();
+    mask?.dispose();
+    brush?.dispose();
   }
 }
 
@@ -3626,346 +3623,53 @@ cv.Mat _withoutFingers(cv.Mat page, PageEdits edits) {
   return out;
 }
 
-/// Round 11b, P1-14: the reference's `FACE_TARGET_L`, the Lab L the middle
-/// of the face is lifted to.
-const double faceTargetL = 64;
-
-/// The reference's `passport_brighten` (round 11b, P1-14): a natural lift
-/// of the person only, for passport photos. Stretches the person's
-/// lightness (black point kept, highlights lifted a little, never
-/// clipped), then a gamma that brings the middle of the face to L 64;
-/// gives the skin its colour back (+22 %) and sharpens eyes and hair a
-/// little. The background is untouched; no smoothing.
-/// [person]: 8-bit (255 = person) or float 0..1, the size of [bgr];
-/// [face]: (x0, y0, x1, y1) in [bgr]'s pixels. Always a new image.
-cv.Mat passportBrighten(cv.Mat bgr, cv.Mat person, (int, int, int, int) face) {
-  final tmp = <cv.Mat>[];
-  cv.Mat t(cv.Mat m) {
-    tmp.add(m);
-    return m;
-  }
-
-  try {
-    final (h, w) = (bgr.rows, bgr.cols);
-    final p = t(person.type == cv.MatType.CV_32FC1 ? person.clone() : person.convertTo(cv.MatType.CV_32FC1, alpha: 1 / 255));
-    final lab = t(cv.cvtColor(t(bgr.convertTo(cv.MatType.CV_32FC3, alpha: 1 / 255)), cv.COLOR_BGR2Lab));
-    final ch = cv.split(lab);
-    final (lL, la, lb) = (t(ch[0].clone()), t(ch[1].clone()), t(ch[2].clone()));
-    ch.dispose();
-    // L over the body (person > 0.5).
-    final n = h * w;
-    final lv = Float32List.fromList(lL.data.buffer.asFloat32List(lL.data.offsetInBytes, n));
-    final pv = Float32List.fromList(p.data.buffer.asFloat32List(p.data.offsetInBytes, n));
-    var count = 0;
-    for (var i = 0; i < n; i++) {
-      if (pv[i] > 0.5) lv[count++] = lv[i];
-    }
-    if (count < 100) return bgr.clone();
-    final body = Float32List.sublistView(lv, 0, count);
-    final lo = _percentileOf(body, 1);
-    final hi = _percentileOf(body, 99.5);
-    final hi2 = hi + 0.35 * (100 - hi);
-    final k = (hi2 - 3) / math.max(1e-3, hi - lo);
-    var ln = t(lL.convertTo(cv.MatType.CV_32FC1, alpha: k, beta: 3 - lo * k));
-    ln = t(cv.threshold(ln, 100, 0, cv.THRESH_TRUNC).$2);
-    ln = t(cv.threshold(ln, 0, 0, cv.THRESH_TOZERO).$2);
-    final (x0, y0, x1, y1) = face;
-    final fx0 = x0.clamp(0, w - 1);
-    final fy0 = y0.clamp(0, h - 1);
-    final fx1 = x1.clamp(fx0 + 1, w);
-    final fy1 = y1.clamp(fy0 + 1, h);
-    final faceL = t(ln.region(cv.Rect(fx0, fy0, fx1 - fx0, fy1 - fy0)).clone());
-    final fm = _median(Float32List.fromList(faceL.data.buffer.asFloat32List(faceL.data.offsetInBytes, faceL.rows * faceL.cols)));
-    if (fm < 1) return bgr.clone();
-    final g = (math.log(faceTargetL / 100) / math.log(fm / 100)).clamp(0.75, 1.0);
-    // Midtones up, black and white points kept.
-    ln = t(cv.pow(t(ln.convertTo(cv.MatType.CV_32FC1, alpha: 0.01)), g).convertTo(cv.MatType.CV_32FC1, alpha: 100));
-    // Lo = person · Ln + (1 − person) · L.
-    final lOut = t(cv.add(lL, t(cv.multiply(p, t(cv.subtract(ln, lL))))));
-    // Brightening greys skin: colour back +22 %.
-    final kc = t(p.convertTo(cv.MatType.CV_32FC1, alpha: 0.22, beta: 1));
-    final merged = t(cv.merge(cv.VecMat.fromList([lOut, t(cv.multiply(la, kc)), t(cv.multiply(lb, kc))])));
-    final out = t(t(cv.cvtColor(merged, cv.COLOR_Lab2BGR)).convertTo(cv.MatType.CV_32FC3, alpha: 255));
-    // Eyes, hair: out + 0.4 · (out − blur) · person.
-    final detail = t(cv.subtract(out, t(cv.gaussianBlur(out, (0, 0), 1.5))));
-    final p3 = t(cv.merge(cv.VecMat.fromList([p, p, p])));
-    final sharp = t(cv.add(out, t(t(cv.multiply(detail, p3)).convertTo(cv.MatType.CV_32FC3, alpha: 0.4))));
-    return sharp.convertTo(cv.MatType.CV_8UC3);
-  } finally {
-    for (final m in tmp) {
-      m.dispose();
-    }
-  }
-}
-
-/// A face box for [person] (8-bit, 255 = person) when ML Kit gave none:
-/// the middle of the head, from the person's top rows. Null when there's
-/// no person.
-(int, int, int, int)? faceBoxFromPerson(cv.Mat person) {
-  final (h, w) = (person.rows, person.cols);
-  final (_, bin) = cv.threshold(person, 127, 255, cv.THRESH_BINARY);
-  final rows = cv.reduce(bin, 1, cv.REDUCE_MAX);
-  bin.dispose();
-  var top = -1;
-  for (var y = 0; y < h; y++) {
-    if (rows.at<int>(y, 0) > 0) {
-      top = y;
-      break;
-    }
-  }
-  rows.dispose();
-  if (top < 0) return null;
-  // The head: from the top of the person, about a third of the photo down.
-  final y0 = (top + 0.12 * h).round().clamp(0, h - 1);
-  final y1 = (top + 0.38 * h).round().clamp(y0 + 1, h);
-  final band = person.region(cv.Rect(0, y0, w, y1 - y0));
-  final (_, bandBin) = cv.threshold(band, 127, 255, cv.THRESH_BINARY);
-  final cols = cv.reduce(bandBin, 0, cv.REDUCE_MAX);
-  bandBin.dispose();
-  band.dispose();
-  var left = -1;
-  var right = -1;
-  for (var x = 0; x < w; x++) {
-    if (cols.at<int>(0, x) > 0) {
-      if (left < 0) left = x;
-      right = x;
-    }
-  }
-  cols.dispose();
-  if (left < 0) return null;
-  final hw = right - left + 1;
-  return ((left + 0.25 * hw).round(), y0, (right - 0.25 * hw).round().clamp((left + 0.25 * hw).round() + 1, w), y1);
-}
-
-/// [box] (x0, y0, x1, y1 fractions of the upright photo) where it lands in
-/// the cropped and turned photo of size [size]: drawn into a mask of
-/// [like]'s size and cropped like the photo.
-(int, int, int, int)? _faceInCrop(List<double> box, cv.Mat like, PageEdits edits, (int, int) size) {
-  if (box.length != 4) return null;
-  final m = cv.Mat.zeros(like.rows, like.cols, cv.MatType.CV_8UC1);
-  cv.rectangle(
-    m,
-    cv.Rect(
-      (box[0] * like.cols).round(),
-      (box[1] * like.rows).round(),
-      math.max(1, ((box[2] - box[0]) * like.cols).round()),
-      math.max(1, ((box[3] - box[1]) * like.rows).round()),
-    ),
-    cv.Scalar.all(255),
-    thickness: -1,
-  );
-  final cropped = cropAndRotate(m, edits);
-  disposeUnless(m, cropped);
-  final sized = cv.resize(cropped, size, interpolation: cv.INTER_NEAREST);
-  cropped.dispose();
-  final (_, bin) = cv.threshold(sized, 127, 255, cv.THRESH_BINARY);
-  sized.dispose();
-  final rows = cv.reduce(bin, 1, cv.REDUCE_MAX);
-  final cols = cv.reduce(bin, 0, cv.REDUCE_MAX);
-  bin.dispose();
-  int? first(cv.Mat v, int n, bool row, {bool last = false}) {
-    for (var i = 0; i < n; i++) {
-      final j = last ? n - 1 - i : i;
-      if ((row ? v.at<int>(j, 0) : v.at<int>(0, j)) > 0) return j;
-    }
-    return null;
-  }
-
-  final (w, h) = size;
-  final y0 = first(rows, h, true);
-  final y1 = first(rows, h, true, last: true);
-  final x0 = first(cols, w, false);
-  final x1 = first(cols, w, false, last: true);
-  rows.dispose();
-  cols.dispose();
-  if (x0 == null || y0 == null || x1 == null || y1 == null || x1 - x0 < 8 || y1 - y0 < 8) return null;
-  return (x0, y0, x1 + 1, y1 + 1);
-}
-
 /// The long edge a passport photo is finished (enhanced, background
 /// changed) at, at most.
 const photoFinishLongEdge = 1600;
 
-/// [enhancePhoto] then [replaceBackground] on [img] with [mask] (8-bit,
-/// 255 = person, any size, or null). Returns [img] itself when neither
-/// applies.
+/// [naturalLook] (Natural) then [replaceBackground] on [img] with [mask]
+/// (8-bit, 255 = person, any size, or null) and the refine [brush] (see
+/// [replaceBackground]). Returns [img] itself when neither applies, and
+/// keeps the photo's own background when the person couldn't be told
+/// from it.
 ///
-/// Round 11b, P1-14: Natural is [passportBrighten] after the background
-/// (with the [face] box in [img]'s pixels, else one found from the mask);
-/// Soft is the earlier soft touch-up ([enhancePhoto]) plus the same
-/// brightening. Without a person mask there's nothing to brighten.
+/// Round 11f, P0-31: only Original and Natural; nothing smooths the skin,
+/// sharpens the eyes or lips, or retouches the face (passport offices
+/// reject that).
 cv.Mat finishPhoto(
   cv.Mat img,
   cv.Mat? mask, {
   cv.Scalar? color,
   PhotoEnhance enhance = PhotoEnhance.off,
-  (int, int, int, int)? face,
+  cv.Mat? brush,
 }) {
   var out = img;
-  final sized = mask == null ? null : cv.resize(mask, (img.cols, img.rows), interpolation: cv.INTER_LINEAR);
-  try {
-    if (enhance == PhotoEnhance.smooth) out = enhancePhoto(img, sized, enhance);
-    if (color != null && mask != null) {
-      final backed = replaceBackground(out, mask, color);
+  if (enhance == PhotoEnhance.natural) {
+    final sized = mask == null ? null : cv.resize(mask, (img.cols, img.rows), interpolation: cv.INTER_LINEAR);
+    out = naturalLook(img, sized);
+    sized?.dispose();
+  }
+  if (color != null && mask != null) {
+    final backed = replaceBackground(out, mask, color, brush: brush);
+    if (backed != null) {
       if (!identical(out, img)) out.dispose();
       out = backed;
     }
-    if (enhance != PhotoEnhance.off && sized != null) {
-      final box = face ?? faceBoxFromPerson(sized);
-      if (box != null) {
-        final bright = passportBrighten(out, sized, box);
-        if (!identical(out, img)) out.dispose();
-        out = bright;
-      }
-    }
-    return out;
-  } finally {
-    sized?.dispose();
   }
+  return out;
 }
 
-/// Passport photo Enhance: what a photo studio does, kept natural.
-///  1. White balance from the wall (a light, near-neutral wall is a grey
-///     card for the room's light), only with a [person] mask.
-///  2. Exposure from the whole photo's highlights, one gain on linear
-///     light with a soft shoulder. Never judged from skin, so darker skin
-///     isn't lightened.
-///  3. Shadow fill: only parts of the face and neck clearly darker than
-///     the rest, lifted by a smooth field (texture kept); hair and clothes
-///     keep their tone.
-///  4. Skin softened (edge-preserving), keeping fine texture so it isn't
-///     plastic; smooth more than natural.
-///  5. Eyes, brows, lips and hair sharpened a little; skin not.
-/// [person]: 8-bit, 255 = person, the size of [img], or null (skin found
-/// by colour alone). Always returns a new BGR image.
-cv.Mat enhancePhoto(cv.Mat img, cv.Mat? person, PhotoEnhance level) {
-  final (soften, keep, sharpen, fill) = switch (level) {
-    PhotoEnhance.off => (0.0, 1.0, 0.0, 0.0),
-    PhotoEnhance.natural => (0.45, 0.45, 0.30, 0.60),
-    PhotoEnhance.smooth => (0.75, 0.30, 0.25, 0.60),
-  };
-  if (level == PhotoEnhance.off) {
-    return img.channels == 1 ? cv.cvtColor(img, cv.COLOR_GRAY2BGR) : img.clone();
-  }
-  final tmp = <cv.Mat>[];
-  cv.Mat t(cv.Mat m) {
-    tmp.add(m);
-    return m;
-  }
-
-  // Each step runs in a _stage so its full-size working copies are freed
-  // before the next (a 2 MP float image is 24 MB).
-  try {
-    var bgr = img.channels == 1 ? t(cv.cvtColor(img, cv.COLOR_GRAY2BGR)) : img;
-    final (w, h) = (bgr.cols, bgr.rows);
-    final long = math.max(w, h);
-    if (person != null) bgr = t(_wallWhiteBalance(bgr, person));
-    bgr = t(_exposure(bgr));
-
-    // Skin: a soft YCrCb box (works across skin tones), on the person.
-    final skin = t(
-      _stage((s) {
-        final ycc = cv.split(s(cv.cvtColor(bgr, cv.COLOR_BGR2YCrCb)));
-        final (cr, cb) = (s(ycc[1].clone()), s(ycc[2].clone()));
-        ycc.dispose();
-        cv.Mat soft(cv.Mat v, double lo, double hi, double f) => s(
-          _clamp01(
-            s(
-              cv.min(
-                s(v.convertTo(cv.MatType.CV_32FC1, alpha: 1 / f, beta: -lo / f)),
-                s(v.convertTo(cv.MatType.CV_32FC1, alpha: -1 / f, beta: hi / f)),
-              ),
-            ),
-            s.call,
-          ),
-        );
-        final colour = s(cv.multiply(soft(cr, 133, 180, 6), soft(cb, 77, 130, 6)));
-        if (person == null) return colour;
-        final onPerson = s(person.convertTo(cv.MatType.CV_32FC1, alpha: 2 / 255, beta: -1));
-        return cv.multiply(colour, s(_clamp01(onPerson, s.call)));
-      }),
-    );
-    final size = math.max(60.0, math.sqrt(cv.sum(skin).val1));
-
-    // Broad light, measured on a small copy and scaled back up.
-    final k = math.min(1.0, 256 / long);
-    final small = (math.max(1, (w * k).round()), math.max(1, (h * k).round()));
-    cv.Mat broad(cv.Mat m, double sigma, _Track s) => s(
-      cv.resize(
-        s(cv.gaussianBlur(s(cv.resize(m, small, interpolation: cv.INTER_AREA)), (0, 0), math.max(1, sigma * k))),
-        (w, h),
-        interpolation: cv.INTER_LINEAR,
-      ),
-    );
-
-    // Shadow fill on lightness, only on and around skin: dark hair and
-    // clothes keep their tone.
-    bgr = t(
-      _stage((s) {
-        final lab = cv.split(s(cv.cvtColor(bgr, cv.COLOR_BGR2Lab)));
-        final (lL, la, lb) = (s(lab[0].clone()), s(lab[1].clone()), s(lab[2].clone()));
-        lab.dispose();
-        final base = broad(lL, size / 5, s.call);
-        final (_, skinMask) = cv.threshold(skin, 0.5, 255, cv.THRESH_BINARY);
-        final skin8 = s(s(skinMask).convertTo(cv.MatType.CV_8UC1));
-        if (cv.countNonZero(skin8) <= 200) return bgr.clone();
-        final ref = _percentile(base, skin8, 0.75);
-        // lift = max(0.92 · ref − base, 0) · fill
-        final (_, lift) = cv.threshold(
-          s(base.convertTo(cv.MatType.CV_32FC1, alpha: -fill, beta: 0.92 * ref * fill)),
-          0,
-          0,
-          cv.THRESH_TOZERO,
-        );
-        s(lift);
-        final near = s(_clamp01(s(broad(skin, size / 12, s.call).convertTo(cv.MatType.CV_32FC1, alpha: 2)), s.call));
-        final lifted = s(cv.add(s(lL.convertTo(cv.MatType.CV_32FC1)), s(cv.multiply(lift, near))));
-        final merged = s(cv.merge(cv.VecMat.fromList([s(lifted.convertTo(cv.MatType.CV_8UC1)), la, lb])));
-        return cv.cvtColor(merged, cv.COLOR_Lab2BGR);
-      }),
-    );
-
-    // Soften skin: bilateral base (on a copy of at most 700 px) plus the
-    // finest texture back. out = f + w · (smooth − f)
-    final softened = t(
-      _stage((s) {
-        final f = s(bgr.convertTo(cv.MatType.CV_32FC3));
-        // smooth = bilateral base + keep · fine texture
-        final ws = math.min(1.0, 700 / long);
-        final work = ws < 1
-            ? s(cv.resize(bgr, (math.max(1, (w * ws).round()), math.max(1, (h * ws).round())), interpolation: cv.INTER_AREA))
-            : bgr;
-        var base = s(cv.bilateralFilter(work, 0, 30, math.max(2, size * ws / 40)));
-        if (ws < 1) base = s(cv.resize(base, (w, h), interpolation: cv.INTER_LINEAR));
-        final smooth = s(base.convertTo(cv.MatType.CV_32FC3));
-        s.free(base);
-        final fine = s(cv.gaussianBlur(f, (0, 0), math.max(0.6, size / 300)));
-        cv.subtract(f, fine, dst: fine);
-        cv.addWeighted(smooth, 1, fine, keep, 0, dst: smooth);
-        s.free(fine);
-        // out = f + weight · (smooth − f)
-        cv.subtract(smooth, f, dst: smooth);
-        final weight = s(s(cv.gaussianBlur(skin, (0, 0), math.max(1, size / 60))).convertTo(cv.MatType.CV_32FC1, alpha: soften));
-        cv.multiply(smooth, _three(weight, s.call), dst: smooth);
-        cv.add(f, smooth, dst: smooth);
-        return smooth;
-      }),
-    );
-
-    // Sharpen what isn't skin: out = s + (1 − skin) · amount · (s − blur(s)).
-    return _stage((s) {
-      final detail = s(cv.gaussianBlur(softened, (0, 0), math.max(0.7, size / 250)));
-      cv.subtract(softened, detail, dst: detail);
-      final notSkin = s(s(cv.gaussianBlur(skin, (0, 0), 2)).convertTo(cv.MatType.CV_32FC1, alpha: -sharpen, beta: sharpen));
-      cv.multiply(detail, _three(notSkin, s.call), dst: detail);
-      cv.add(softened, detail, dst: detail);
-      return detail.convertTo(cv.MatType.CV_8UC3);
-    });
-  } finally {
-    for (final m in tmp) {
-      m.dispose();
-    }
-  }
+/// Natural (round 11f, P0-31): the white balance from the wall (with a
+/// [person] mask, 8-bit, the size of [img]) and the exposure, nothing
+/// else. Both change every pixel the same way for its colour, so the
+/// face's texture is exactly the photo's. Always a new BGR image.
+cv.Mat naturalLook(cv.Mat img, cv.Mat? person) {
+  final bgr = img.channels == 1 ? cv.cvtColor(img, cv.COLOR_GRAY2BGR) : img;
+  final balanced = person == null ? bgr : _wallWhiteBalance(bgr, person);
+  final out = _exposure(balanced);
+  if (!identical(balanced, bgr)) balanced.dispose();
+  if (!identical(bgr, img)) bgr.dispose();
+  return out;
 }
 
 /// Neutralises the room light's colour cast, using the wall around the
@@ -4063,22 +3767,34 @@ double _percentile(cv.Mat gray8, cv.Mat? mask, double q) {
 }
 
 /// Puts [color] behind the person. [mask] (8-bit, 255 = person, any size)
-/// is ML Kit's coarse confidence map, so on its own its edge is a soft band
-/// a few pixels wide where the old wall shows through as a pale fringe.
-/// Three fixes before blending:
-///  1. a colour guided filter snaps the band to the photo's own edges
-///     (hair, shoulders), then a tighten makes the edge crisp and keeps
-///     it off the wall;
+/// is the person masker's soft map (round 11f, P0-31: its soft values are
+/// kept; nothing forces the edge hard, which cut fine hair away):
+///  1. a grey guided filter at full size (radius 1 % of the width, eps
+///     1e-3) snaps the soft band to the photo's own edges;
 ///  2. near the outline, where the wall and the person clearly differ in
 ///     colour, each pixel's share is read from its colour between the two
-///     (a plain wall is easy to model), so a wedge of wall the mask took
-///     for person still goes;
-///  3. blur-fusion foreground estimation (Forte & Pitié 2021) takes the
+///     (it can only take wall away, never add person);
+///  3. the refine [brush] (8-bit, any size: 128 untouched, up to 255 Keep,
+///     down to 0 Remove) is applied;
+///  4. blur-fusion foreground estimation (Forte & Pitié 2021) takes the
 ///     wall's colour out of the edge pixels, so what is blended with
-///     [color] is hair, not hair-plus-white-wall.
+///     [color] is hair, not hair-plus-white-wall;
+///  5. the share is feathered 2 px: no hard edge anywhere.
+/// Null when the mask covers under 5 % or over 95 % of the photo (the
+/// person couldn't be told from the background): the caller keeps the
+/// photo's own background, never a flat silhouette.
 /// The wide averages run on a ~320 px copy and are scaled back up (they
 /// are smooth); only the per-pixel steps run at full size.
-cv.Mat replaceBackground(cv.Mat img, cv.Mat mask, cv.Scalar color) {
+cv.Mat? replaceBackground(cv.Mat img, cv.Mat mask, cv.Scalar color, {cv.Mat? brush}) =>
+    _background(img, mask, color, brush);
+
+/// The person's share of each pixel of [img] (float 0..1, its size) after
+/// steps 1–3 of [replaceBackground], or null as there: what the refine
+/// brush shows as a tint while painting.
+cv.Mat? personShare(cv.Mat img, cv.Mat mask, {cv.Mat? brush}) => _background(img, mask, null, brush);
+
+/// [replaceBackground], or only the share when [color] is null.
+cv.Mat? _background(cv.Mat img, cv.Mat mask, cv.Scalar? color, cv.Mat? brush) {
   final tmp = <cv.Mat>[];
   cv.Mat t(cv.Mat m) {
     tmp.add(m);
@@ -4102,31 +3818,25 @@ cv.Mat replaceBackground(cv.Mat img, cv.Mat mask, cv.Scalar color) {
 
     // Full-size float images are big (a 2 MP photo: 24 MB each), so every
     // step below runs in a _stage that frees its working copies on return.
+    // 1. Grey guided filter at full size; the soft values stay soft.
+    final guided = t(
+      _stage((s) {
+        final gray = s(s(cv.cvtColor(bgr, cv.COLOR_BGR2GRAY)).convertTo(cv.MatType.CV_32FC1, alpha: 1 / 255));
+        final p = s(s(cv.resize(mask, (w, h), interpolation: cv.INTER_LINEAR)).convertTo(cv.MatType.CV_32FC1, alpha: 1 / 255));
+        return _clamp01(guidedFilterGray(gray, p, math.max(1, (w * 0.01).round()), 1e-3, s.call), s.call);
+      }),
+    );
+    final cover = cv.mean(guided).val1;
+    if (cover < personMinCover || cover > personMaxCover) return null;
+
     final image = t(bgr.convertTo(cv.MatType.CV_32FC3, alpha: 1 / 255));
     final smallImage = down(image, t);
     final smallCoarse = t(down(mask, t).convertTo(cv.MatType.CV_32FC1, alpha: 1 / 255));
 
-    // 1. Fast colour guided filter: coefficients on the small copy,
-    // applied to the full-size photo. Colour, not just lightness, tells
-    // brown hair from a beige wall. Then tighten: 0.3 → 0, 0.8 → 1, a
-    // crisp edge (the coarse map leans generous).
-    final (gA, gB) = _guidedCoefficients(smallImage, smallCoarse, px(math.max(2, long / 100)), 1e-3, t);
-    final tight = t(
-      _stage((s) {
-        final channels = cv.split(image);
-        var guided = up(gB, s.call);
-        for (var c = 0; c < 3; c++) {
-          guided = s(cv.add(guided, s(cv.multiply(up(gA[c], s.call), channels[c]))));
-        }
-        channels.dispose();
-        return _clamp01(s(guided.convertTo(cv.MatType.CV_32FC1, alpha: 1 / 0.5, beta: -0.3 / 0.5)), s.call);
-      }),
-    );
-
     // 2. Colour near the outline. α = α + trust · (α_c − α), never above
     // the guided α plus a little: the colour can only take wall away, not
     // add person.
-    final model = _colourModel(smallImage, smallCoarse, down(tight, t), px(long / 10), px(long / 40), t);
+    final model = _colourModel(smallImage, smallCoarse, down(guided, t), px(long / 10), px(long / 40), t);
     final alpha = t(
       _stage((s) {
         // proj = Σ (I − B̄) · d, computed in place.
@@ -4135,13 +3845,16 @@ cv.Mat replaceBackground(cv.Mat img, cv.Mat mask, cv.Scalar color) {
         final proj = s(_sum3(diff, s.call));
         s.free(diff);
         final colour = s(_clamp01(s(cv.divide(proj, s(up(model.dist2, s.call).addF32(1e-5)))), s.call));
-        final mixed = s(cv.add(tight, s(cv.multiply(up(model.trust, s.call), s(cv.subtract(colour, tight))))));
-        return cv.min(mixed, s(tight.addF32(0.05)));
+        final mixed = s(cv.add(guided, s(cv.multiply(up(model.trust, s.call), s(cv.subtract(colour, guided))))));
+        final capped = s(cv.min(mixed, s(guided.addF32(0.05))));
+        // 3. The brush: α + keep · (1 − α) − remove · α.
+        return brush == null ? capped : _brushed(capped, brush, s.call);
       }),
     );
-    drop(tight);
+    drop(guided);
+    if (color == null) return alpha.clone();
 
-    // 3. Blur fusion: the wide pass's averages on the small copy, the fine
+    // 4. Blur fusion: the wide pass's averages on the small copy, the fine
     // pass at full size.
     final (smallF, smallB) = _fusionMeans(smallImage, smallImage, smallImage, down(alpha, t), px(long / 12) | 1, t);
     final fg = t(
@@ -4159,12 +3872,13 @@ cv.Mat replaceBackground(cv.Mat img, cv.Mat mask, cv.Scalar color) {
     );
     drop(image);
 
-    // out = fill + (fg · 255 − fill) · alpha
+    // 5. out = fill + (fg · 255 − fill) · feathered α
     return _stage((s) {
       final fill = s(cv.Mat.fromScalar(h, w, cv.MatType.CV_32FC3, color));
       final out = s(fg.convertTo(cv.MatType.CV_32FC3, alpha: 255));
       cv.subtract(out, fill, dst: out);
-      cv.multiply(out, _three(alpha, s.call), dst: out);
+      final feathered = s(cv.gaussianBlur(alpha, (5, 5), 0));
+      cv.multiply(out, _three(feathered, s.call), dst: out);
       cv.add(fill, out, dst: out);
       return out.convertTo(cv.MatType.CV_8UC3);
     });
@@ -4210,72 +3924,90 @@ cv.Mat _stage(cv.Mat Function(_Scope s) body) {
 
 cv.Mat _three(cv.Mat m, _Track s) => s(cv.merge(cv.VecMat.fromList([m, m, m])));
 
-/// Colour guided filter coefficients (He et al. 2010): `q = Σ A_c · I_c`
-/// `+ B` follows the edges of the 3-channel float [guide] within [r] px.
-/// [p] single-channel float; [eps] in the guide's units squared. The 3 × 3
-/// colour covariance is inverted per pixel by cofactors.
-(List<cv.Mat>, cv.Mat) _guidedCoefficients(
-  cv.Mat guide,
-  cv.Mat p,
-  int r,
-  double eps,
-  cv.Mat Function(cv.Mat) t,
-) {
-  final k = (2 * r + 1, 2 * r + 1);
-  cv.Mat box(cv.Mat m) => t(cv.blur(m, k));
-  cv.Mat mul(cv.Mat a, cv.Mat b) => t(cv.multiply(a, b));
-  cv.Mat sub(cv.Mat a, cv.Mat b) => t(cv.subtract(a, b));
-  cv.Mat add(cv.Mat a, cv.Mat b) => t(cv.add(a, b));
-  final split = cv.split(guide);
-  final g = [for (var c = 0; c < 3; c++) t(split[c].clone())];
-  split.dispose();
-  final mI = [for (final c in g) box(c)];
+/// Grey guided filter (He et al. 2010): [p] (float 0..1) follows the edges
+/// of the float grey [guide] within [r] px; [eps] in the guide's units
+/// squared. Box means only, so it is cheap at full size.
+cv.Mat guidedFilterGray(cv.Mat guide, cv.Mat p, int r, double eps, cv.Mat Function(cv.Mat) t) {
+  final size = (2 * r + 1, 2 * r + 1);
+  cv.Mat box(cv.Mat m) => t(cv.blur(m, size));
+  final mI = box(guide);
   final mP = box(p);
-  final cov = [
-    for (var c = 0; c < 3; c++) sub(box(mul(g[c], p)), mul(mI[c], mP)),
-  ];
-  cv.Mat v(int i, int j) {
-    final m = sub(box(mul(g[i], g[j])), mul(mI[i], mI[j]));
-    return i == j ? t(m.addF32(eps)) : m;
-  }
+  final varI = t(cv.subtract(box(t(cv.multiply(guide, guide))), t(cv.multiply(mI, mI))));
+  final covIP = t(cv.subtract(box(t(cv.multiply(guide, p))), t(cv.multiply(mI, mP))));
+  final a = t(cv.divide(covIP, t(varI.addF32(eps))));
+  final b = t(cv.subtract(mP, t(cv.multiply(a, mI))));
+  return t(cv.add(t(cv.multiply(box(a), guide)), box(b)));
+}
 
-  final (a11, a12, a13, a22, a23, a33) = (
-    v(0, 0),
-    v(0, 1),
-    v(0, 2),
-    v(1, 1),
-    v(1, 2),
-    v(2, 2),
-  );
-  final c11 = sub(mul(a22, a33), mul(a23, a23));
-  final c12 = sub(mul(a13, a23), mul(a12, a33));
-  final c13 = sub(mul(a12, a23), mul(a13, a22));
-  final c22 = sub(mul(a11, a33), mul(a13, a13));
-  final c23 = sub(mul(a12, a13), mul(a11, a23));
-  final c33 = sub(mul(a11, a22), mul(a12, a12));
-  final det = add(add(mul(a11, c11), mul(a12, c12)), mul(a13, c13));
-  final inv = [
-    [c11, c12, c13],
-    [c12, c22, c23],
-    [c13, c23, c33],
-  ];
-  final a = [
-    for (var c = 0; c < 3; c++)
-      t(
-        cv.divide(
-          add(
-            add(mul(inv[c][0], cov[0]), mul(inv[c][1], cov[1])),
-            mul(inv[c][2], cov[2]),
-          ),
-          det,
-        ),
-      ),
-  ];
-  var b = mP;
-  for (var c = 0; c < 3; c++) {
-    b = sub(b, mul(a[c], mI[c]));
+/// [alpha] (float 0..1) with the refine [brush] (8-bit, any size; 128
+/// untouched, above it Keep, below it Remove, by how far):
+/// `α + keep · (1 − α) − remove · α`. New image.
+cv.Mat _brushed(cv.Mat alpha, cv.Mat brush, cv.Mat Function(cv.Mat) t) {
+  final sized = t(cv.resize(brush, (alpha.cols, alpha.rows), interpolation: cv.INTER_LINEAR));
+  final o = t(sized.convertTo(cv.MatType.CV_32FC1, alpha: 1 / 127, beta: -128 / 127));
+  final (_, keep) = cv.threshold(o, 0, 0, cv.THRESH_TOZERO);
+  t(keep);
+  final (_, neg) = cv.threshold(t(o.convertTo(cv.MatType.CV_32FC1, alpha: -1)), 0, 0, cv.THRESH_TOZERO);
+  t(neg);
+  final one = t(cv.Mat.fromScalar(o.rows, o.cols, cv.MatType.CV_32FC1, cv.Scalar.all(1)));
+  final remove = t(cv.min(neg, one));
+  // α · (1 − keep − remove) + keep
+  final rest = t(cv.subtract(one, t(cv.add(keep, remove))));
+  return _clamp01(t(cv.add(t(cv.multiply(alpha, rest)), keep)), t);
+}
+
+/// Round 11f, P0-31: the refine brush's [strokes] drawn into one 8-bit
+/// override layer for the whole upright photo, [width] × [height]: 128
+/// untouched, up to 255 Keep, down to 0 Remove. Starts from [base] (a
+/// layer saved earlier, any size) or untouched; each stroke is a soft
+/// round brush (a thick line, blurred by a third of its radius) and later
+/// strokes win where they overlap.
+cv.Mat brushLayer(cv.Mat? base, List<BrushStroke> strokes, int width, int height) {
+  final layer = base == null
+      ? cv.Mat.fromScalar(height, width, cv.MatType.CV_32FC1, cv.Scalar.all(128))
+      : cv.resize(base, (width, height), interpolation: cv.INTER_LINEAR).convertTo(cv.MatType.CV_32FC1);
+  for (final st in strokes) {
+    if (st.points.length < 2) continue;
+    final r = math.max(1, (st.radius * width).round());
+    final mark = cv.Mat.zeros(height, width, cv.MatType.CV_8UC1);
+    cv.Point at(int i) => cv.Point((st.points[i] * width).round(), (st.points[i + 1] * height).round());
+    if (st.points.length == 2) {
+      cv.circle(mark, at(0), r, cv.Scalar.all(255), thickness: -1, lineType: cv.LINE_AA);
+    }
+    for (var i = 2; i + 1 < st.points.length; i += 2) {
+      cv.line(mark, at(i - 2), at(i), cv.Scalar.all(255), thickness: 2 * r, lineType: cv.LINE_AA);
+    }
+    final soft = cv.gaussianBlur(mark, (0, 0), math.max(1, r / 3)).convertTo(cv.MatType.CV_32FC1, alpha: 1 / 255);
+    // layer = layer · (1 − soft) + target · soft
+    final rest = soft.convertTo(cv.MatType.CV_32FC1, alpha: -1, beta: 1);
+    final kept = cv.multiply(layer, rest);
+    final target = soft.convertTo(cv.MatType.CV_32FC1, alpha: st.keep ? 255 : 0);
+    cv.add(kept, target, dst: layer);
+    for (final m in [mark, soft, rest, kept, target]) {
+      m.dispose();
+    }
   }
-  return ([for (final x in a) box(x)], box(b));
+  final out = layer.convertTo(cv.MatType.CV_8UC1);
+  layer.dispose();
+  return out;
+}
+
+/// The person's share of [img] as a light tint (BGRA, [argb] at 40 % where
+/// the share is 1), for painting with the refine brush. Null when the
+/// person couldn't be told from the background.
+cv.Mat? personTint(cv.Mat img, cv.Mat mask, int argb, {cv.Mat? brush}) {
+  final share = personShare(img, mask, brush: brush);
+  if (share == null) return null;
+  final a = share.convertTo(cv.MatType.CV_8UC1, alpha: 0.4 * 255);
+  share.dispose();
+  final colour = [argb & 0xFF, (argb >> 8) & 0xFF, (argb >> 16) & 0xFF]
+      .map((v) => cv.Mat.fromScalar(a.rows, a.cols, cv.MatType.CV_8UC1, cv.Scalar.all(v.toDouble())))
+      .toList();
+  final out = cv.merge(cv.VecMat.fromList([...colour, a]));
+  for (final m in [...colour, a]) {
+    m.dispose();
+  }
+  return out;
 }
 
 /// Local wall colour, person − wall colour difference, its squared length,

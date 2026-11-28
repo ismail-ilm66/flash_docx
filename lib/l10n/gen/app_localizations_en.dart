@@ -1657,24 +1657,39 @@ class AppLocalizationsEn extends AppLocalizations {
   String get photoEnhanceLabel => 'Enhance';
 
   @override
-  String get photoEnhanceOff => 'Off';
+  String get photoEnhanceOff => 'Original';
 
   @override
   String get photoEnhanceNatural => 'Natural';
-
-  @override
-  String get photoEnhanceSmooth => 'Soft';
 
   @override
   String get photoEnhanceOffHint => 'The photo as taken.';
 
   @override
   String get photoEnhanceNaturalHint =>
-      'Brightens the face naturally and sharpens the eyes. No smoothing.';
+      'Fixes the colour of the light and the brightness. The face is never retouched.';
 
   @override
-  String get photoEnhanceSmoothHint =>
-      'Softer skin. Some passport offices reject retouched photos; use Natural or Off for official ones.';
+  String get photoNotSeparated =>
+      'Couldn\'t separate the background. Try a plain wall and even light.';
+
+  @override
+  String get photoRefine => 'Refine edges';
+
+  @override
+  String get photoRefineHint => 'Paint with one finger. Pinch to zoom.';
+
+  @override
+  String get photoBrushKeep => 'Keep';
+
+  @override
+  String get photoBrushRemove => 'Remove';
+
+  @override
+  String get photoBrushSize => 'Size';
+
+  @override
+  String get photoBrushReset => 'Reset';
 
   @override
   String get photoPreview => 'Preview';

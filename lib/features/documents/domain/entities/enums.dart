@@ -50,9 +50,10 @@ abstract final class PhotoBackgrounds {
   };
 }
 
-/// Passport photo touch-up: light and colour fixed, skin softened (smooth
-/// more than natural), eyes and hair sharpened. Stored by name.
-enum PhotoEnhance { off, natural, smooth }
+/// Passport photo look (round 11f, P0-31): Original (`off`) changes
+/// nothing; Natural fixes the white balance and the exposure only. Nothing
+/// smooths, sharpens or retouches the face. Stored by name.
+enum PhotoEnhance { off, natural }
 
 /// Home folders (round 4, feature 3). Stored by index: append only (office
 /// came in round 5, photos in round 11). Display order is

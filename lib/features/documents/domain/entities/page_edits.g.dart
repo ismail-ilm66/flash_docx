@@ -32,11 +32,12 @@ _PageEdits _$PageEditsFromJson(Map<String, dynamic> json) => _PageEdits(
       ) ??
       PhotoBackground.original,
   backgroundMaskPath: json['backgroundMaskPath'] as String?,
+  backgroundBrushPath: json['backgroundBrushPath'] as String?,
   photoEnhance:
       $enumDecodeNullable(
         _$PhotoEnhanceEnumMap,
         json['photoEnhance'],
-        unknownValue: PhotoEnhance.off,
+        unknownValue: PhotoEnhance.natural,
       ) ??
       PhotoEnhance.off,
   faceBox: (json['faceBox'] as List<dynamic>?)
@@ -60,6 +61,7 @@ Map<String, dynamic> _$PageEditsToJson(_PageEdits instance) =>
       'photoHeightMm': instance.photoHeightMm,
       'photoBackground': _$PhotoBackgroundEnumMap[instance.photoBackground]!,
       'backgroundMaskPath': instance.backgroundMaskPath,
+      'backgroundBrushPath': instance.backgroundBrushPath,
       'photoEnhance': _$PhotoEnhanceEnumMap[instance.photoEnhance]!,
       'faceBox': instance.faceBox,
       'cornersFixed': instance.cornersFixed,
@@ -88,5 +90,4 @@ const _$PhotoBackgroundEnumMap = {
 const _$PhotoEnhanceEnumMap = {
   PhotoEnhance.off: 'off',
   PhotoEnhance.natural: 'natural',
-  PhotoEnhance.smooth: 'smooth',
 };

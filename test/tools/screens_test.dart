@@ -14,6 +14,7 @@ import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/features/documents/data/db/app_database.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
+import 'package:flash_dox/features/photo/domain/background_segmenter.dart';
 import 'package:flash_dox/features/photo/presentation/photo_crop_page.dart';
 import 'package:flash_dox/features/scanner/domain/entities/scan_mode_rules.dart';
 import 'package:flash_dox/features/scanner/presentation/widgets/camera_overlay.dart';
@@ -24,6 +25,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:opencv_dart/opencv.dart' as cv;
 import 'package:path/path.dart' as p;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -239,6 +241,41 @@ void main() {
     await close(tester);
   }, skip: Platform.environment['SCREENS_FACE'] == null);
 
+  // Round 11f, P0-31: a stand-in mask (ML Kit isn't on the Mac): an
+  // ellipse over the head and shoulders, softened like the masker's.
+  testWidgets('passport photo refine (round 11f)', (tester) async {
+    final path = getIt<FileStore>().newCapturePath('face');
+    File(Platform.environment['SCREENS_FACE']!).copySync(path);
+    getIt
+      ..unregister<BackgroundSegmenter>()
+      ..registerLazySingleton<BackgroundSegmenter>(_EllipseSegmenter.new);
+    final router = await pumpApp(tester, Routes.home);
+    await real(tester, rounds: 5);
+    unawaited(router.push(Routes.photoCrop, extra: PhotoCropArgs(photoPath: path)));
+    await real(tester, rounds: 80);
+    await tester.ensureVisible(find.text('Refine edges'));
+    await tester.pump();
+    await shot(tester, 'photo_crop_11f');
+    await tester.tap(find.text('Refine edges'));
+    await real(tester, rounds: 80);
+    await shot(tester, 'photo_refine');
+    await close(tester);
+  }, skip: Platform.environment['SCREENS_FACE'] == null);
+
+  testWidgets('passport photo, not separated (round 11f)', (tester) async {
+    final path = getIt<FileStore>().newCapturePath('face');
+    File(Platform.environment['SCREENS_FACE']!).copySync(path);
+    getIt
+      ..unregister<BackgroundSegmenter>()
+      ..registerLazySingleton<BackgroundSegmenter>(_NotSeparated.new);
+    final router = await pumpApp(tester, Routes.home, theme: ThemeMode.light);
+    await real(tester, rounds: 5);
+    unawaited(router.push(Routes.photoCrop, extra: PhotoCropArgs(photoPath: path)));
+    await real(tester, rounds: 40);
+    await shot(tester, 'photo_not_separated');
+    await close(tester);
+  }, skip: Platform.environment['SCREENS_FACE'] == null);
+
   testWidgets('passport photo sheet and single photo', (tester) async {
     final path = getIt<FileStore>().newCapturePath('face');
     File('store/sample_docs/idfront.jpg').copySync(path);
@@ -261,4 +298,25 @@ void main() {
     await shot(tester, 'photo_single_options');
     await close(tester);
   }, skip: !File('store/sample_docs/idfront.jpg').existsSync());
+}
+
+class _EllipseSegmenter implements BackgroundSegmenter {
+  @override
+  Future<({String? path, MaskOutcome outcome})> maskFor(String photoPath, {List<double>? face}) async {
+    final out = getIt<FileStore>().newCapturePath('mask').replaceAll('.jpg', '.png');
+    final m = cv.Mat.zeros(800, 600, cv.MatType.CV_8UC1);
+    cv.ellipse(m, cv.Point(300, 330), cv.Point(150, 200), 0, 0, 360, cv.Scalar.all(255), thickness: -1);
+    cv.ellipse(m, cv.Point(300, 800), cv.Point(290, 250), 0, 0, 360, cv.Scalar.all(255), thickness: -1);
+    final soft = cv.gaussianBlur(m, (0, 0), 6);
+    cv.imwrite(out, soft);
+    m.dispose();
+    soft.dispose();
+    return (path: out, outcome: MaskOutcome.ready);
+  }
+}
+
+class _NotSeparated implements BackgroundSegmenter {
+  @override
+  Future<({String? path, MaskOutcome outcome})> maskFor(String photoPath, {List<double>? face}) async =>
+      (path: null, outcome: MaskOutcome.notSeparated);
 }

@@ -23,7 +23,9 @@ import 'package:flash_dox/features/editor/presentation/bloc/page_editor_bloc.dar
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/ocr/presentation/pages/extracted_text_page.dart';
 import 'package:flash_dox/features/photo/domain/background_segmenter.dart';
+import 'package:flash_dox/features/photo/domain/brush_stroke.dart';
 import 'package:flash_dox/features/photo/domain/face_locator.dart';
+import 'package:flash_dox/features/photo/presentation/photo_choice.dart';
 import 'package:flash_dox/features/photo/presentation/photo_crop_page.dart';
 import 'package:flash_dox/features/print_layout/domain/entities/print_layout_spec.dart';
 import 'package:flash_dox/features/reduce/presentation/reduce_size_page.dart';
@@ -98,29 +100,48 @@ class _PhotoProcessor extends _PendingProcessor {
   }
 
   @override
-  Future<String> previewWithBackground(String photoPath, String? maskPath, PhotoBackground background, {required String outputPath, PhotoEnhance enhance = PhotoEnhance.off}) async {
+  Future<String> previewWithBackground(
+    String photoPath,
+    String? maskPath,
+    PhotoBackground background, {
+    required String outputPath,
+    PhotoEnhance enhance = PhotoEnhance.off,
+    String? brushPath,
+  }) async {
     File(outputPath)
       ..parent.createSync(recursive: true)
       ..writeAsBytesSync(File('test/fixtures/edges/box_colors_photo.jpg').readAsBytesSync());
     return outputPath;
   }
-}
-
-/// Segmentation stand-ins: a real mask file, or "not on this phone".
-class _FakeSegmenter implements BackgroundSegmenter {
-  _FakeSegmenter({required this.available});
-  final bool available;
-
-  /// The crop each call segmented (null: the whole photo).
-  final focuses = <Quad?>[];
 
   @override
-  Future<String?> maskFor(String photoPath, {Quad? focus, String? coarse}) async {
-    if (!available) return null;
-    focuses.add(focus);
+  Future<String> brushLayer(String? basePath, List<BrushStroke> strokes, {required int width, required int height, required String outputPath}) async {
+    File(outputPath)
+      ..parent.createSync(recursive: true)
+      ..writeAsBytesSync(File('test/fixtures/edges/box_colors_photo.jpg').readAsBytesSync());
+    return outputPath;
+  }
+
+  @override
+  Future<String?> personTint(String photoPath, String maskPath, {required int argb, required String outputPath, String? brushPath}) async => null;
+}
+
+/// Segmentation stand-ins: a real mask file, "not on this phone", or
+/// "couldn't tell the person from the wall".
+class _FakeSegmenter implements BackgroundSegmenter {
+  _FakeSegmenter({required this.outcome});
+  final MaskOutcome outcome;
+
+  /// The face box each call was given.
+  final faces = <List<double>?>[];
+
+  @override
+  Future<({String? path, MaskOutcome outcome})> maskFor(String photoPath, {List<double>? face}) async {
+    faces.add(face);
+    if (outcome != MaskOutcome.ready) return (path: null, outcome: outcome);
     final out = getIt<FileStore>().newCapturePath('mask').replaceAll('.jpg', '.png');
     File(out).writeAsBytesSync(File('test/fixtures/edges/box_colors_photo.jpg').readAsBytesSync());
-    return out;
+    return (path: out, outcome: outcome);
   }
 }
 
@@ -465,7 +486,7 @@ void main() {
       ..unregister<ImageProcessor>()
       ..registerLazySingleton<ImageProcessor>(_PhotoProcessor.new)
       ..unregister<BackgroundSegmenter>()
-      ..registerLazySingleton<BackgroundSegmenter>(() => _FakeSegmenter(available: false));
+      ..registerLazySingleton<BackgroundSegmenter>(() => _FakeSegmenter(outcome: MaskOutcome.unavailable));
     final photo = getIt<FileStore>().newCapturePath('face');
     await tester.runAsync(() => File('test/fixtures/edges/box_colors_photo.jpg').copy(photo));
     final router = await pumpApp(tester);
@@ -474,12 +495,33 @@ void main() {
     expect(find.text(l.photoTopOfHead), findsOneWidget);
     expect(find.text(l.photoBackgroundWhite), findsNothing);
     expect(find.text(l.photoBackgroundDarkBlue), findsNothing);
+    expect(find.text(l.photoNotSeparated), findsNothing);
     await tester.ensureVisible(find.text(l.photoEnhanceNatural));
     expect(
       find.text(l.photoEnhanceNatural),
       findsOneWidget,
       reason: 'Enhance works without segmentation',
     );
+    await close(tester);
+  });
+
+  // Round 11f, P0-31: busy background or a dark room.
+  testWidgets("Passport photo: the person can't be separated: say so, keep the photo's background", (tester) async {
+    getIt
+      ..unregister<ImageProcessor>()
+      ..registerLazySingleton<ImageProcessor>(_PhotoProcessor.new)
+      ..unregister<BackgroundSegmenter>()
+      ..registerLazySingleton<BackgroundSegmenter>(() => _FakeSegmenter(outcome: MaskOutcome.notSeparated));
+    final photo = getIt<FileStore>().newCapturePath('face');
+    await tester.runAsync(() => File('test/fixtures/edges/box_colors_photo.jpg').copy(photo));
+    final router = await pumpApp(tester);
+    unawaited(router.push(Routes.photoCrop, extra: PhotoCropArgs(photoPath: photo)));
+    await real(tester);
+    await tester.ensureVisible(find.text(l.photoNotSeparated));
+    expect(find.text(l.photoNotSeparated), findsOneWidget);
+    expect(find.text(l.photoBackgroundWhite), findsNothing);
+    expect(find.text(l.photoRefine), findsNothing);
+    expectNothingCutOff(tester, 'Passport photo, not separated');
     await close(tester);
   });
 
@@ -785,7 +827,7 @@ void main() {
       ..unregister<ImageProcessor>()
       ..registerLazySingleton<ImageProcessor>(_PhotoProcessor.new)
       ..unregister<BackgroundSegmenter>()
-      ..registerLazySingleton<BackgroundSegmenter>(() => _FakeSegmenter(available: true));
+      ..registerLazySingleton<BackgroundSegmenter>(() => _FakeSegmenter(outcome: MaskOutcome.ready));
     final photo = getIt<FileStore>().newCapturePath('face');
     await tester.runAsync(() => File('test/fixtures/edges/box_colors_photo.jpg').copy(photo));
     final router = await pumpApp(tester);
@@ -804,14 +846,48 @@ void main() {
     await real(tester);
     final stage = tester.widgetList<Image>(find.byType(Image)).map((i) => i.image).whereType<ResizeImage>().map((r) => (r.imageProvider as FileImage).file.path);
     expect(stage.any((p) => p.contains('bg_white_natural_')), isTrue, reason: 'the white, enhanced preview is on the stage');
-    // Enhance: Natural for a new photo, with what it does said under it.
-    await tester.ensureVisible(find.text(l.photoEnhanceSmooth));
+    // Enhance: Natural for a new photo, with what it does said under it;
+    // round 11f, P0-31: only Original and Natural.
+    // "Original" is also the background swatch: the look's own chip.
+    final original = find.widgetWithText(PhotoChoice, l.photoEnhanceOff);
+    await tester.ensureVisible(original);
     expect(find.text(l.photoEnhanceNaturalHint), findsOneWidget);
-    await tester.tap(find.text(l.photoEnhanceSmooth));
+    expect(find.text('Soft'), findsNothing);
+    await tester.tap(original);
     await real(tester);
-    expect(find.text(l.photoEnhanceSmoothHint), findsOneWidget);
-    expectNothingCutOff(tester, 'Passport photo crop, Soft');
+    expect(find.text(l.photoEnhanceOffHint), findsOneWidget);
+    expectNothingCutOff(tester, 'Passport photo crop, Original');
     await tester.tap(find.text(l.photoEnhanceNatural));
+    await real(tester);
+
+    // Round 11f, P0-31: the refine brush. Paint, Back keeps it, Undo.
+    await tester.ensureVisible(find.text(l.photoRefine));
+    await tester.tap(find.text(l.photoRefine));
+    await real(tester);
+    expect(find.text(l.photoBrushKeep), findsOneWidget);
+    expect(find.text(l.photoBrushRemove), findsOneWidget);
+    expect(find.byType(Slider), findsOneWidget);
+    expectNothingCutOff(tester, 'Refine brush');
+    SecondaryButton button(String label) => tester.widget<SecondaryButton>(find.widgetWithText(SecondaryButton, label));
+    expect(button(l.commonUndo).onPressed, isNull);
+    await tester.dragFrom(tester.getCenter(find.byType(GestureDetector).first), const Offset(40, 20));
+    await real(tester);
+    expect(button(l.commonUndo).onPressed, isNotNull, reason: 'a stroke to undo');
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.text(l.photoBrushKeep), findsNothing);
+    expect(find.text(l.photoTopOfHead), findsOneWidget, reason: 'Back: the background step, not out of the app');
+    await tester.ensureVisible(find.text(l.photoRefine));
+    await tester.tap(find.text(l.photoRefine));
+    await real(tester);
+    expect(button(l.commonUndo).onPressed, isNotNull, reason: 'the stroke was kept');
+    await tester.tap(find.widgetWithText(SecondaryButton, l.commonUndo));
+    await real(tester);
+    expect(button(l.commonUndo).onPressed, isNull);
+    await tester.dragFrom(tester.getCenter(find.byType(GestureDetector).first), const Offset(-30, 30));
+    await real(tester);
+    await tester.tap(find.widgetWithText(TopBarTextAction, l.commonDone));
+    await settle(tester);
     await real(tester);
     // Round 11b, H4: Next (top) is the only way forward; Retake stays.
     expect(find.widgetWithText(PrimaryButton, l.viewerPrint), findsNothing);
@@ -877,19 +953,15 @@ void main() {
     final saved = docs.firstWhere((d) => d.mode == ScanMode.photo);
     expect(saved.pages.single.edits.photoBackground, PhotoBackground.white);
     expect(saved.pages.single.edits.photoEnhance, PhotoEnhance.natural);
-    final focuses = (getIt<BackgroundSegmenter>() as _FakeSegmenter).focuses;
     expect(
-      focuses.first,
-      isNull,
-      reason: 'the whole photo first, for the previews',
-    );
-    expect(
-      focuses.last,
-      saved.pages.single.edits.crop,
-      reason: 'then the crop itself, for a sharp mask',
+      (getIt<BackgroundSegmenter>() as _FakeSegmenter).faces,
+      hasLength(1),
+      reason: 'round 11f: segmented once, on opening (head and shoulders); Next does not segment again',
     );
     final mask = saved.pages.single.edits.backgroundMaskPath!;
     expect(p.isWithin(getIt<FileStore>().docDir(saved.id).path, mask), isTrue, reason: 'the mask is kept with the document');
+    final brush = saved.pages.single.edits.backgroundBrushPath!;
+    expect(p.isWithin(getIt<FileStore>().docDir(saved.id).path, brush), isTrue, reason: 'and the brush layer');
     expect(saved.folder, DocFolder.photos);
     final e = saved.pages.single.edits;
     expect((e.photoWidthMm, e.photoHeightMm), (35.0, 45.0));

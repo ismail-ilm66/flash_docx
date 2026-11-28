@@ -5,6 +5,7 @@ import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/domain/entities/render_size.dart';
 import 'package:flash_dox/features/editor/domain/snap_guide.dart';
 import 'package:flash_dox/features/export/domain/shrink_to_fit.dart';
+import 'package:flash_dox/features/photo/domain/brush_stroke.dart';
 import 'package:flash_dox/features/scanner/domain/entities/capture_meta.dart';
 
 /// Implemented with OpenCV in `data/`. All methods run off the UI isolate.
@@ -194,14 +195,39 @@ abstract interface class ImageProcessor {
   Future<void> writeGrayImage(Uint8List data, int width, int height, String outputPath);
 
   /// The upright photo at preview size, enhanced ([enhance]) and with
-  /// [background] behind the person ([maskPath]; without one only the
-  /// enhancement applies), for the passport photo screen's live preview.
+  /// [background] behind the person ([maskPath], refined by [brushPath];
+  /// without a mask only the enhancement applies), for the passport photo
+  /// screen's live preview.
   Future<String> previewWithBackground(
     String photoPath,
     String? maskPath,
     PhotoBackground background, {
     required String outputPath,
     PhotoEnhance enhance = PhotoEnhance.off,
+    String? brushPath,
+  });
+
+  /// Round 11f, P0-31: the refine brush's [strokes] over [basePath] (an
+  /// earlier layer, or none) as an 8-bit PNG override layer for the whole
+  /// upright photo ([width] × [height]) at [outputPath].
+  Future<String> brushLayer(
+    String? basePath,
+    List<BrushStroke> strokes, {
+    required int width,
+    required int height,
+    required String outputPath,
+  });
+
+  /// Round 11f, P0-31: the person's share in the upright photo at preview
+  /// size, as a light [argb] tint (transparent PNG at [outputPath]) for
+  /// painting with the refine brush. Null when the person couldn't be told
+  /// from the background.
+  Future<String?> personTint(
+    String photoPath,
+    String maskPath, {
+    required int argb,
+    required String outputPath,
+    String? brushPath,
   });
 
   /// The upright photo's [region] at most [longEdge] px as a JPEG at

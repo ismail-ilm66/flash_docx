@@ -16,6 +16,8 @@ import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/photo/domain/background_segmenter.dart';
 import 'package:flash_dox/features/photo/domain/face_locator.dart';
 import 'package:flash_dox/features/photo/domain/photo_frame.dart';
+import 'package:flash_dox/features/photo/presentation/photo_choice.dart';
+import 'package:flash_dox/features/photo/presentation/photo_refine_page.dart';
 import 'package:flash_dox/features/scanner/data/import_service.dart';
 import 'package:flash_dox/features/scanner/presentation/pages/camera_page.dart';
 import 'package:flash_dox/features/signature/presentation/pages/sign_document_page.dart'
@@ -146,6 +148,17 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
       widget.args.page?.edits.photoEnhance ?? PhotoEnhance.natural;
   late String? _mask = widget.args.page?.edits.backgroundMaskPath;
   bool? _segmentable;
+
+  /// Round 11f, P0-31: the person couldn't be told from the background;
+  /// the photo keeps its own and the user is told why.
+  bool _notSeparated = false;
+
+  /// The face (fractions of the upright photo): where the head and
+  /// shoulders are segmented.
+  late List<double>? _face = widget.args.page?.edits.faceBox;
+
+  /// The refine brush's strokes (Back from the brush keeps them).
+  late BrushSession _brush = BrushSession(base: widget.args.page?.edits.backgroundBrushPath);
   final Map<(PhotoBackground, PhotoEnhance), String> _previews = {};
   final Set<(PhotoBackground, PhotoEnhance)> _rendering = {};
 
@@ -250,26 +263,72 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
       _loadFailed = false;
       _mask = null;
       _segmentable = null;
+      _notSeparated = false;
+      _face = null;
+      _brush = BrushSession();
       _previews.clear();
       _displayed = null;
     });
     await _loadSize();
   }
 
-  /// Finds the person once per photo, then renders the previews. If
-  /// segmentation isn't available the colour options go away; Enhance
-  /// still works (without the wall's white balance).
+  /// Finds the person once per photo, then renders the previews. Round
+  /// 11f, P0-31: the face first, so the head and shoulders are segmented
+  /// on their own (sharp hair) right away; Next no longer segments again.
+  /// If segmentation isn't available the colour options go away; if the
+  /// person couldn't be told from the background the photo keeps its own
+  /// and the user is told why. Natural still works either way (without
+  /// the wall's white balance).
   Future<void> _segment() async {
     final photo = _photo;
     final saved = _mask;
-    final mask = saved != null && File(saved).existsSync()
-        ? saved
-        : await getIt<BackgroundSegmenter>().maskFor(photo);
+    if (saved != null && File(saved).existsSync()) {
+      setState(() => _segmentable = true);
+      await _refreshPreviews();
+      return;
+    }
+    final face = _face ?? await getIt<FaceLocator>().faceBox(photo).timeout(const Duration(seconds: 3), onTimeout: () => null);
+    if (!mounted || photo != _photo) return;
+    final r = await getIt<BackgroundSegmenter>().maskFor(photo, face: face);
     if (!mounted || photo != _photo) return;
     setState(() {
-      _mask = mask;
-      _segmentable = mask != null;
-      if (mask == null) _background = PhotoBackground.original;
+      _face = face;
+      _mask = r.path;
+      _segmentable = r.outcome == MaskOutcome.ready;
+      _notSeparated = r.outcome == MaskOutcome.notSeparated;
+      if (r.path == null) _background = PhotoBackground.original;
+    });
+    await _refreshPreviews();
+  }
+
+  /// Opens the refine brush on the current colour; its strokes come back
+  /// with Back or Done, and the previews are made again with them.
+  Future<void> _refine() async {
+    final mask = _mask;
+    final image = _image;
+    if (mask == null || image == null) return;
+    final before = (_brush.base, _brush.strokes.length);
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => PhotoRefinePage(
+          args: PhotoRefineArgs(
+            photoPath: _photo,
+            maskPath: mask,
+            imageSize: image,
+            background: _background,
+            enhance: _enhance,
+            session: _brush,
+          ),
+        ),
+      ),
+    );
+    if (!mounted || before == (_brush.base, _brush.strokes.length) && _brush.strokes.isEmpty) return;
+    // The brush's last render may not have landed: draw the layer again.
+    await _brush.render(image);
+    if (!mounted) return;
+    setState(() {
+      _previews.clear();
+      _rendering.clear();
     });
     await _refreshPreviews();
   }
@@ -298,6 +357,7 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
         mask,
         key.$1,
         enhance: key.$2,
+        brushPath: _brush.layer ?? _brush.base,
         outputPath: getIt<FileStore>().newCapturePath(
           'bg_${key.$1.name}_${key.$2.name}_${newId()}',
         ),
@@ -325,15 +385,17 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
     unawaited(_refreshPreviews());
   }
 
-  /// Copies the mask into the document so it outlives the temp folder.
+  /// Copies the mask (or the brush layer, [prefix] `brush`) into the
+  /// document so it outlives the temp folder.
   Future<String> _adoptMask(
     String documentId,
     String pageId,
-    String mask,
-  ) async {
+    String mask, {
+    String prefix = 'mask',
+  }) async {
     final out = p.join(
       getIt<FileStore>().docDir(documentId).path,
-      'mask_${pageId}_${newId()}.png',
+      '${prefix}_${pageId}_${newId()}.png',
     );
     await File(out).parent.create(recursive: true);
     await File(mask).copy(out);
@@ -404,7 +466,7 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
     final placement = _placement;
     if (image == null || frame == null || placement == null) return;
     setState(() => _saving = true);
-    var edits = (widget.args.page?.edits ?? const PageEdits()).copyWith(
+    final edits = (widget.args.page?.edits ?? const PageEdits()).copyWith(
       crop: placement.cropFor(image, frame),
       quarterTurns: 0,
       filter: FilterType.original,
@@ -416,46 +478,31 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
           : PhotoBackground.original,
       photoEnhance: _enhance,
       backgroundMaskPath: null,
+      backgroundBrushPath: null,
+      faceBox: _face,
     );
-    // The mask serves the background and Enhance. Segment the crop itself
-    // now: far sharper hair and ears than the whole-photo mask.
-    var mask =
+    // The mask serves the background and Natural's white balance; round
+    // 11f: already made from the head and shoulders, with the brush on top.
+    final mask =
         (_segmentable ?? false) &&
             (_background != PhotoBackground.original ||
                 _enhance != PhotoEnhance.off)
         ? _mask
         : null;
-    // Round 11b, P1-14: the face box for Enhance's brightening, found
-    // while the crop is segmented.
-    // Never holds up saving: without it the box comes from the mask.
-    final face = _enhance == PhotoEnhance.off
-        ? Future<List<double>?>.value()
-        : getIt<FaceLocator>().faceBox(_photo).timeout(const Duration(seconds: 3), onTimeout: () => null);
-    if (mask != null) {
-      mask =
-          await getIt<BackgroundSegmenter>().maskFor(
-            _photo,
-            focus: edits.crop,
-            coarse: mask,
-          ) ??
-          mask;
-      if (!mounted) return;
-    }
-    edits = edits.copyWith(faceBox: await face);
-    if (!mounted) return;
+    final brush = mask == null ? null : _brush.layer ?? _brush.base;
     final page = widget.args.page;
     if (page != null) {
       // Re-crop: same page, new frame; previews re-render.
-      final keep =
-          mask != null &&
-          p.isWithin(getIt<FileStore>().docDir(page.documentId).path, mask);
+      final dir = getIt<FileStore>().docDir(page.documentId).path;
+      Future<String?> kept(String? file, String prefix) async => file == null
+          ? null
+          : p.isWithin(dir, file)
+          ? file
+          : await _adoptMask(page.documentId, page.id, file, prefix: prefix);
       final updated = page.copyWith(
         edits: edits.copyWith(
-          backgroundMaskPath: mask == null
-              ? null
-              : (keep
-                    ? mask
-                    : await _adoptMask(page.documentId, page.id, mask)),
+          backgroundMaskPath: await kept(mask, 'mask'),
+          backgroundBrushPath: await kept(brush, 'brush'),
         ),
         originalPath: _photo == widget.args.photoPath
             ? page.originalPath
@@ -481,7 +528,10 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
         id: id,
         documentId: addTo,
         originalPath: _photo,
-        edits: edits.copyWith(backgroundMaskPath: mask == null ? null : await _adoptMask(addTo, id, mask)),
+        edits: edits.copyWith(
+          backgroundMaskPath: mask == null ? null : await _adoptMask(addTo, id, mask),
+          backgroundBrushPath: brush == null ? null : await _adoptMask(addTo, id, brush, prefix: 'brush'),
+        ),
         order: 1 << 20, // after the others
       );
       final r = await getIt<AddPages>()(addTo, [page]);
@@ -516,8 +566,9 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
     if (mask != null) {
       final saved = doc.pages.single;
       final kept = await _adoptMask(doc.id, saved.id, mask);
+      final keptBrush = brush == null ? null : await _adoptMask(doc.id, saved.id, brush, prefix: 'brush');
       await getIt<UpdatePages>()([
-        saved.copyWith(edits: saved.edits.copyWith(backgroundMaskPath: kept)),
+        saved.copyWith(edits: saved.edits.copyWith(backgroundMaskPath: kept, backgroundBrushPath: keptBrush)),
       ]);
     }
     if (!mounted) return;
@@ -716,7 +767,7 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
                                 ].indexed) ...[
                                   if (i > 0) const SizedBox(width: Space.x2),
                                   Expanded(
-                                    child: _Choice(
+                                    child: PhotoChoice(
                                       label: label,
                                       selected:
                                           i ==
@@ -730,8 +781,21 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
                               ],
                             ),
                             ],
+                            // Round 11f, P0-31: the person couldn't be told
+                            // from the background: say so, keep the photo's.
+                            if (_notSeparated) ...[
+                              const SizedBox(height: Space.x3),
+                              SectionLabel(
+                                l.photoBackgroundLabel,
+                                padding: const EdgeInsets.only(bottom: Space.x2),
+                              ),
+                              Text(
+                                l.photoNotSeparated,
+                                style: context.text.bodyMedium?.copyWith(color: c.muted),
+                              ),
+                            ],
                             // White / Light blue only where segmentation works.
-                            if (_segmentable ?? true) ...[
+                            if ((_segmentable ?? true) && !_notSeparated) ...[
                               const SizedBox(height: Space.x3),
                               SectionLabel(
                                 l.photoBackgroundLabel,
@@ -769,8 +833,21 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
                                     ),
                                 ],
                               ),
+                              // Round 11f, P0-31: paint out a missed patch
+                              // of wall, or paint hair back.
+                              if ((_segmentable ?? false) && _background != PhotoBackground.original) ...[
+                                const SizedBox(height: Space.x2),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton.icon(
+                                    onPressed: _saving ? null : _refine,
+                                    icon: const Icon(Icons.brush_outlined, size: 20),
+                                    label: Text(l.photoRefine),
+                                  ),
+                                ),
+                              ],
                             ],
-                            // Light, colour and skin (works without
+                            // Original or Natural (works without
                             // segmentation too).
                             const SizedBox(height: Space.x3),
                             SectionLabel(
@@ -783,13 +860,11 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
                                     in PhotoEnhance.values.indexed) ...[
                                   if (i > 0) const SizedBox(width: Space.x2),
                                   Expanded(
-                                    child: _Choice(
+                                    child: PhotoChoice(
                                       label: switch (e) {
                                         PhotoEnhance.off => l.photoEnhanceOff,
                                         PhotoEnhance.natural =>
                                           l.photoEnhanceNatural,
-                                        PhotoEnhance.smooth =>
-                                          l.photoEnhanceSmooth,
                                       },
                                       selected: _enhance == e,
                                       onTap: () => _choose(enhance: e),
@@ -804,7 +879,6 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
                                 PhotoEnhance.off => l.photoEnhanceOffHint,
                                 PhotoEnhance.natural =>
                                   l.photoEnhanceNaturalHint,
-                                PhotoEnhance.smooth => l.photoEnhanceSmoothHint,
                               },
                               style: context.text.bodySmall?.copyWith(
                                 color: c.muted,
@@ -962,68 +1036,6 @@ class _LoadFailed extends StatelessWidget {
               onPressed: onRetake,
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// A choice in the bottom panel (photo size, background), artboard
-/// *Passport photo · crop*: accent border and tint when selected.
-class _Choice extends StatelessWidget {
-  const _Choice({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-  final String label;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final enabled = onTap != null;
-    return Semantics(
-      button: true,
-      selected: selected,
-      enabled: enabled,
-      child: Material(
-        color: selected ? c.accentSoft : Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(
-            color: selected ? c.accent : c.border,
-            width: selected ? 2 : 1,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.symmetric(
-              horizontal: Space.x2,
-              vertical: 6,
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Flexible(
-                  child: FitText(
-                    label,
-                    // Two lines at the largest font ("Light / blue").
-                    maxLines: 2,
-                    style: context.text.labelLarge?.copyWith(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: enabled ? c.text : c.muted,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ),
       ),
     );

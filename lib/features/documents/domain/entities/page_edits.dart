@@ -40,15 +40,21 @@ abstract class PageEdits with _$PageEdits {
     PhotoBackground photoBackground,
     String? backgroundMaskPath,
 
-    /// Passport photo touch-up, before the background. Off for photos saved
-    /// before it existed, so they keep their look.
-    @JsonKey(unknownEnumValue: PhotoEnhance.off)
+    /// Round 11f, P0-31: the refine brush for the whole upright photo
+    /// (8-bit PNG, any size: 128 untouched, up to 255 Keep, down to 0
+    /// Remove), applied over the person mask.
+    String? backgroundBrushPath,
+
+    /// Passport photo look, before the background. Off (Original) for
+    /// photos saved before it existed, so they keep their look; the
+    /// removed Soft reads as Natural (round 11f, P0-31).
+    @JsonKey(unknownEnumValue: PhotoEnhance.natural)
     @Default(PhotoEnhance.off)
     PhotoEnhance photoEnhance,
 
-    /// Round 11b, P1-14: the face in a passport photo (ML Kit), as
-    /// [x0, y0, x1, y1] fractions of the upright photo, for Enhance's
-    /// face brightening. Null: found from the person mask instead.
+    /// The face in a passport photo (ML Kit), as [x0, y0, x1, y1]
+    /// fractions of the upright photo; round 11f: where the head-and-
+    /// shoulders crop is segmented.
     List<double>? faceBox,
 
     /// Round 11, P0-14: the user placed the corners in Adjust edges, so the

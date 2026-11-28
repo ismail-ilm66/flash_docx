@@ -73,6 +73,10 @@ import 'package:flash_dox/features/photo/domain/background_segmenter.dart'
     as _i491;
 import 'package:flash_dox/features/photo/data/mlkit_face_locator.dart'
     as _i9003;
+import 'package:flash_dox/features/photo/data/mlkit_person_masker.dart'
+    as _i9005;
+import 'package:flash_dox/features/photo/domain/person_masker.dart'
+    as _i9006;
 import 'package:flash_dox/features/photo/domain/face_locator.dart' as _i9004;
 import 'package:flash_dox/features/print_layout/data/sheet_image_renderer.dart'
     as _i84;
@@ -316,10 +320,12 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i990.NightModeService>(),
       ),
     );
+    gh.lazySingleton<_i9006.PersonMasker>(() => _i9005.MlKitPersonMasker());
     gh.lazySingleton<_i491.BackgroundSegmenter>(
       () => _i511.MlKitBackgroundSegmenter(
         gh<_i618.ImageProcessor>(),
         gh<_i626.FileStore>(),
+        gh<_i9006.PersonMasker>(),
       ),
     );
     gh.lazySingleton<_i9004.FaceLocator>(

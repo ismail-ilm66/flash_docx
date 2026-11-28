@@ -12,6 +12,7 @@ import 'package:flash_dox/features/editor/domain/entities/render_size.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/editor/domain/snap_guide.dart';
 import 'package:flash_dox/features/export/domain/shrink_to_fit.dart';
+import 'package:flash_dox/features/photo/domain/brush_stroke.dart';
 import 'package:flash_dox/features/scanner/domain/entities/capture_meta.dart';
 import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
@@ -307,10 +308,39 @@ class OpenCvImageProcessor implements ImageProcessor {
     PhotoBackground background, {
     required String outputPath,
     PhotoEnhance enhance = PhotoEnhance.off,
+    String? brushPath,
   }) => _runner.run(
     backgroundPreviewInIsolate,
-    (photoPath, maskPath, background, enhance, outputPath),
+    (photoPath, maskPath, background, enhance, outputPath, brushPath),
     debugLabel: 'background',
+    priority: JobPriority.interactive,
+  );
+
+  @override
+  Future<String> brushLayer(
+    String? basePath,
+    List<BrushStroke> strokes, {
+    required int width,
+    required int height,
+    required String outputPath,
+  }) => _runner.run(
+    brushLayerInIsolate,
+    (basePath, strokes, width, height, outputPath),
+    debugLabel: 'brush',
+    priority: JobPriority.interactive,
+  );
+
+  @override
+  Future<String?> personTint(
+    String photoPath,
+    String maskPath, {
+    required int argb,
+    required String outputPath,
+    String? brushPath,
+  }) => _runner.run(
+    personTintInIsolate,
+    (photoPath, maskPath, brushPath, argb, outputPath),
+    debugLabel: 'tint',
     priority: JobPriority.interactive,
   );
 
@@ -914,31 +944,76 @@ String footerInIsolate((String, String, String, int) m) {
 
 void grayInIsolate((Uint8List, int, int, String) m) => pipe.writeGray(m.$1, m.$2, m.$3, m.$4);
 
+/// An 8-bit gray image at [path], or null (none, or unreadable).
+cv.Mat? _readGray(String? path) {
+  if (path == null) return null;
+  final m = cv.imread(path, flags: cv.IMREAD_GRAYSCALE);
+  if (!m.isEmpty) return m;
+  m.dispose();
+  return null;
+}
+
 String backgroundPreviewInIsolate(
-  (String, String?, PhotoBackground, PhotoEnhance, String) m,
+  (String, String?, PhotoBackground, PhotoEnhance, String, String?) m,
 ) {
+  final sw = Stopwatch()..start();
   final img = pipe.readUprightAtMost(m.$1, RenderPx.previewLongEdge);
   final small = pipe.fitLongEdge(img, RenderPx.previewLongEdge);
   pipe.disposeUnless(img, small);
-  final path = m.$2;
-  final read = path == null
-      ? null
-      : cv.imread(path, flags: cv.IMREAD_GRAYSCALE);
-  final mask = read == null || read.isEmpty ? null : read;
+  final mask = _readGray(m.$2);
+  final brush = _readGray(m.$6);
   try {
     final out = pipe.finishPhoto(
       small,
       mask,
       color: pipe.photoBackgroundColor(m.$3),
       enhance: m.$4,
+      brush: brush,
     );
     File(m.$5).parent.createSync(recursive: true);
     pipe.writeJpeg(out, m.$5, quality: 88);
     if (!identical(out, small)) out.dispose();
+    PerfLog.step('passport_bg_preview', sw.elapsedMilliseconds, input: '${small.cols}x${small.rows}', output: m.$3.name);
     return m.$5;
   } finally {
     small.dispose();
-    read?.dispose();
+    mask?.dispose();
+    brush?.dispose();
+  }
+}
+
+String brushLayerInIsolate((String?, List<BrushStroke>, int, int, String) m) {
+  final base = _readGray(m.$1);
+  final layer = pipe.brushLayer(base, m.$2, m.$3, m.$4);
+  try {
+    File(m.$5).parent.createSync(recursive: true);
+    if (!cv.imwrite(m.$5, layer)) throw StateError('Could not write ${m.$5}');
+    return m.$5;
+  } finally {
+    layer.dispose();
+    base?.dispose();
+  }
+}
+
+String? personTintInIsolate((String, String, String?, int, String) m) {
+  final img = pipe.readUprightAtMost(m.$1, RenderPx.previewLongEdge);
+  final small = pipe.fitLongEdge(img, RenderPx.previewLongEdge);
+  pipe.disposeUnless(img, small);
+  final mask = _readGray(m.$2);
+  final brush = _readGray(m.$3);
+  try {
+    if (mask == null) return null;
+    final tint = pipe.personTint(small, mask, m.$4, brush: brush);
+    if (tint == null) return null;
+    File(m.$5).parent.createSync(recursive: true);
+    final ok = cv.imwrite(m.$5, tint);
+    tint.dispose();
+    if (!ok) throw StateError('Could not write ${m.$5}');
+    return m.$5;
+  } finally {
+    small.dispose();
+    mask?.dispose();
+    brush?.dispose();
   }
 }
 

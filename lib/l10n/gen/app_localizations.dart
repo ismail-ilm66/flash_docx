@@ -2941,7 +2941,7 @@ abstract class AppLocalizations {
   /// No description provided for @photoEnhanceOff.
   ///
   /// In en, this message translates to:
-  /// **'Off'**
+  /// **'Original'**
   String get photoEnhanceOff;
 
   /// No description provided for @photoEnhanceNatural.
@@ -2949,12 +2949,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Natural'**
   String get photoEnhanceNatural;
-
-  /// No description provided for @photoEnhanceSmooth.
-  ///
-  /// In en, this message translates to:
-  /// **'Soft'**
-  String get photoEnhanceSmooth;
 
   /// No description provided for @photoEnhanceOffHint.
   ///
@@ -2965,14 +2959,50 @@ abstract class AppLocalizations {
   /// No description provided for @photoEnhanceNaturalHint.
   ///
   /// In en, this message translates to:
-  /// **'Brightens the face naturally and sharpens the eyes. No smoothing.'**
+  /// **'Fixes the colour of the light and the brightness. The face is never retouched.'**
   String get photoEnhanceNaturalHint;
 
-  /// No description provided for @photoEnhanceSmoothHint.
+  /// No description provided for @photoNotSeparated.
   ///
   /// In en, this message translates to:
-  /// **'Softer skin. Some passport offices reject retouched photos; use Natural or Off for official ones.'**
-  String get photoEnhanceSmoothHint;
+  /// **'Couldn\'t separate the background. Try a plain wall and even light.'**
+  String get photoNotSeparated;
+
+  /// No description provided for @photoRefine.
+  ///
+  /// In en, this message translates to:
+  /// **'Refine edges'**
+  String get photoRefine;
+
+  /// No description provided for @photoRefineHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Paint with one finger. Pinch to zoom.'**
+  String get photoRefineHint;
+
+  /// No description provided for @photoBrushKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep'**
+  String get photoBrushKeep;
+
+  /// No description provided for @photoBrushRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get photoBrushRemove;
+
+  /// No description provided for @photoBrushSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Size'**
+  String get photoBrushSize;
+
+  /// No description provided for @photoBrushReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get photoBrushReset;
 
   /// No description provided for @photoPreview.
   ///

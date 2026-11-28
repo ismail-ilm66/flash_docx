@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/data/opencv/pipeline.dart' as pipe;
+import 'package:flash_dox/features/photo/data/mlkit_background_segmenter.dart';
+import 'package:flash_dox/features/photo/domain/brush_stroke.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opencv_dart/opencv.dart' as cv;
 import 'package:path/path.dart' as p;
@@ -166,7 +168,7 @@ void main() {
 
     test('no pale fringe around dark hair and clothes', () {
       final img = person();
-      final out = pipe.replaceBackground(img, coarse, pipe.photoBackgroundColor(PhotoBackground.darkBlue)!);
+      final out = pipe.replaceBackground(img, coarse, pipe.photoBackgroundColor(PhotoBackground.darkBlue)!)!;
       final gray = cv.cvtColor(out, cv.COLOR_BGR2GRAY);
       final k = cv.getStructuringElement(cv.MORPH_ELLIPSE, (41, 41));
       final grown = cv.dilate(truth, k);
@@ -193,7 +195,7 @@ void main() {
 
     test('a white shirt beside a dark jacket is not taken for wall', () {
       final img = person(whiteShirt: true);
-      final out = pipe.replaceBackground(img, coarse, pipe.photoBackgroundColor(PhotoBackground.darkBlue)!);
+      final out = pipe.replaceBackground(img, coarse, pipe.photoBackgroundColor(PhotoBackground.darkBlue)!)!;
       // Shirt just above the jacket, near the outline: once turned blue.
       for (final x in [200, 265, 330]) {
         expect(px(out, 548, x).reduce(math.min), greaterThan(200), reason: 'shirt at x $x');
@@ -292,107 +294,190 @@ void main() {
     final wallBox = cv.Rect(5, 5, 50, 50);
     final jacketBox = cv.Rect(30, 500, 40, 25);
 
-    test('off leaves the photo alone', () {
+    test('Original leaves the photo alone', () {
       final (img, mask) = portrait(skin: cv.Scalar(120, 150, 200));
       expect(identical(pipe.finishPhoto(img, mask), img), isTrue);
-      final out = pipe.enhancePhoto(img, mask, PhotoEnhance.off);
-      expect(cv.norm1(out, img), 0);
+      for (final m in [img, mask]) {
+        m.dispose();
+      }
+    });
+
+    test('Natural: a dark, warm indoor photo is brighter and the wall neutral again', () {
+      final (img, mask) = portrait(
+        skin: cv.Scalar(120, 150, 200),
+        exposure: 0.6,
+        cast: const [0.8, 0.95, 1.12],
+      );
+      final out = pipe.naturalLook(img, mask);
+      expect(luma(out, cheek), greaterThan(luma(img, cheek) + 15), reason: 'brighter face');
+      double cast(cv.Mat m) {
+        final roi = m.region(wallBox);
+        final v = cv.mean(roi);
+        roi.dispose();
+        return v.val3 - v.val1; // red minus blue
+      }
+
+      expect(cast(out).abs(), lessThan(cast(img).abs() / 3), reason: 'wall ${cast(img)} → ${cast(out)}');
       for (final m in [img, mask, out]) {
         m.dispose();
       }
     });
 
-    test(
-      'a dark, warm indoor photo: brighter, and the wall is neutral again',
-      () {
-        final (img, mask) = portrait(
-          skin: cv.Scalar(120, 150, 200),
-          exposure: 0.6,
-          cast: const [0.8, 0.95, 1.12],
-        );
-        final out = pipe.enhancePhoto(img, mask, PhotoEnhance.natural);
-        expect(
-          luma(out, cheek),
-          greaterThan(luma(img, cheek) + 15),
-          reason: 'brighter face',
-        );
-        double cast(cv.Mat m) {
-          final roi = m.region(wallBox);
-          final v = cv.mean(roi);
-          roi.dispose();
-          return v.val3 - v.val1; // red minus blue
-        }
+    test('Natural: a well-lit photo: darker skin is not lightened, dark clothes keep their tone', () {
+      final (img, mask) = portrait(skin: cv.Scalar(60, 85, 120));
+      final out = pipe.naturalLook(img, mask);
+      expect((luma(out, cheek) - luma(img, cheek)).abs(), lessThan(6), reason: 'skin tone kept');
+      expect((luma(out, jacketBox) - luma(img, jacketBox)).abs(), lessThan(6), reason: 'jacket kept');
+      for (final m in [img, mask, out]) {
+        m.dispose();
+      }
+    });
 
-        expect(
-          cast(out).abs(),
-          lessThan(cast(img).abs() / 3),
-          reason: 'wall ${cast(img)} → ${cast(out)}',
-        );
-        for (final m in [img, mask, out]) {
-          m.dispose();
+    // Round 11f, P0-31: passport offices reject smoothed or retouched faces.
+    test('Natural vs Original: the face texture is identical, only colour and brightness differ', () {
+      final (base, mask) = portrait(skin: cv.Scalar(120, 150, 200), exposure: 0.7, cast: const [0.9, 1, 1.08]);
+      final noise = cv.Mat.zeros(h, w, cv.MatType.CV_8UC3);
+      cv.randn(noise, cv.Scalar.all(0), cv.Scalar.all(10));
+      final img = cv.add(base, noise);
+      final out = pipe.finishPhoto(img, mask, enhance: PhotoEnhance.natural);
+      // Fine detail (each pixel minus its blur) of the cheek, before and
+      // after: the same pattern, scaled only by the brightness change.
+      List<double> detail(cv.Mat m) {
+        final g = cv.cvtColor(m, cv.COLOR_BGR2GRAY).convertTo(cv.MatType.CV_32FC1);
+        final hp = cv.subtract(g, cv.gaussianBlur(g, (0, 0), 2));
+        final roi = hp.region(cheek);
+        final v = [for (var y = 0; y < roi.rows; y++) for (var x = 0; x < roi.cols; x++) roi.at<double>(y, x)];
+        for (final x in [g, hp, roi]) {
+          x.dispose();
         }
-      },
-    );
+        return v;
+      }
 
-    test(
-      'a well-lit photo: darker skin is not lightened, dark clothes keep their tone',
-      () {
-        final (img, mask) = portrait(skin: cv.Scalar(60, 85, 120));
-        final out = pipe.enhancePhoto(img, mask, PhotoEnhance.natural);
-        expect(
-          (luma(out, cheek) - luma(img, cheek)).abs(),
-          lessThan(6),
-          reason: 'skin tone kept',
-        );
-        expect(
-          (luma(out, jacketBox) - luma(img, jacketBox)).abs(),
-          lessThan(6),
-          reason: 'jacket kept',
-        );
-        for (final m in [img, mask, out]) {
-          m.dispose();
-        }
-      },
-    );
+      final (a, b) = (detail(img), detail(out));
+      double mean(List<double> v) => v.reduce((x, y) => x + y) / v.length;
+      final (ma, mb) = (mean(a), mean(b));
+      var (sab, saa, sbb) = (0.0, 0.0, 0.0);
+      for (var i = 0; i < a.length; i++) {
+        sab += (a[i] - ma) * (b[i] - mb);
+        saa += (a[i] - ma) * (a[i] - ma);
+        sbb += (b[i] - mb) * (b[i] - mb);
+      }
+      expect(sab / math.sqrt(saa * sbb), greaterThan(0.97), reason: 'no smoothing, no sharpening');
+      expect(luma(out, cheek), greaterThan(luma(img, cheek)), reason: 'but brighter');
+      for (final m in [base, mask, noise, img, out]) {
+        m.dispose();
+      }
+    });
 
-    test(
-      'soft smooths skin more than natural; both keep the face where it was',
-      () {
-        final (base, mask) = portrait(skin: cv.Scalar(120, 150, 200));
-        // Skin texture: fine noise on the face only.
-        final noise = cv.Mat.zeros(h, w, cv.MatType.CV_8UC3);
-        cv.randn(noise, cv.Scalar.all(0), cv.Scalar.all(12));
-        final img = cv.add(base, noise);
-        double texture(cv.Mat m) {
-          final roi = m.region(cheek);
-          final (_, sd) = cv.meanStdDev(roi);
-          roi.dispose();
-          return sd.val2;
-        }
-
-        final natural = pipe.enhancePhoto(img, mask, PhotoEnhance.natural);
-        final soft = pipe.enhancePhoto(img, mask, PhotoEnhance.smooth);
-        expect(texture(natural), lessThan(texture(img)));
-        expect(texture(soft), lessThan(texture(natural)));
-        expect(
-          texture(natural),
-          greaterThan(0.2 * texture(img)),
-          reason: 'texture kept, not plastic',
-        );
-        for (final m in [base, mask, noise, img, natural, soft]) {
-          m.dispose();
-        }
-      },
-    );
-
-    test('old edits read as Off; a new choice round-trips', () {
+    test('old edits read as Original; the removed Soft reads as Natural', () {
       expect(PageEdits.fromJson(const {}).photoEnhance, PhotoEnhance.off);
-      expect(
-        PageEdits.fromJson(const {'photoEnhance': 'sparkle'}).photoEnhance,
-        PhotoEnhance.off,
-      );
-      const e = PageEdits(photoEnhance: PhotoEnhance.smooth);
-      expect(PageEdits.fromJson(e.toJson()).photoEnhance, PhotoEnhance.smooth);
+      expect(PageEdits.fromJson(const {'photoEnhance': 'smooth'}).photoEnhance, PhotoEnhance.natural);
+      expect(PhotoEnhance.values, [PhotoEnhance.off, PhotoEnhance.natural]);
+      const e = PageEdits(photoEnhance: PhotoEnhance.natural, backgroundBrushPath: '/b.png');
+      expect(PageEdits.fromJson(e.toJson()), e);
+    });
+  });
+
+  // Round 11f, P0-31: soft edges, the refine brush, never a silhouette.
+  group('refine (round 11f)', () {
+    const w = 400;
+    const h = 500;
+    final colour = pipe.photoBackgroundColor(PhotoBackground.white)!;
+
+    // A dark head on a light wall with a soft (hair-like) edge, and the
+    // masker's soft map of it.
+    (cv.Mat, cv.Mat) head() {
+      final sharp = cv.Mat.fromScalar(h, w, cv.MatType.CV_8UC3, cv.Scalar(200, 205, 210));
+      cv.ellipse(sharp, cv.Point(200, 260), cv.Point(120, 170), 0, 0, 360, cv.Scalar(40, 45, 55), thickness: -1);
+      final img = cv.gaussianBlur(sharp, (0, 0), 5);
+      final truth = cv.Mat.zeros(h, w, cv.MatType.CV_8UC1);
+      cv.ellipse(truth, cv.Point(200, 260), cv.Point(120, 170), 0, 0, 360, cv.Scalar.all(255), thickness: -1);
+      final mask = cv.gaussianBlur(truth, (0, 0), 5);
+      for (final m in [sharp, truth]) {
+        m.dispose();
+      }
+      return (img, mask);
+    }
+
+    // Pixels of row 260 (through the head's middle) whose share is soft.
+    int softRow(cv.Mat share) {
+      var n = 0;
+      for (var x = 0; x < w; x++) {
+        final v = share.at<double>(260, x);
+        if (v > 0.1 && v < 0.9) n++;
+      }
+      return n;
+    }
+
+    test('the soft edge stays soft: no hard cut-out edge', () {
+      final (img, mask) = head();
+      final share = pipe.personShare(img, mask)!;
+      // The old tighten (0.3 → 0, 0.8 → 1) left about 4 px each side.
+      expect(softRow(share), greaterThanOrEqualTo(12), reason: '${softRow(share)} soft px');
+      expect(share.at<double>(260, 200), greaterThan(0.97), reason: 'the face');
+      expect(share.at<double>(20, 20), lessThan(0.03), reason: 'the wall');
+      for (final m in [img, mask, share]) {
+        m.dispose();
+      }
+    });
+
+    test("an empty or full mask keeps the photo's own background, never a silhouette", () {
+      final (img, _) = head();
+      for (final v in [0.0, 255.0, 6.0]) {
+        final mask = cv.Mat.fromScalar(h, w, cv.MatType.CV_8UC1, cv.Scalar.all(v));
+        expect(pipe.replaceBackground(img, mask, colour), isNull, reason: 'mask $v');
+        expect(identical(pipe.finishPhoto(img, mask, color: colour), img), isTrue, reason: 'mask $v');
+        mask.dispose();
+      }
+      img.dispose();
+    });
+
+    test('brush: Remove takes a patch away, Keep paints one back, Undo restores', () {
+      final (img, mask) = head();
+      const remove = BrushStroke(keep: false, radius: 0.05, points: [0.5, 0.5, 0.52, 0.5]);
+      const keep = BrushStroke(keep: true, radius: 0.04, points: [0.1, 0.1]);
+      double at(cv.Mat? brush, int y, int x) {
+        final share = pipe.personShare(img, mask, brush: brush)!;
+        final v = share.at<double>(y, x);
+        share.dispose();
+        return v;
+      }
+
+      final both = pipe.brushLayer(null, const [remove, keep], 160, 200);
+      expect(at(both, 250, 204), lessThan(0.05), reason: 'removed from the face');
+      expect(at(both, 50, 40), greaterThan(0.95), reason: 'kept on the wall');
+      expect(at(both, 260, 120), greaterThan(0.95), reason: 'the rest of the face');
+      // Undo the Keep: the wall is wall again; the Remove stays.
+      final undone = pipe.brushLayer(null, const [remove], 160, 200);
+      expect(at(undone, 50, 40), closeTo(at(null, 50, 40), 0.01));
+      expect(at(undone, 250, 204), lessThan(0.05));
+      // A layer with nothing painted changes nothing.
+      final none = pipe.brushLayer(null, const [], 160, 200);
+      expect(cv.countNonZero(cv.absDiff(none, cv.Mat.fromScalar(200, 160, cv.MatType.CV_8UC1, cv.Scalar.all(128)))), 0);
+      // Later strokes win; a saved layer is the base for new ones.
+      final again = pipe.brushLayer(both, const [BrushStroke(keep: true, radius: 0.05, points: [0.5, 0.5, 0.52, 0.5])], 160, 200);
+      expect(at(again, 250, 204), greaterThan(0.95));
+      for (final m in [img, mask, both, undone, none, again]) {
+        m.dispose();
+      }
+    });
+
+    test('the tint is the share, light', () {
+      final (img, mask) = head();
+      final tint = pipe.personTint(img, mask, 0xFF2F80ED)!;
+      expect(tint.channels, 4);
+      expect(tint.atPixel(260, 200), [0xED, 0x80, 0x2F, 102]);
+      expect(tint.atPixel(20, 20)[3], lessThan(8));
+      for (final m in [img, mask, tint]) {
+        m.dispose();
+      }
+    });
+
+    test('head and shoulders: the face box 1.6× wide, 2.2× tall, inside the photo', () {
+      final r = MlKitBackgroundSegmenter.headAndShoulders(const [0.4, 0.3, 0.6, 0.5]);
+      expect([r.left, r.top, r.right, r.bottom].map((v) => (v * 1000).round()), [340, 180, 660, 620]);
+      final edge = MlKitBackgroundSegmenter.headAndShoulders(const [0.0, 0.0, 0.3, 0.5]);
+      expect([edge.left, edge.top], [0.0, 0.0]);
     });
   });
 
