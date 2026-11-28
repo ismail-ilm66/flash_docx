@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flash_dox/core/constants/sizes.dart';
+import 'package:flash_dox/features/export/domain/entities/page_footer.dart';
 import 'package:flash_dox/features/print_layout/domain/entities/print_layout_spec.dart';
 
 /// One placed card on an A4 sheet. All values in millimetres.
@@ -42,6 +43,15 @@ abstract final class PrintLayoutCalculator {
   static const double sheetW = PaperMm.a4Width;
   static const double sheetH = PaperMm.a4Height;
   static const double gap = 6;
+
+  /// Round 11d, E2: the lowest cut mark stays this far above the footer's
+  /// 12 mm strip (the mark itself reaches 3 mm below a card).
+  static const double footerClearance = 6;
+
+  /// How far a card grid may reach down an A4 sheet: above the footer
+  /// strip, the clearance and the cut marks. The grid moves up when it
+  /// would reach further; cards never shrink.
+  static const double lowestCardBottom = sheetH - PageFooter.bandMm - footerClearance - 3;
 
   /// The Image output's border and front-to-back gap (P1-6).
   static const double imageBorder = 4;
@@ -106,7 +116,7 @@ abstract final class PrintLayoutCalculator {
     final groupW = g.cols * w + (g.cols - 1) * gap;
     final groupH = g.rows * h + (g.rows - 1) * gap;
     final originX = (sheetW - groupW) / 2;
-    final originY = (sheetH - groupH) / 2;
+    final originY = math.min((sheetH - groupH) / 2, lowestCardBottom - groupH);
     final items = <PlacedItem>[];
     for (var r = 0; r < g.rows; r++) {
       for (var col = 0; col < g.cols; col++) {
@@ -135,7 +145,7 @@ abstract final class PrintLayoutCalculator {
     final pairW = c.w * 2 + gap;
     final groupH = copies * c.h + (copies - 1) * gap;
     final originX = (sheetW - pairW) / 2;
-    final originY = (sheetH - groupH) / 2;
+    final originY = math.min((sheetH - groupH) / 2, lowestCardBottom - groupH);
     return [
       for (var i = 0; i < copies; i++) ...[
         PlacedItem(x: originX, y: originY + i * (c.h + gap), w: c.w, h: c.h),
@@ -240,6 +250,7 @@ class PrintItemSpec {
     this.paper = PhotoPaper.a4,
     this.gapMm = 4,
     this.cutLines = true,
+    this.footer = false,
   });
 
   final double widthMm;
@@ -249,34 +260,51 @@ class PrintItemSpec {
   final double gapMm;
   final bool cutLines;
 
+  /// Round 11d, E2: the Flash Dox footer goes at the bottom of the sheet.
+  final bool footer;
+
   double get marginMm => paper.marginMm;
+
+  /// Kept free at the bottom: the margin, or with the footer its strip, the
+  /// 6 mm clearance and the dashed cut lines' 2.8 mm overhang.
+  double get bottomMm => PhotoSheetCalculator.bottomReserve(paper, footer: footer);
 }
 
 abstract final class PhotoSheetCalculator {
-  /// Most columns and rows of [w] × [h] mm items that fit on [paper].
+  /// Round 11d, E2: what the bottom of the sheet keeps free (see
+  /// [PrintItemSpec.bottomMm]): the footer strip scales with the paper's
+  /// width (12 mm on A4, 5.8 mm on 4 × 6 in).
+  static double bottomReserve(PhotoPaper paper, {required bool footer}) => footer
+      ? math.max(paper.marginMm, PageFooter.stripOfWidth * paper.widthMm + PrintLayoutCalculator.footerClearance + 2.8)
+      : paper.marginMm;
+
+  /// Most columns and rows of [w] × [h] mm items that fit on [paper]. With
+  /// the [footer], a row is dropped rather than overlap it.
   static ({int cols, int rows}) capacity(
     double w,
     double h,
     PhotoPaper paper, {
     double gap = 4,
     double? margin,
+    bool footer = false,
   }) {
     final m = margin ?? paper.marginMm;
+    final bottom = bottomReserve(paper, footer: footer);
     int fit(double space, double item) =>
-        ((space - 2 * m + gap) / (item + gap)).floor().clamp(0, 99);
-    return (cols: fit(paper.widthMm, w), rows: fit(paper.heightMm, h));
+        ((space + gap) / (item + gap)).floor().clamp(0, 99);
+    return (cols: fit(paper.widthMm - 2 * m, w), rows: fit(paper.heightMm - m - math.max(m, bottom), h));
   }
 
-  static int full(double w, double h, PhotoPaper paper) {
-    final c = capacity(w, h, paper);
+  static int full(double w, double h, PhotoPaper paper, {bool footer = false}) {
+    final c = capacity(w, h, paper, footer: footer);
     return c.cols * c.rows;
   }
 
   /// Copies offered: 4 · 8 · 12 · 16 · 25 (5 × 5 of 35 × 45 mm on A4,
   /// round 10 P1-8), those that fit; on smaller paper the most that fits
   /// too (6 on 4 × 6 in). No other "full sheet" choice.
-  static List<int> counts(double w, double h, PhotoPaper paper) {
-    final max = full(w, h, paper);
+  static List<int> counts(double w, double h, PhotoPaper paper, {bool footer = false}) {
+    final max = full(w, h, paper, footer: footer);
     final fits = const [4, 8, 12, 16, 25].where((n) => n <= max).toList();
     return [...fits, if (max < 16 && max > 0 && !fits.contains(max)) max];
   }
@@ -303,6 +331,7 @@ abstract final class PhotoSheetCalculator {
       s.paper,
       gap: s.gapMm,
       margin: s.marginMm,
+      footer: s.footer,
     );
     final n = s.count.clamp(0, cap.cols * cap.rows);
     if (n == 0) return const [];
@@ -312,8 +341,9 @@ abstract final class PhotoSheetCalculator {
     final groupH = rows * s.heightMm + (rows - 1) * s.gapMm;
     final x0 = (s.paper.widthMm - groupW) / 2;
     // Top-aligned on the sheet so the rest of the paper stays usable.
+    // A full sheet is centred, but never into the footer's space.
     final y0 = n == cap.cols * cap.rows
-        ? (s.paper.heightMm - groupH) / 2
+        ? math.min((s.paper.heightMm - groupH) / 2, s.paper.heightMm - s.bottomMm - groupH)
         : s.marginMm;
     return [
       for (var i = 0; i < n; i++)

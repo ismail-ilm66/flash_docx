@@ -1,8 +1,47 @@
+import 'package:flash_dox/features/export/domain/entities/page_footer.dart';
 import 'package:flash_dox/features/print_layout/domain/entities/print_layout_spec.dart';
 import 'package:flash_dox/features/print_layout/domain/print_layout_calculator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  group('round 11d, E2: room for the footer, cards at real size', () {
+    test('every ID / passport sheet keeps its lowest cut mark 6 mm above the 12 mm strip', () {
+      for (final kind in PrintKind.values) {
+        for (final output in [PrintOutput.pdfDoubleSided, PrintOutput.pdfOnePage]) {
+          for (final copies in PrintLayoutCalculator.allowedCopies(kind, output)) {
+            for (final back in [true, false]) {
+              if (kind == PrintKind.passport && back) continue;
+              final spec = PrintLayoutSpec(kind: kind, output: output, copies: copies, frontPath: 'f', backPath: back ? 'b' : null, title: 't');
+              final c = PrintLayoutCalculator.cardSize(kind);
+              for (final page in PrintLayoutCalculator.layout(spec).pages) {
+                final lowestMark = PrintLayoutCalculator.cropMarks(page).expand((m) => [m.$1.$2, m.$2.$2]).reduce((a, b) => a > b ? a : b);
+                expect(lowestMark, lessThanOrEqualTo(PrintLayoutCalculator.sheetH - PageFooter.bandMm - 6 + 1e-9), reason: '$kind $output $copies');
+                expect(page.every((it) => it.y >= 0), isTrue, reason: '$kind $output $copies');
+                for (final it in page) {
+                  expect({it.w, it.h}, {c.w, c.h}, reason: 'real size');
+                }
+              }
+            }
+          }
+        }
+      }
+    });
+
+    test('passport photo sheets: the footer strip, 6 mm and the cut lines stay free; 4 × 6 in loses a row', () {
+      expect(PhotoSheetCalculator.counts(35, 45, PhotoPaper.a4, footer: true).last, 25);
+      expect(PhotoSheetCalculator.full(35, 45, PhotoPaper.fourBySix), 6);
+      expect(PhotoSheetCalculator.full(35, 45, PhotoPaper.fourBySix, footer: true), 4);
+      for (final paper in PhotoPaper.values) {
+        for (final n in PhotoSheetCalculator.counts(35, 45, paper, footer: true)) {
+          final items = PhotoSheetCalculator.layout(PrintItemSpec(widthMm: 35, heightMm: 45, count: n, paper: paper, footer: true));
+          final bottom = items.map((it) => it.y + it.h).reduce((a, b) => a > b ? a : b);
+          final strip = PageFooter.stripOfWidth * paper.widthMm;
+          expect(bottom + 2.8 + 6, lessThanOrEqualTo(paper.heightMm - strip + 1e-9), reason: '$paper $n');
+        }
+      }
+    });
+  });
+
   const a4W = PrintLayoutCalculator.sheetW;
   const a4H = PrintLayoutCalculator.sheetH;
 

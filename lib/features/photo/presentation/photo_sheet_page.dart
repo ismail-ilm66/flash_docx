@@ -8,11 +8,13 @@ import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/extensions/string_ext.dart';
 import 'package:flash_dox/core/services/file_store.dart';
+import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/services/save_service.dart';
 import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
+import 'package:flash_dox/features/export/data/footer_artwork.dart';
 import 'package:flash_dox/features/export/domain/services/pdf_builder.dart';
 import 'package:flash_dox/features/export/presentation/bloc/export_bloc.dart';
 import 'package:flash_dox/features/export/presentation/share_sheet.dart';
@@ -118,8 +120,12 @@ class _PhotoSheetPageState extends State<PhotoSheetPage> {
   /// Which person's photo each place on the sheet shows.
   List<int> _photoOf(int places) => PhotoSheetCalculator.assignPeople(places, _photos?.length ?? 1);
 
+  /// Round 11d, E2: the Flash Dox footer at the bottom of the print sheet
+  /// (the setting for exports); never on the single photo.
+  bool get _footer => getIt<PrefsService>().exportFooter;
+
   List<int> get _counts =>
-      PhotoSheetCalculator.counts(_size.widthMm, _size.heightMm, _paper);
+      PhotoSheetCalculator.counts(_size.widthMm, _size.heightMm, _paper, footer: _footer);
 
   int get _effectiveCount {
     final counts = _counts;
@@ -134,6 +140,7 @@ class _PhotoSheetPageState extends State<PhotoSheetPage> {
     count: _effectiveCount,
     paper: _paper,
     cutLines: _cutLines,
+    footer: _footer,
   );
 
   String _paperName(BuildContext context, PhotoPaper p) => p == PhotoPaper.a4
@@ -168,6 +175,7 @@ class _PhotoSheetPageState extends State<PhotoSheetPage> {
             paperHeightMm: _paper.heightMm,
             cutLines: _cutLines,
             outputPath: getIt<FileStore>().exportPath('${doc.title.fileSafe}.jpg'),
+            footerPng: _footer ? await getIt<FooterArtwork>().png() : null,
           ),
         );
       } else {
@@ -179,6 +187,7 @@ class _PhotoSheetPageState extends State<PhotoSheetPage> {
           cutLines: _cutLines,
           title: doc.title,
           outputPath: getIt<FileStore>().exportPath('${doc.title.fileSafe}.pdf'),
+          footer: _footer,
         );
       }
       final Either<Object, Object?> r = share
@@ -485,6 +494,7 @@ class _PhotoSheetPageState extends State<PhotoSheetPage> {
                                         _size.widthMm,
                                         _size.heightMm,
                                         p,
+                                        footer: _footer,
                                       ).fold(0, max),
                                     ),
                                     selected: _paper == p,

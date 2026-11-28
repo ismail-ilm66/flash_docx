@@ -24,11 +24,13 @@ abstract interface class PdfBuilder {
     required bool cutLines,
     required String title,
     required String outputPath,
+    bool footer = false,
   });
 
   /// ID card / passport print sheet at real size (A4, millimetres).
   Future<File> printSheet(
     PrintLayoutSpec spec, {
     required String outputPath,
+    bool footer = false,
   });
 }

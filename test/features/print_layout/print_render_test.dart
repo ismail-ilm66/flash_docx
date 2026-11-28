@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/data/opencv/pipeline.dart' as pipe;
+import 'package:flash_dox/features/export/domain/entities/page_footer.dart';
 import 'package:flash_dox/features/print_layout/data/sheet_image_renderer.dart';
 import 'package:flash_dox/features/print_layout/domain/entities/print_layout_spec.dart';
 import 'package:flash_dox/features/print_layout/domain/print_layout_calculator.dart';
@@ -115,5 +116,34 @@ void main() {
       expect(size.width, (box.w / 25.4 * dpi).round());
       expect(size.height, (box.h / 25.4 * dpi).round());
     }
+  });
+
+  test('round 11d, E2: with the footer, a strip goes under the back card; the cards are untouched', () async {
+    final renderer = SheetImageRenderer(IsolateRunner());
+    const spec = PrintLayoutSpec(kind: PrintKind.idCard, output: PrintOutput.image, copies: 1, frontPath: '', backPath: '');
+    final box = PrintLayoutCalculator.pageSize(spec);
+    // A stand-in badge: a black square (its height), transparent around.
+    final badge = cv.Mat.fromScalar(40, 160, cv.MatType.CV_8UC4, cv.Scalar(0, 0, 0, 0));
+    cv.rectangle(badge, cv.Rect(0, 0, 40, 40), cv.Scalar(17, 17, 17, 255), thickness: -1);
+    final badgePath = p.join(tmp.path, 'badge.png');
+    cv.imwrite(badgePath, badge);
+    badge.dispose();
+    final out = await renderer.render(
+      spec,
+      front: (originalPath: bigPhoto, edits: edits),
+      back: (originalPath: bigPhoto, edits: edits),
+      outputPath: p.join(tmp.path, 'sheet_footer.jpg'),
+      footerPng: badgePath,
+    );
+    final w = (box.w / 25.4 * 300).round();
+    final h = (box.h / 25.4 * 300).round();
+    final strip = (w * PageFooter.stripOfWidth).round();
+    expect(pipe.jpegSize(out), (width: w, height: h + strip));
+    final img = cv.imread(out);
+    // White strip on the left, the square on the right, all under the cards.
+    expect(img.at<cv.Vec3b>(h + strip ~/ 2, 20).val1, greaterThan(240));
+    final sq = (w * PageFooter.squareOfWidth).round();
+    expect(img.at<cv.Vec3b>(h + strip ~/ 2, w - (w * PageFooter.rightOfWidth).round() - (sq * 4) + sq ~/ 2).val1, lessThan(60));
+    img.dispose();
   });
 }

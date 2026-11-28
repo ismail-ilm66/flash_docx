@@ -5193,20 +5193,30 @@ void writeJpeg(cv.Mat img, String path, {int quality = 90}) {
   if (!ok) throw StateError('Could not write $path');
 }
 
-/// Round 11 (footer in its own strip): [page] with a white strip
-/// [stripFraction] of its height added underneath, and the footer badge
-/// ([badge], BGRA, the height of its square) in it as in the PDF band:
-/// the square 60 % of the strip high, right-aligned 60 % of the strip from
-/// the right edge, centred top to bottom. Returns a new Mat.
-cv.Mat stampFooter(cv.Mat page, cv.Mat badge, {double stripFraction = 0.04}) {
-  final strip = math.max(12, (page.rows * stripFraction).round());
-  final out = cv.Mat.fromScalar(page.rows + strip, page.cols, cv.MatType.CV_8UC3, cv.Scalar.all(255));
-  final top = out.region(cv.Rect(0, 0, page.cols, page.rows));
-  page.copyTo(top);
-  top.dispose();
-  const squareShare = PageFooter.squareMm / PageFooter.bandMm;
-  var k = strip * squareShare / badge.rows;
-  var margin = (strip * PageFooter.rightMm / PageFooter.bandMm).round();
+/// Round 11d, section E: [page] with a white strip 5.7 % of its width
+/// added underneath, and the footer badge ([badge], BGRA, the height of
+/// its square) in it: the square 3.8 % of the width, right-aligned 3.8 %
+/// of the width from the edge, centred in the strip (the A4 sizes, scaled
+/// by the width, so it looks the same on every page). Returns a new Mat.
+/// [inside] (round 11d, E2: a passport photo sheet keeps its paper size):
+/// no strip is added; the badge goes in the sheet's own bottom strip,
+/// which the layout keeps free.
+cv.Mat stampFooter(cv.Mat page, cv.Mat badge, {bool inside = false}) {
+  final strip = math.max(12, (page.cols * PageFooter.stripOfWidth).round());
+  final cv.Mat out;
+  final int top0;
+  if (inside) {
+    out = page.clone();
+    top0 = page.rows - strip;
+  } else {
+    out = cv.Mat.fromScalar(page.rows + strip, page.cols, cv.MatType.CV_8UC3, cv.Scalar.all(255));
+    final top = out.region(cv.Rect(0, 0, page.cols, page.rows));
+    page.copyTo(top);
+    top.dispose();
+    top0 = page.rows;
+  }
+  var k = page.cols * PageFooter.squareOfWidth / badge.rows;
+  var margin = (page.cols * PageFooter.rightOfWidth).round();
   // A very narrow page: shrink the badge to fit.
   if (badge.cols * k + 2 * margin > page.cols) {
     k = (page.cols - 2 * margin) / badge.cols;
@@ -5216,7 +5226,7 @@ cv.Mat stampFooter(cv.Mat page, cv.Mat badge, {double stripFraction = 0.04}) {
   final fh = math.max(1, (badge.rows * k).round());
   margin = math.min(margin, page.cols - fw);
   final x = page.cols - margin - fw;
-  final y = page.rows + ((strip - fh) / 2).round();
+  final y = top0 + ((strip - fh) / 2).round();
   final art = cv.resize(badge, (fw, fh), interpolation: k < 1 ? cv.INTER_AREA : cv.INTER_LINEAR);
   final ch = cv.split(art);
   final rgb = cv.merge(cv.VecMat.fromList([ch[0], ch[1], ch[2]]));

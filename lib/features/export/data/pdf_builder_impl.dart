@@ -46,10 +46,12 @@ class PdfBuilderImpl implements PdfBuilder {
     required bool cutLines,
     required String title,
     required String outputPath,
+    bool footer = false,
   }) async {
+    final art = footer ? await footerArt() : null;
     final bytes = await _runner.run(
       _buildPhotoSheet,
-      _PhotoSheetMsg(photoPaths, photoOf, items, paper, cutLines, title),
+      _PhotoSheetMsg(photoPaths, photoOf, items, paper, cutLines, title, art),
       debugLabel: 'pdfPhotos',
       priority: JobPriority.interactive,
     );
@@ -62,9 +64,11 @@ class PdfBuilderImpl implements PdfBuilder {
   Future<File> printSheet(
     PrintLayoutSpec spec, {
     required String outputPath,
+    bool footer = false,
   }) async {
     final t = StepTimer('PDF card sheet');
-    final bytes = await _runner.run(_buildSheet, spec, debugLabel: 'pdfSheet', priority: JobPriority.interactive);
+    final art = footer ? await footerArt() : null;
+    final bytes = await _runner.run(_buildSheet, (spec, art), debugLabel: 'pdfSheet', priority: JobPriority.interactive);
     t.lap('build (queue + worker) ${bytes.length ~/ 1024} KB');
     return _write(bytes, outputPath, t);
   }
@@ -102,40 +106,53 @@ class _PagesMsg {
   final FooterArt? footer;
 }
 
-/// The footer badge (round 11, artboard *FooterBadge*): a 6 mm black
-/// rounded square with the white mark (4.4 mm) in it, then "Flash Dox:
-/// Document Scanner" in 9 pt #111111 (ExtraBold, then SemiBold). Vector;
-/// the whole of it links to the store page.
-pw.Widget pdfFooter(FooterFonts fonts, String markSvg) => pw.UrlLink(
+/// The footer badge (round 11d, section E): an 8 mm black rounded square
+/// with the 5.5 mm white mark in it, a 2 mm gap, then "Flash Dox: Document
+/// Scanner" in 12 pt Manrope SemiBold #111111, all for an A4-wide page and
+/// scaled by [scale] for others. Vector; the whole of it links to the store
+/// page.
+pw.Widget pdfFooter(FooterFonts fonts, String markSvg, {double scale = 1}) => pw.UrlLink(
   destination: PageFooter.url,
   child: pw.Row(
     mainAxisSize: pw.MainAxisSize.min,
     children: [
       pw.Container(
-        width: PageFooter.squareMm * _mm,
-        height: PageFooter.squareMm * _mm,
+        width: PageFooter.squareMm * _mm * scale,
+        height: PageFooter.squareMm * _mm * scale,
         alignment: pw.Alignment.center,
-        decoration: const pw.BoxDecoration(
-          color: PdfColor.fromInt(PageFooter.squareColor),
-          borderRadius: pw.BorderRadius.all(pw.Radius.circular(PageFooter.squareRadiusMm * _mm)),
+        decoration: pw.BoxDecoration(
+          color: const PdfColor.fromInt(PageFooter.squareColor),
+          borderRadius: pw.BorderRadius.all(pw.Radius.circular(PageFooter.squareRadiusMm * _mm * scale)),
         ),
-        child: pw.SvgImage(svg: markSvg, width: PageFooter.markMm * _mm),
+        child: pw.SvgImage(svg: markSvg, width: PageFooter.markMm * _mm * scale),
       ),
-      pw.SizedBox(width: PageFooter.gapMm * _mm),
-      pw.RichText(
-        text: pw.TextSpan(
-          style: const pw.TextStyle(fontSize: PageFooter.textPt, color: PdfColor.fromInt(PageFooter.textColor)),
-          children: [
-            pw.TextSpan(text: PageFooter.brand, style: pw.TextStyle(font: fonts.bold)),
-            pw.TextSpan(text: PageFooter.tagline, style: pw.TextStyle(font: fonts.semi)),
-          ],
-        ),
+      pw.SizedBox(width: PageFooter.gapMm * _mm * scale),
+      pw.Text(
+        PageFooter.text,
+        style: pw.TextStyle(font: fonts.semi, fontSize: PageFooter.textPt * scale, color: const PdfColor.fromInt(PageFooter.textColor)),
       ),
     ],
   ),
 );
 
+/// The footer in its own white strip under a page [width] points wide
+/// (scaled by the width), right-aligned [PageFooter.rightMm] from the edge.
+pw.Widget pdfFooterStrip(FooterFonts fonts, String markSvg, double width) {
+  final scale = PageFooter.scaleFor(width / _mm);
+  return pw.Container(
+    width: width,
+    height: PageFooter.bandMm * _mm * scale,
+    color: PdfColors.white,
+    alignment: pw.Alignment.centerRight,
+    padding: pw.EdgeInsets.only(right: PageFooter.rightMm * _mm * scale),
+    child: pdfFooter(fonts, markSvg, scale: scale),
+  );
+}
+
 typedef FooterFonts = ({pw.Font bold, pw.Font semi});
+
+FooterFonts? _fontsOf(FooterArt? art) =>
+    art == null ? null : (bold: pw.Font.ttf(ByteData.sublistView(art.bold)), semi: pw.Font.ttf(ByteData.sublistView(art.semi)));
 
 const double _mm = PdfPageFormat.mm;
 
@@ -183,13 +200,18 @@ Future<Uint8List> _buildPages(_PagesMsg m) async {
   final fonts = art == null
       ? null
       : (bold: pw.Font.ttf(ByteData.sublistView(art.bold)), semi: pw.Font.ttf(ByteData.sublistView(art.semi)));
-  const band = PageFooter.bandMm * _mm;
   for (final path in m.paths) {
     final read = Stopwatch()..start();
     final bytes = File(path).readAsBytesSync();
     final image = pw.MemoryImage(bytes);
     reading += read.elapsedMilliseconds;
-    final (format, fit, areaH) = pdfPageLayout(image.width ?? 1000, image.height ?? 1414, m.size, band: fonts == null ? 0 : band);
+    // Round 11d, E: the strip scales with the page's width (A4: 12 mm).
+    final iw = image.width ?? 1000;
+    final ih = image.height ?? 1414;
+    final base = m.size == PdfPageSize.letter ? PdfPageFormat.letter : PdfPageFormat.a4;
+    final width = iw > ih ? base.height : base.width;
+    final band = PageFooter.bandMm * _mm * PageFooter.scaleFor(width / _mm);
+    final (format, fit, areaH) = pdfPageLayout(iw, ih, m.size, band: fonts == null ? 0 : band);
     doc.addPage(
       pw.Page(
         pageFormat: format,
@@ -201,7 +223,8 @@ Future<Uint8List> _buildPages(_PagesMsg m) async {
             child: pw.Center(child: pw.Image(image, fit: fit, width: format.width, height: areaH)),
           );
           if (fonts == null) return page;
-          // Round 11: the footer in its own white band, never over the scan.
+          // Round 11: the footer in its own white band, never over the scan
+          // (vector elements over the page JPEG, which stays as saved).
           return pw.Column(
             children: [
               page,
@@ -210,8 +233,8 @@ Future<Uint8List> _buildPages(_PagesMsg m) async {
                 height: format.height - areaH,
                 color: PdfColors.white,
                 alignment: pw.Alignment.centerRight,
-                padding: const pw.EdgeInsets.only(right: PageFooter.rightMm * _mm),
-                child: pdfFooter(fonts, art!.svg),
+                padding: pw.EdgeInsets.only(right: PageFooter.rightMm * _mm * PageFooter.scaleFor(format.width / _mm)),
+                child: pdfFooter(fonts, art!.svg, scale: PageFooter.scaleFor(format.width / _mm)),
               ),
             ],
           );
@@ -227,7 +250,9 @@ Future<Uint8List> _buildPages(_PagesMsg m) async {
   return out;
 }
 
-Future<Uint8List> _buildSheet(PrintLayoutSpec spec) async {
+Future<Uint8List> _buildSheet((PrintLayoutSpec, FooterArt?) m) async {
+  final (spec, art) = m;
+  final fonts = _fontsOf(art);
   final layout = PrintLayoutCalculator.layout(spec);
   final front = pw.MemoryImage(File(spec.frontPath).readAsBytesSync());
   final back = spec.backPath == null
@@ -270,6 +295,14 @@ Future<Uint8List> _buildSheet(PrintLayoutSpec spec) async {
                   },
                 ),
               ),
+            // Round 11d, E2: the footer in the bottom strip of every
+            // sheet, below the cards and their cut marks.
+            if (fonts != null)
+              pw.Positioned(
+                left: 0,
+                bottom: 0,
+                child: pdfFooterStrip(fonts, art!.svg, format.width),
+              ),
             for (final it in items)
               pw.Positioned(
                 left: it.x * _mm,
@@ -304,7 +337,9 @@ class _PhotoSheetMsg {
     this.paper,
     this.cutLines,
     this.title,
+    this.footer,
   );
+  final FooterArt? footer;
   final List<String> photos;
   final List<int> photoOf;
   final List<PlacedItem> items;
@@ -341,6 +376,14 @@ Future<Uint8List> _buildPhotoSheet(_PhotoSheetMsg m) async {
                 width: it.w * _mm,
                 height: it.h * _mm,
               ),
+            ),
+          // Round 11d, E2: the footer at the bottom of the sheet, outside
+          // the cut lines (the layout keeps the room); never on a photo.
+          if (_fontsOf(m.footer) case final fonts?)
+            pw.Positioned(
+              left: 0,
+              bottom: 0,
+              child: pdfFooterStrip(fonts, m.footer!.svg, w),
             ),
           if (m.cutLines && m.items.isNotEmpty)
             pw.Positioned.fill(

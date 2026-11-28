@@ -3,11 +3,13 @@ import 'dart:io';
 import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/extensions/string_ext.dart';
 import 'package:flash_dox/core/services/file_store.dart';
+import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/services/save_service.dart';
 import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/repositories/document_repository.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
+import 'package:flash_dox/features/export/data/footer_artwork.dart';
 import 'package:flash_dox/features/export/domain/entities/export_options.dart';
 import 'package:flash_dox/features/export/domain/services/pdf_builder.dart';
 import 'package:flash_dox/features/print_layout/data/sheet_image_renderer.dart';
@@ -28,6 +30,8 @@ class BuildPrintLayout {
     this._share,
     this._save,
     this._repo,
+    this._prefs,
+    this._footerArt,
   );
 
   static int dpiFor(ExportQuality q) => q == ExportQuality.high ? 600 : 300;
@@ -39,6 +43,8 @@ class BuildPrintLayout {
   final ShareService _share;
   final SaveService _save;
   final DocumentRepository _repo;
+  final PrefsService _prefs;
+  final FooterArtwork _footerArt;
 
   Future<Either<Failure, Unit>> call(
     ScanDocument doc, {
@@ -88,6 +94,8 @@ class BuildPrintLayout {
                 : (originalPath: backPage.originalPath, edits: backPage.edits),
             dpi: dpi,
             outputPath: _files.exportPath('$base.jpg'),
+            // Round 11d, E2: under the back card, never on it.
+            footerPng: _prefs.exportFooter ? await _footerArt.png() : null,
           ),
         );
       } else {
@@ -113,6 +121,7 @@ class BuildPrintLayout {
         file = await _pdf.printSheet(
           spec,
           outputPath: _files.exportPath('$base.pdf'),
+          footer: _prefs.exportFooter,
         );
       }
       final Either<Failure, Unit> r;

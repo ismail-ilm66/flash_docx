@@ -242,6 +242,15 @@ void main() {
       expect(cleanJobs, 1);
     });
 
+    test('round 11d, P0-23: a page made while shooting is copied, not rendered', () async {
+      final warm = files.warmExportPath(page.id, page.originalPath, page.edits, sizeKey: RenderSize.standard.name, jpegQuality: 85);
+      File(warm).writeAsBytesSync([7, 7]);
+      final out = p.join(tmp.path, 'share2.jpg');
+      await service.renderExportPage(page, size: RenderSize.standard, outputPath: out, jpegQuality: 85, card: false);
+      expect(File(out).readAsBytesSync(), [7, 7]);
+      expect(cleanJobs, 0);
+    });
+
     test('nothing warming: just whether the file exists', () async {
       expect(await service.joinWarm(exportPath()), isFalse);
     });

@@ -280,9 +280,10 @@ class OpenCvImageProcessor implements ImageProcessor {
     required bool cutLines,
     required String outputPath,
     int dpi = 300,
+    String? footerPng,
   }) => _runner.run(
     photoSheetInIsolate,
-    (photoPaths, photoOf, items, paperWidthMm, paperHeightMm, cutLines, outputPath, dpi),
+    (photoPaths, photoOf, items, paperWidthMm, paperHeightMm, cutLines, outputPath, dpi, footerPng),
     debugLabel: 'photoSheetJpg',
     priority: JobPriority.interactive,
   );
@@ -862,11 +863,22 @@ String exactInIsolate((String, int, int, String, int) m) {
 }
 
 String photoSheetInIsolate(
-  (List<String>, List<int>, List<({double x, double y, double w, double h})>, double, double, bool, String, int) m,
+  (List<String>, List<int>, List<({double x, double y, double w, double h})>, double, double, bool, String, int, String?) m,
 ) {
   final photos = [for (final path in m.$1) cv.imread(path)];
   try {
-    final sheet = pipe.photoSheetImage(photos: photos, photoOf: m.$2, items: m.$3, paperW: m.$4, paperH: m.$5, cutLines: m.$6, dpi: m.$8);
+    var sheet = pipe.photoSheetImage(photos: photos, photoOf: m.$2, items: m.$3, paperW: m.$4, paperH: m.$5, cutLines: m.$6, dpi: m.$8);
+    // Round 11d, E2: the footer in the sheet's bottom strip, outside the
+    // cut lines (the layout keeps it free); never on a photo.
+    if (m.$9 != null) {
+      final art = cv.imread(m.$9!, flags: cv.IMREAD_UNCHANGED);
+      if (!art.isEmpty && art.channels == 4) {
+        final stamped = pipe.stampFooter(sheet, art, inside: true);
+        sheet.dispose();
+        sheet = stamped;
+      }
+      art.dispose();
+    }
     try {
       File(m.$7).parent.createSync(recursive: true);
       pipe.writeJpeg(sheet, m.$7, quality: 92);

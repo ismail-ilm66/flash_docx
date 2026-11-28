@@ -760,8 +760,8 @@ void main() {
     await tester.ensureVisible(find.text(l.photoPaper4x6));
     await tester.tap(find.text(l.photoPaper4x6));
     await tester.pump();
-    await tester.ensureVisible(find.text(l.photoSheetCaption(l.photoPaper4x6, 6)));
-    expect(find.text(l.photoSheetCaption(l.photoPaper4x6, 6)), findsOneWidget, reason: '12 does not fit: Full (6)');
+    await tester.ensureVisible(find.text(l.photoSheetCaption(l.photoPaper4x6, 4)));
+    expect(find.text(l.photoSheetCaption(l.photoPaper4x6, 4)), findsOneWidget, reason: 'round 11d, E2: a row gives way to the footer (was 6)');
     expectNothingCutOff(tester, 'Print sheet, 4 × 6');
 
     // One photo to upload: JPG / PNG, pixel size and max file size, no PDF.
@@ -784,7 +784,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text(l.photoModeSheet));
     await real(tester);
-    expect(find.text(l.photoSheetCaption(l.photoPaper4x6, 6)), findsOneWidget, reason: 'back to the sheet as it was');
+    expect(find.text(l.photoSheetCaption(l.photoPaper4x6, 4)), findsOneWidget, reason: 'back to the sheet as it was');
 
     final docs = (await tester.runAsync(() => getIt<DocumentRepository>().watchAll().first))!;
     final saved = docs.firstWhere((d) => d.mode == ScanMode.photo);

@@ -28,9 +28,10 @@ class SheetImageRenderer {
     CardSource? back,
     int dpi = 300,
     int jpegQuality = 92,
+    String? footerPng,
   }) => _runner.run(
     _render,
-    _Msg(spec, front, back, dpi, outputPath, jpegQuality),
+    _Msg(spec, front, back, dpi, outputPath, jpegQuality, footerPng),
     debugLabel: 'sheetImage',
     priority: JobPriority.interactive, // a share or print is waiting
   );
@@ -44,6 +45,7 @@ class _Msg {
     this.dpi,
     this.out,
     this.quality,
+    this.footerPng,
   );
   final PrintLayoutSpec spec;
   final CardSource front;
@@ -51,6 +53,9 @@ class _Msg {
   final int dpi;
   final String out;
   final int quality;
+
+  /// Round 11d, E2: the footer in a strip under the back card.
+  final String? footerPng;
 }
 
 String _render(_Msg m) {
@@ -93,6 +98,19 @@ String _render(_Msg m) {
       placed.dispose();
     }
     File(m.out).parent.createSync(recursive: true);
+    // Round 11d, E2: a strip 5.7 % of the width under the back card, the
+    // footer in it, right-aligned; never on a card.
+    if (m.footerPng != null) {
+      final art = cv.imread(m.footerPng!, flags: cv.IMREAD_UNCHANGED);
+      if (!art.isEmpty && art.channels == 4) {
+        final stamped = pipe.stampFooter(sheet, art);
+        pipe.writeJpeg(stamped, m.out, quality: m.quality);
+        stamped.dispose();
+        art.dispose();
+        return m.out;
+      }
+      art.dispose();
+    }
     pipe.writeJpeg(sheet, m.out, quality: m.quality);
     return m.out;
   } finally {

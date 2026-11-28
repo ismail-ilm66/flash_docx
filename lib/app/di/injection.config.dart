@@ -260,6 +260,8 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i856.ShareService>(),
         gh<_i792.SaveService>(),
         gh<_i132.DocumentRepository>(),
+        gh<_i567.PrefsService>(),
+        gh<_i666.FooterArtwork>(),
       ),
     );
     gh.factory<_i813.RecognizePageText>(

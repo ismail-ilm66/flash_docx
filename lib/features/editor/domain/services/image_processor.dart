@@ -169,6 +169,7 @@ abstract interface class ImageProcessor {
     required bool cutLines,
     required String outputPath,
     int dpi = 300,
+    String? footerPng,
   });
 
   /// Turns a fresh camera photo upright in place (P0-1: EXIF, then what

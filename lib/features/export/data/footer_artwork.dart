@@ -45,15 +45,14 @@ class FooterArtwork {
     const style = TextStyle(
       fontFamily: 'Manrope',
       fontSize: PageFooter.textPt * 25.4 / 72 * mm,
+      fontWeight: FontWeight.w600,
       color: Color(PageFooter.textColor),
     );
     final text = TextPainter(
       text: const TextSpan(
         style: style,
-        children: [
-          TextSpan(text: PageFooter.brand, style: TextStyle(fontWeight: FontWeight.w800)),
-          TextSpan(text: PageFooter.tagline, style: TextStyle(fontWeight: FontWeight.w600)),
-        ],
+        // Round 11d, E: Manrope SemiBold throughout.
+        text: PageFooter.text,
       ),
       textDirection: TextDirection.ltr,
     )..layout();

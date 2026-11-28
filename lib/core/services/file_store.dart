@@ -231,6 +231,23 @@ class FileStore {
     return p.join(docDir(docId).path, 'export', '${pageId}_${sizeKey}_$key.jpg');
   }
 
+  /// Round 11d, P0-23: the standard export page made while the scan is
+  /// still being taken (no document yet), keyed like [exportPagePath]
+  /// without the document. Share and Done copy it instead of rendering.
+  String warmExportPath(
+    String pageId,
+    String originalPath,
+    PageEdits edits, {
+    required String sizeKey,
+    required int jpegQuality,
+  }) {
+    final f = File(originalPath);
+    final st = f.existsSync() ? f.statSync() : null;
+    final version = '${st?.size}|${st?.modified.microsecondsSinceEpoch}';
+    final key = stableKey('$version|${jsonEncode(edits.toJson())}|$sizeKey|$jpegQuality');
+    return p.join(_captureTemp.path, 'warmexport_${pageId}_$key.jpg');
+  }
+
   /// Removes a page's other export renders of [sizeKey] (an older look).
   Future<void> pruneExportPages(String docId, String pageId, String sizeKey, {required String keep}) async {
     final dir = Directory(p.join(docDir(docId).path, 'export'));

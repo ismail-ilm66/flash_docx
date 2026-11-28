@@ -15,26 +15,32 @@ abstract final class PageFooter {
   /// `com.swtnoa.flashdox`.)
   static const url = 'https://play.google.com/store/apps/details?id=com.swtnoa.flashdox';
 
-  /// PDF: the band under the page content.
-  static const double bandMm = 10;
-
-  /// The black rounded square and the white mark inside it.
-  static const double squareMm = 6;
+  /// Round 11d, section E (owner: bigger), on an A4 page: a 12 mm white
+  /// strip, an 8 mm black square (radius 1.6 mm) with the 5.5 mm white
+  /// mark, a 2 mm gap and 12 pt Manrope SemiBold text, 8 mm from the right
+  /// edge, centred in the strip. Every other page or image scales it by
+  /// its width ([scaleFor]): text 2.0 %, square 3.8 %, strip 5.7 % of the
+  /// width.
+  static const double bandMm = 12;
+  static const double squareMm = 8;
   static const double squareRadiusMm = 1.6;
-  static const double markMm = 4.4;
+  static const double markMm = 5.5;
   static const int squareColor = 0xFF111111;
-
-  /// Text beside the square: 9 pt, ExtraBold "Flash Dox", SemiBold the rest.
   static const double gapMm = 2;
-  static const double textPt = 9;
+  static const double textPt = 12;
   static const int textColor = 0xFF111111;
+  static const double rightMm = 8;
 
-  /// From the right edge of the page.
-  static const double rightMm = 6;
+  /// The page width the sizes above are for.
+  static const double a4WidthMm = 210;
 
-  /// JPG / PNG: a white strip this share of the image height goes under it;
-  /// the badge keeps the PDF band's proportions inside it.
-  static const double imageStripFraction = 0.04;
+  /// How much bigger or smaller the footer is on a page [widthMm] wide.
+  static double scaleFor(double widthMm) => widthMm / a4WidthMm;
+
+  /// JPG / PNG and other sheets, as shares of the width.
+  static const double stripOfWidth = bandMm / a4WidthMm; // 5.7 %
+  static const double squareOfWidth = squareMm / a4WidthMm; // 3.8 %
+  static const double rightOfWidth = rightMm / a4WidthMm;
 
   /// Document pages only: never ID cards or passports (people hand those to
   /// offices), passport photos or extracted text.

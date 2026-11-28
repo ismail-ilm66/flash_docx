@@ -254,6 +254,13 @@ class PageRenderService {
         cancel: cancel,
       );
     }
+    // Round 11d, P0-23: made while the photos were being taken.
+    final warm = _files.warmExportPath(page.id, page.originalPath, page.edits, sizeKey: size.name, jpegQuality: jpegQuality);
+    if (File(warm).existsSync()) {
+      File(outputPath).parent.createSync(recursive: true);
+      await File(warm).copy(outputPath);
+      return outputPath;
+    }
     final high = size.longEdge == null;
     final base = await _bases.ensure(
       page,
