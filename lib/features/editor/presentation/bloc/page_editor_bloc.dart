@@ -13,6 +13,7 @@ import 'package:flash_dox/core/utils/step_timer.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/editor/data/services/clean_base_service.dart';
+import 'package:flash_dox/features/editor/data/services/page_finisher.dart';
 import 'package:flash_dox/features/editor/data/services/page_render_service.dart';
 import 'package:flash_dox/features/editor/data/services/preview_cache.dart';
 import 'package:flash_dox/features/editor/domain/entities/render_size.dart';
@@ -46,6 +47,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     this._previews,
     this._bases,
     this._drafts,
+    this._finisher,
     @factoryParam EditorArgs args,
   ) : super(
         PageEditorState(
@@ -123,6 +125,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   final PreviewCache _previews;
   final CleanBaseService _bases;
   final DraftService _drafts;
+  final PageFinisher _finisher;
 
   /// Set once the scan was saved or the user confirmed discarding it, so the
   /// editor screens pop without asking again.
@@ -275,7 +278,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
       final want = _files.quickPath(page.id, page.originalPath, page.edits);
       if (state.quickPreviews[page.id] == want) continue;
       try {
-        final q = await _previews.quick(page);
+        final q = await _previews.quick(page, priority: page.id == state.current?.id ? JobPriority.interactive : JobPriority.background);
         if (isClosed) return;
         emit(_withQuick(page, q));
       } on Object catch (err) {
@@ -541,7 +544,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   void _onPageDeleted(EditorPageDeleted e, Emitter<PageEditorState> emit) {
     if (state.pages.isEmpty) return;
     // Its cleaned base isn't needed any more if it hasn't started.
-    _bases.cancel(state.pages[state.index].id);
+    _finisher.cancel(state.pages[state.index].id);
     final pages = [...state.pages]..removeAt(state.index);
     emit(
       state.copyWith(
@@ -671,7 +674,11 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     Emitter<PageEditorState> emit,
   ) async {
     final sw = StepTimer('enhance filter change → ${cur.edits.filter.name}');
-    final onDisk = _files.lookPath(cur.id, cur.originalPath, cur.edits);
+    // Round 11h, P0-37: the finished result's 1200 px image (made while
+    // shooting or by the prefetch), else an earlier quick image.
+    final finished = _files.lookPath(cur.id, cur.originalPath, cur.edits);
+    final quick = _files.quickLookPath(cur.id, cur.originalPath, cur.edits);
+    final onDisk = File(finished).existsSync() ? finished : quick;
     if (File(onDisk).existsSync()) {
       _addLook(emit, cur, key, onDisk);
       sw
@@ -750,7 +757,10 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     final token = _prefetchCancel = CancelToken();
     await Future<void>.delayed(const Duration(milliseconds: 500));
     final i0 = state.index;
+    // Round 11h, P0-37: the page on screen first (its one full run at the
+    // export size), then its neighbours, then the rest.
     final order = [
+      if (i0 >= 0 && i0 < state.pages.length) i0,
       for (final i in [i0 + 1, i0 - 1]) if (i >= 0 && i < state.pages.length) i,
       for (var i = 0; i < state.pages.length; i++) if ((i - i0).abs() > 1) i,
     ];
@@ -759,7 +769,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
       final p = state.pages[i];
       final neighbour = (i - i0).abs() == 1;
       try {
-        if (!CleanBaseService.covers(p.edits)) {
+        if (!PageFinisher.covers(p.edits)) {
           if (!neighbour) continue;
           final key = PageEditorState._previewKey(p);
           if (state.enhancePreviews.containsKey(key)) continue;
@@ -771,16 +781,14 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
           _addLook(emit, p, key, out, settled: false);
           continue;
         }
-        await _bases.ensure(p, card: _card);
+        // One filter run per page and look, shared with the scan's
+        // pipeline-ahead, the viewer and Share; Enhance shows its 1200 px
+        // copy. Not stopped by a new request here (others may wait for it).
+        final done = await _finisher.finish(p, card: _card);
         if (!neighbour || token.isCancelled || isClosed) continue;
         final key = PageEditorState._previewKey(p);
-        if (state.enhancePreviews.containsKey(key)) continue;
-        final onDisk = _files.lookPath(p.id, p.originalPath, p.edits);
-        final out = File(onDisk).existsSync()
-            ? onDisk
-            : await _renderLookFromClean(p, priority: JobPriority.background, cancel: token);
-        if (isClosed) return;
-        _addLook(emit, p, key, out, settled: false);
+        if (state.enhancePreviews.containsKey(key) || done.look == null) continue;
+        _addLook(emit, p, key, done.look!, settled: false);
       } on JobCancelled {
         if (token.isCancelled) return;
       } catch (err) {
@@ -861,7 +869,9 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   }) => _processor.renderLookFromClean(
     _bases.previewPath(p, card: _card),
     p.edits,
-    outputPath: _files.lookPath(p.id, p.originalPath, p.edits),
+    // Round 11h: the quick image has its own name; the finished result's
+    // (the export pixels, shrunk) is `lookPath`.
+    outputPath: _files.quickLookPath(p.id, p.originalPath, p.edits),
     autoPath: _files.autoBasePath(p.id, p.originalPath, p.edits),
     priority: priority,
     cancel: cancel,

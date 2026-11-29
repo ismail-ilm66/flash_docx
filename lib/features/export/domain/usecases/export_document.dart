@@ -296,7 +296,10 @@ class ExportDocument {
             );
             File(tmp).renameSync(cached);
             await _files.pruneExportPages(doc.id, page.id, size.name, keep: cached);
-            t.lap('page ${i + 1} rendered (queue + worker)');
+            // Round 11h, P0-37: `finished` is the page's one result, copied;
+            // `rendered` means it was filtered again (another size/quality).
+            source = _render.lastSource;
+            t.lap('page ${i + 1} $source (queue + worker)');
           }
           rendered.add(cached);
         }

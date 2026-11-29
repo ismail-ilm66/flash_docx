@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
@@ -375,6 +376,20 @@ class DocumentRepositoryImpl implements DocumentRepository {
   @override
   Future<Either<Failure, Unit>> updatePage(ScanPage page) =>
       updatePages([page]);
+
+  @override
+  Future<Either<Failure, bool>> setPageCaches(ScanPage page) => guard(
+        () async {
+          final n = await (_db.update(_db.pages)
+                ..where((r) =>
+                    r.id.equals(page.id) &
+                    r.originalPath.equals(page.originalPath) &
+                    r.editsJson.equals(jsonEncode(page.edits.toJson()))))
+              .write(PagesCompanion(processedPath: Value(page.processedPath), thumbPath: Value(page.thumbPath)));
+          return n > 0;
+        },
+        onError: _dbFail,
+      );
 
   @override
   Future<Either<Failure, Unit>> updatePages(List<ScanPage> pages) => guard(

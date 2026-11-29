@@ -2044,6 +2044,12 @@ abstract class AppLocalizations {
   /// **'Times copied'**
   String get testRunCopied;
 
+  /// No description provided for @testRunShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share full log'**
+  String get testRunShare;
+
   /// No description provided for @testCopyLastRun.
   ///
   /// In en, this message translates to:

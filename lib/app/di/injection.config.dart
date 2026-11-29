@@ -40,6 +40,8 @@ import 'package:flash_dox/features/documents/presentation/cubit/viewer_cubit.dar
     as _i411;
 import 'package:flash_dox/features/editor/data/services/clean_base_service.dart'
     as _i32;
+import 'package:flash_dox/features/editor/data/services/page_finisher.dart'
+    as _i9911;
 import 'package:flash_dox/features/editor/data/services/opencv_image_processor.dart'
     as _i421;
 import 'package:flash_dox/features/editor/data/services/page_render_service.dart'
@@ -236,12 +238,16 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i567.PrefsService>(),
       ),
     );
-    gh.lazySingleton<_i9005.ScanWarmer>(
-      () => _i9005.ScanWarmer(
+    gh.lazySingleton<_i9911.PageFinisher>(
+      () => _i9911.PageFinisher(
         gh<_i618.ImageProcessor>(),
         gh<_i626.FileStore>(),
         gh<_i32.CleanBaseService>(),
+        gh<_i567.PrefsService>(),
       ),
+    );
+    gh.lazySingleton<_i9005.ScanWarmer>(
+      () => _i9005.ScanWarmer(gh<_i9911.PageFinisher>()),
     );
     gh.factory<_i713.HomeCubit>(
       () => _i713.HomeCubit(
@@ -290,6 +296,7 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i132.DocumentRepository>(),
         gh<_i32.CleanBaseService>(),
         gh<_i769.PreviewCache>(),
+        gh<_i9911.PageFinisher>(),
       ),
     );
     gh.lazySingleton<_i108.SmartNamer>(
@@ -387,6 +394,7 @@ extension GetItInjectableX on _i174.GetIt {
 
         gh<_i32.CleanBaseService>(),
         gh<_i756.DraftService>(),
+        gh<_i9911.PageFinisher>(),
         args,
       ),
     );

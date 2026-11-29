@@ -28,6 +28,12 @@ abstract interface class DocumentRepository {
   /// id.
   Future<Either<Failure, String>> movePages(List<String> pageIds, {String? toDocumentId});
   Future<Either<Failure, Unit>> updatePage(ScanPage page);
+
+  /// Round 11h, P0-34: only the viewer caches of [page] (display image and
+  /// thumbnail), and only while the stored page still has [page]'s
+  /// original and edits; a newer edit is never overwritten. The document's
+  /// "updated" time is left alone. Right(false) when nothing was written.
+  Future<Either<Failure, bool>> setPageCaches(ScanPage page);
   Future<Either<Failure, Unit>> updatePages(List<ScanPage> pages);
   Future<Either<Failure, Unit>> deletePage(String pageId);
   Future<Either<Failure, Unit>> delete(String id);

@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:equatable/equatable.dart';
 import 'package:flash_dox/core/error/failures.dart';
+import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/editor/data/services/page_render_service.dart';
@@ -164,10 +166,43 @@ class ViewerCubit extends Cubit<ViewerState> {
       quick: quick,
       quickVersions: versions,
     ));
+    // Round 11h, P0-34: a cache pass only when a page's look changed (or
+    // a page came or went), never for the cache writes themselves; those
+    // change the document too, and every one of them used to start
+    // another pass.
+    final looks = _looksOf(doc);
+    if (looks != _requestedLooks) {
+      _requestedLooks = looks;
+      PerfLog.notePages(doc.sortedPages.map((p) => p.id));
+      _requestCaches();
+    }
+  }
+
+  int? _requestedLooks;
+
+  static int _looksOf(ScanDocument doc) => Object.hashAll([
+    for (final p in doc.sortedPages) Object.hash(p.id, ViewerState.versionOf(p)),
+  ]);
+
+  void _requestCaches() {
+    final doc = state.document;
+    if (doc == null) return;
     unawaited(_render.ensureCaches(doc, first: state.current?.id).catchError((Object e) => debugPrint('cache: $e')));
   }
 
-  void select(int i) => emit(state.copyWith(index: i));
+  /// Round 11h, P0-34: the page now on screen gets its images first if it
+  /// has none yet (one request; a pass already running for it is joined).
+  void select(int i) {
+    emit(state.copyWith(index: i));
+    final cur = state.current;
+    if (cur == null || isClosed) return;
+    if (state.imageFor(cur) case final img? when !img.blurred) return;
+    unawaited(
+      _render
+          .ensurePageCache(cur, card: PageRenderService.isCard(state.document!.mode), priority: JobPriority.interactive)
+          .then((_) {}, onError: (Object e) => debugPrint('cache: $e')),
+    );
+  }
 
   Future<Failure?> rename(String title) async =>
       (await _rename(state.document!.id, title)).fold((f) => f, (_) => null);

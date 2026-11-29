@@ -57,15 +57,31 @@ class IsolateRunner {
   final _background = <_Pending>[];
   bool _busy = false;
 
+  /// Round 11h, P0-35: [mergeKey] (a page and a kind of job, e.g.
+  /// `look:<pageId>`): a newer job with the same key replaces the older one
+  /// still waiting, in either queue; the older fails with [JobCancelled].
+  /// [pageId] puts `page=N` on the job's log line.
   Future<R> run<Q, R>(
     ComputeCallback<Q, R> fn,
     Q arg, {
     String? debugLabel,
     JobPriority priority = JobPriority.background,
     CancelToken? cancel,
+    String? mergeKey,
+    String? pageId,
   }) {
+    if (mergeKey != null) {
+      for (final q in [_interactive, _background]) {
+        for (final old in [...q]) {
+          if (old.mergeKey != mergeKey) continue;
+          q.remove(old);
+          old.completer.completeError(const JobCancelled());
+          if (!kReleaseMode) debugPrint('[queue] ${old.label} replaced by a newer one ($mergeKey)');
+        }
+      }
+    }
     final ahead = _interactive.length + (priority == JobPriority.background ? _background.length : 0) + (_busy ? 1 : 0);
-    final pending = _Pending(_Job<Q, R>(fn, arg), cancel, debugLabel ?? 'job', ahead);
+    final pending = _Pending(_Job<Q, R>(fn, arg), cancel, debugLabel ?? 'job', ahead, mergeKey: mergeKey, pageId: pageId, priority: priority);
     final queue = priority == JobPriority.interactive ? _interactive : _background;
     if (cancel != null) {
       if (cancel.isCancelled) return Future.error(const JobCancelled());
@@ -80,6 +96,9 @@ class IsolateRunner {
     return pending.completer.future.then((v) => v as R);
   }
 
+  /// Jobs waiting (not the one running), for tests and the log.
+  int get waiting => _interactive.length + _background.length;
+
   Future<void> _pump() async {
     if (_busy) return;
     _busy = true;
@@ -91,6 +110,15 @@ class IsolateRunner {
           continue;
         }
         final waited = next.queued.elapsedMilliseconds;
+        // Round 11h: the queue each time a job starts.
+        PerfLog.tagged('QUEUE', {
+          'len': _interactive.length + _background.length,
+          'now': _interactive.length,
+          'later': _background.length,
+          'next': next.label,
+          'lane': next.priority == JobPriority.interactive ? 'now' : 'later',
+          'page': PerfLog.pageNumber(next.pageId),
+        });
         try {
           final w = await _ensureWorker();
           final ran = Stopwatch()..start();
@@ -111,7 +139,13 @@ class IsolateRunner {
   void _log(_Pending job, int waited, int ran) {
     // Round 11c, section 0: every worker job in the [FD-PERF] log, by the
     // step it is in the scan flow.
-    PerfLog.step(_steps[job.label] ?? 'job_${job.label}', ran, output: 'waited ${waited}ms', isolate: 'worker');
+    PerfLog.step(
+      _steps[job.label] ?? 'job_${job.label}',
+      ran,
+      page: PerfLog.pageNumber(job.pageId),
+      output: 'waited ${waited}ms ${job.priority == JobPriority.interactive ? 'now' : 'later'}',
+      isolate: 'worker',
+    );
     if (kReleaseMode) return;
     debugPrint('[queue] ${job.label} waited $waited ms (${job.ahead} ahead), ran $ran ms');
   }
@@ -125,6 +159,8 @@ class IsolateRunner {
     'cleanBase': 'full_base',
     'fingers': 'fingers',
     'quick': 'thumb',
+    'thumb': 'thumb',
+    'finish': 'filter_full',
     'ingest': 'prepare_page',
   };
 
@@ -145,10 +181,13 @@ class IsolateRunner {
 }
 
 class _Pending {
-  _Pending(this.job, this.cancel, this.label, this.ahead);
+  _Pending(this.job, this.cancel, this.label, this.ahead, {this.mergeKey, this.pageId, this.priority = JobPriority.background});
   final _Job<dynamic, dynamic> job;
   final CancelToken? cancel;
   final String label;
+  final String? mergeKey;
+  final String? pageId;
+  final JobPriority priority;
 
   /// Jobs queued or running ahead of this one when it was added.
   final int ahead;

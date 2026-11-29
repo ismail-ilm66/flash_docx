@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/documents/presentation/cubit/viewer_cubit.dart';
@@ -41,6 +42,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(doc(const []));
     registerFallbackValue(pg('x', 0));
+    registerFallbackValue(JobPriority.background);
   });
 
 
@@ -48,6 +50,7 @@ void main() {
   late _Reorder reorder;
   late _DeletePage deletePage;
   late ViewerCubit cubit;
+  late _Render render;
 
   setUp(() {
     docs = StreamController<ScanDocument?>.broadcast();
@@ -55,8 +58,9 @@ void main() {
     when(() => watch(any())).thenAnswer((_) => docs.stream);
     reorder = _Reorder();
     when(() => reorder(any(), any())).thenAnswer((_) async => const Right(unit));
-    final render = _Render();
+    render = _Render();
     when(() => render.ensureCaches(any(), first: any(named: 'first'))).thenAnswer((_) async {});
+    when(() => render.ensurePageCache(any(), card: any(named: 'card'), priority: any(named: 'priority'))).thenAnswer((inv) async => inv.positionalArguments.first as ScanPage);
     final previews = _Previews();
     when(() => previews.lookIfReady(any())).thenReturn(null);
     when(() => previews.handedOff(any())).thenReturn(null);
@@ -86,6 +90,23 @@ void main() {
     await cubit.placeNewPages(['n1', 'n2'], after: 'a');
     verify(() => reorder('d', ['a', 'n1', 'n2', 'b', 'c'])).called(1);
     expect(cubit.state.index, 1);
+  });
+
+  test('round 11h, P0-34: cache writes never start another pass', () async {
+    final a = pg('a', 0);
+    final b = pg('b', 1);
+    docs.add(doc([a, b]));
+    await Future<void>.delayed(Duration.zero);
+    // The passes' own writes: same looks, new cache paths.
+    for (var i = 0; i < 20; i++) {
+      docs.add(doc([a.copyWith(thumbPath: '/t$i.jpg'), b.copyWith(processedPath: '/p$i.jpg')]));
+      await Future<void>.delayed(Duration.zero);
+    }
+    verify(() => render.ensureCaches(any(), first: any(named: 'first'))).called(1);
+    // A real edit does.
+    docs.add(doc([a.withEdits(const PageEdits(filter: FilterType.bwPrint)), b]));
+    await Future<void>.delayed(Duration.zero);
+    verify(() => render.ensureCaches(any(), first: any(named: 'first'))).called(1);
   });
 
   test('added pages start with the filter most pages use', () {

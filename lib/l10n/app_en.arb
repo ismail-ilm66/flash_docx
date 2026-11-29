@@ -584,6 +584,7 @@
   "testRunTitle": "Scan timing",
   "testRunCopy": "Copy times",
   "testRunCopied": "Times copied",
+  "testRunShare": "Share full log",
   "testCopyLastRun": "Copy last scan times",
   "savedTo": "Saved to {folder}",
   "@savedTo": {

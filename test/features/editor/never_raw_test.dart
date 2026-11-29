@@ -9,6 +9,7 @@ import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/editor/data/services/clean_base_service.dart';
+import 'package:flash_dox/features/editor/data/services/page_finisher.dart';
 import 'package:flash_dox/features/editor/data/services/page_render_service.dart';
 import 'package:flash_dox/features/editor/data/services/preview_cache.dart';
 import 'package:flash_dox/features/editor/domain/entities/render_size.dart';
@@ -60,6 +61,7 @@ void main() {
   late _Proc proc;
   late ScanPage page;
   late CleanBaseService bases;
+  late PageFinisher finisher;
 
   setUpAll(() {
     registerFallbackValue(const PageEdits());
@@ -75,6 +77,7 @@ void main() {
     proc = _Proc();
     SharedPreferences.setMockInitialValues({});
     bases = CleanBaseService(proc, files, DeviceProfile(), PrefsService(await SharedPreferences.getInstance()));
+    finisher = PageFinisher(proc, files, bases, PrefsService(await SharedPreferences.getInstance()));
     final original = files.newCapturePath('orig');
     final jpeg = File('test/fixtures/edges/box_colors_photo.jpg').readAsBytesSync();
     File(original).writeAsBytesSync(jpeg);
@@ -88,7 +91,7 @@ void main() {
       return out;
     }
 
-    when(() => proc.renderQuick(any(), any(), outputPath: any(named: 'outputPath'))).thenAnswer((inv) async => write(inv));
+    when(() => proc.renderQuick(any(), any(), outputPath: any(named: 'outputPath'), priority: any(named: 'priority'))).thenAnswer((inv) async => write(inv));
     when(
       () => proc.renderInstantLook(any(), any(), workPath: any(named: 'workPath'), outputPath: any(named: 'outputPath'), cancel: any(named: 'cancel')),
     ).thenAnswer((inv) async => write(inv));
@@ -115,7 +118,7 @@ void main() {
 
   testWidgets('Enhance shows the instant cleaned image, never the raw photo', (tester) async {
     final args = EditorArgs(pages: [page], mode: ScanMode.document);
-    final bloc = PageEditorBloc(proc, files, _Create(), _Add(), _Update(), _Log(), _Render(), _Prepare(), PreviewCache(proc, files), bases, FakeDrafts(), args)
+    final bloc = PageEditorBloc(proc, files, _Create(), _Add(), _Update(), _Log(), _Render(), _Prepare(), PreviewCache(proc, files), bases, FakeDrafts(), finisher, args)
       ..add(EditorStarted(args));
     await tester.pumpWidget(
       MaterialApp(

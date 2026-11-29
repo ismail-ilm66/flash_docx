@@ -46,6 +46,21 @@ void main() {
     await first;
     expect(await r.run(_square, 3), 9);
   });
+
+  test('round 11h, P0-35: a newer job with the same merge key replaces the queued one', () async {
+    final r = IsolateRunner();
+    final running = r.run(_slow, 50); // keeps the worker busy
+    final first = r.run(_square, 2, mergeKey: 'look:p5');
+    final second = r.run(_square, 3, mergeKey: 'look:p5');
+    final third = r.run(_square, 4, mergeKey: 'look:p5', priority: JobPriority.interactive);
+    final other = r.run(_square, 5, mergeKey: 'look:p6');
+    await expectLater(first, throwsA(isA<JobCancelled>()));
+    await expectLater(second, throwsA(isA<JobCancelled>()));
+    expect(await third, 16);
+    expect(await other, 25, reason: 'another page is not merged');
+    await running;
+    expect(r.waiting, 0);
+  });
 }
 
 int _slow(int ms) {

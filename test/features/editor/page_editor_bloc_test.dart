@@ -9,6 +9,7 @@ import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/documents/presentation/tools/tool_target.dart';
 import 'package:flash_dox/features/editor/data/services/clean_base_service.dart';
+import 'package:flash_dox/features/editor/data/services/page_finisher.dart';
 import 'package:flash_dox/features/editor/data/services/page_render_service.dart';
 import 'package:flash_dox/features/editor/data/services/preview_cache.dart';
 import 'package:flash_dox/features/editor/domain/entities/render_size.dart';
@@ -57,6 +58,7 @@ void main() {
   late _Proc proc;
   late ScanPage page;
   late CleanBaseService bases;
+  late PageFinisher finisher;
 
   /// Cleaned-base jobs started.
   late int cleanJobs;
@@ -77,6 +79,7 @@ void main() {
     proc = _Proc();
     SharedPreferences.setMockInitialValues({});
     bases = CleanBaseService(proc, files, DeviceProfile(), PrefsService(await SharedPreferences.getInstance()));
+    finisher = PageFinisher(proc, files, bases, PrefsService(await SharedPreferences.getInstance()));
     cleanJobs = 0;
     String write(Invocation inv, [Symbol key = #outputPath]) {
       final out = inv.namedArguments[key] as String;
@@ -148,7 +151,7 @@ void main() {
     ).thenAnswer((inv) async => inv.namedArguments[#outputPath] as String);
     when(
       () =>
-          proc.renderQuick(any(), any(), outputPath: any(named: 'outputPath')),
+          proc.renderQuick(any(), any(), outputPath: any(named: 'outputPath'), priority: any(named: 'priority')),
     ).thenAnswer((inv) async {
       final out = inv.namedArguments[#outputPath] as String;
       File(out).writeAsBytesSync([1]);
@@ -173,6 +176,7 @@ void main() {
      
       bases,
       FakeDrafts(),
+      finisher,
       args,
     )..add(EditorStarted(args));
   }
@@ -323,6 +327,7 @@ void main() {
        
         bases,
         FakeDrafts(),
+        finisher,
         EditorArgs(pages: [front, back], mode: args.mode, initialIndex: 1),
       );
       const guide = Quad(
@@ -415,7 +420,7 @@ void main() {
       await settle();
       await enhance(bloc);
       final oldLook = bloc.state.shownPreview;
-      expect(oldLook, files.lookPath(page.id, page.originalPath, page.edits));
+      expect(oldLook, files.quickLookPath(page.id, page.originalPath, page.edits));
       // Back to Adjust edges; the new crop's cleaned base never finishes.
       bloc.add(const EditorEnhanceClosed());
       when(
@@ -438,7 +443,7 @@ void main() {
       await settle();
       // Moving the corners renders nothing (a render can't be stopped once
       // started).
-      verifyNever(() => proc.renderQuick(any(), any(), outputPath: any(named: 'outputPath')));
+      verifyNever(() => proc.renderQuick(any(), any(), outputPath: any(named: 'outputPath'), priority: any(named: 'priority')));
       await enhance(bloc);
       final cur = bloc.state.current!;
       expect(
@@ -496,7 +501,7 @@ void main() {
       expect(bloc.state.rendering, isTrue);
       release.complete();
       await settle();
-      expect(bloc.state.shownPreview, files.lookPath(page.id, page.originalPath, page.edits));
+      expect(bloc.state.shownPreview, files.quickLookPath(page.id, page.originalPath, page.edits));
       expect(bloc.state.rendering, isFalse);
       // A filter change, and back: one cleaned base for all of it.
       bloc.add(const EditorFilterChanged(FilterType.grayscale));
@@ -504,7 +509,7 @@ void main() {
       bloc.add(const EditorFilterChanged(FilterType.auto));
       await settle();
       expect(cleanJobs, 1);
-      expect(bloc.state.shownPreview, files.lookPath(page.id, page.originalPath, bloc.state.edits));
+      expect(bloc.state.shownPreview, files.quickLookPath(page.id, page.originalPath, bloc.state.edits));
       await bloc.close();
     },
   );
@@ -547,6 +552,7 @@ void main() {
        
         bases,
         FakeDrafts(),
+        finisher,
         args,
       )..add(EditorStarted(args));
     }
@@ -608,6 +614,7 @@ void main() {
        
         bases,
         FakeDrafts(),
+        finisher,
         args,
       )..add(EditorStarted(args));
     }
@@ -711,7 +718,7 @@ void main() {
     addTearDown(() => PageEditorBloc.blurryShown = const Duration(seconds: 4));
     final second = page.copyWith(id: 'p2', order: 1);
     final args = EditorArgs(pages: [page, second], mode: ScanMode.document, blurryPages: {page.id});
-    final bloc = PageEditorBloc(proc, files, _Create(), _Add(), _Update(), _Log(), _Render(), _Prepare(), PreviewCache(proc, files), bases, FakeDrafts(), args)
+    final bloc = PageEditorBloc(proc, files, _Create(), _Add(), _Update(), _Log(), _Render(), _Prepare(), PreviewCache(proc, files), bases, FakeDrafts(), finisher, args)
       ..add(EditorStarted(args));
     await settle();
     expect(bloc.state.currentBlurry, isTrue);
@@ -729,7 +736,7 @@ void main() {
   test('P0-3: the Adjust strip gets a crop-only preview for every page', () async {
     final second = page.copyWith(id: 'p2', order: 1);
     final args = EditorArgs(pages: [page, second], mode: ScanMode.document);
-    final bloc = PageEditorBloc(proc, files, _Create(), _Add(), _Update(), _Log(), _Render(), _Prepare(), PreviewCache(proc, files), bases, FakeDrafts(), args)
+    final bloc = PageEditorBloc(proc, files, _Create(), _Add(), _Update(), _Log(), _Render(), _Prepare(), PreviewCache(proc, files), bases, FakeDrafts(), finisher, args)
       ..add(EditorStarted(args));
     await settle();
     for (final pg in [page, second]) {
@@ -743,7 +750,7 @@ void main() {
 
   group('round 7, P0-3: a new scan is kept as a draft', () {
     PageEditorBloc editor(FakeDrafts drafts, EditorArgs args, {_Create? create, _Render? render}) =>
-        PageEditorBloc(proc, files, create ?? _Create(), _Add(), _Update(), _Log(), render ?? _Render(), _Prepare(), PreviewCache(proc, files), bases, drafts, args)
+        PageEditorBloc(proc, files, create ?? _Create(), _Add(), _Update(), _Log(), render ?? _Render(), _Prepare(), PreviewCache(proc, files), bases, drafts, finisher, args)
           ..add(EditorStarted(args));
 
     test('from the start, and again once a corner drag rests', () async {
@@ -809,7 +816,7 @@ void main() {
   test('round 11, P0-12: Enhance opens on page 1, then where the user was', () async {
     final pages = [for (var i = 0; i < 3; i++) page.copyWith(id: 'p$i', order: i)];
     final args = EditorArgs(pages: pages, mode: ScanMode.document, initialIndex: 2);
-    final bloc = PageEditorBloc(proc, files, _Create(), _Add(), _Update(), _Log(), _Render(), _Prepare(), PreviewCache(proc, files), bases, FakeDrafts(), args);
+    final bloc = PageEditorBloc(proc, files, _Create(), _Add(), _Update(), _Log(), _Render(), _Prepare(), PreviewCache(proc, files), bases, FakeDrafts(), finisher, args);
     expect(bloc.state.index, 2, reason: 'Adjust edges ended on the last page');
     expect(bloc.prepareEnhance(), 0);
     await settle();

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flash_dox/core/services/file_store.dart';
+import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flutter/foundation.dart';
@@ -59,7 +60,9 @@ class PreviewCache {
 
   /// The quick crop-only preview (600 px, no filter) for [page]; rendered on
   /// the interactive lane the first time.
-  Future<String> quick(ScanPage page) {
+  /// Round 11h, P0-35: [priority] background for pages the user isn't
+  /// looking at (the Adjust strip).
+  Future<String> quick(ScanPage page, {JobPriority priority = JobPriority.interactive}) {
     final path = _files.quickPath(page.id, page.originalPath, page.edits);
     if (File(path).existsSync()) return Future.value(path);
     return _inFlight[path] ??= () async {
@@ -69,7 +72,7 @@ class PreviewCache {
         // same upright photo, no tag), not the camera file.
         final work = _files.basePreviewPath(page.id, page.originalPath);
         final src = File(work).existsSync() ? work : page.originalPath;
-        final out = await _processor.renderQuick(src, page.edits, outputPath: path);
+        final out = await _processor.renderQuick(src, page.edits, outputPath: path, priority: priority);
         debugPrint('[perf] quick preview ${page.id} in ${sw.elapsedMilliseconds} ms');
         return out;
       } finally {

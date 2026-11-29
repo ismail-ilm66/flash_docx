@@ -62,7 +62,7 @@ class OpenCvImageProcessor implements ImageProcessor {
     }
     final r = await _runner.run(
       ingestInIsolate,
-      IngestMsg(sourcePath, previewOut, snapAspectRatio, guide, capture, perfPage),
+      IngestMsg(sourcePath, previewOut, snapAspectRatio, guide, capture, perfPage, (capture?.liveLocked ?? false) ? live : null),
       debugLabel: 'ingest',
       // Round 11c, B2: a new photo is prepared before any warm-up work.
       priority: JobPriority.interactive,
@@ -186,6 +186,42 @@ class OpenCvImageProcessor implements ImageProcessor {
     debugLabel: 'fromClean',
     priority: priority,
     cancel: cancel,
+  );
+
+  @override
+  Future<String> renderFinished(
+    String basePath,
+    PageEdits edits, {
+    required int? longEdge,
+    required int jpegQuality,
+    required String exportOut,
+    required String thumbOut,
+    String? lookOut,
+    JobPriority priority = JobPriority.background,
+    CancelToken? cancel,
+    String? pageId,
+  }) => _runner.run(
+    finishInIsolate,
+    FinishMsg(basePath, edits, longEdge, jpegQuality, exportOut, thumbOut, lookOut),
+    debugLabel: 'finish',
+    priority: priority,
+    cancel: cancel,
+    pageId: pageId,
+  );
+
+  @override
+  Future<String> thumbnail(
+    String src, {
+    required String outputPath,
+    int longEdge = RenderPx.thumbLongEdge,
+    JobPriority priority = JobPriority.background,
+    String? pageId,
+  }) => _runner.run(
+    thumbInIsolate,
+    (src, outputPath, longEdge),
+    debugLabel: 'thumb',
+    priority: priority,
+    pageId: pageId,
   );
 
   @override
@@ -404,6 +440,7 @@ class OpenCvImageProcessor implements ImageProcessor {
     String originalPath,
     PageEdits edits, {
     required String outputPath,
+    JobPriority priority = JobPriority.interactive,
   }) {
     return _runner.run(
       renderInIsolate,
@@ -416,7 +453,7 @@ class OpenCvImageProcessor implements ImageProcessor {
         previewDecode: true,
       ),
       debugLabel: 'quick',
-      priority: JobPriority.interactive,
+      priority: priority,
     );
   }
 
@@ -550,8 +587,12 @@ class IngestMsg {
     this.guide, [
     this.capture,
     this.perfPage,
+    this.live,
   ]);
   final String src;
+
+  /// Round 11h: the steady live outline at the shutter (upright photo).
+  final Quad? live;
   final Object? perfPage;
   final String previewOut;
   final double? snapAspect;
@@ -611,6 +652,7 @@ IngestResult ingestInIsolate(IngestMsg m) {
     aspectHint: m.snapAspect,
     capture: m.capture,
     perfPage: m.perfPage,
+    live: m.live,
     searchArea: g == null
         ? null
         : (
@@ -764,6 +806,80 @@ String fromCleanInIsolate(RenderMsg m) {
     return m.out;
   } finally {
     out.dispose();
+  }
+}
+
+class FinishMsg {
+  const FinishMsg(this.base, this.edits, this.longEdge, this.quality, this.exportOut, this.thumbOut, this.lookOut);
+  final String base;
+  final PageEdits edits;
+  final int? longEdge;
+  final int quality;
+  final String exportOut;
+  final String thumbOut;
+  final String? lookOut;
+}
+
+/// Writes under a temp name and renames, so a half-written file is never
+/// read (a Share may be waiting for this one).
+void _writeAtomic(cv.Mat img, String path, int quality) {
+  File(path).parent.createSync(recursive: true);
+  final tmp = '$path.part.jpg';
+  pipe.writeJpeg(img, tmp, quality: quality);
+  File(tmp).renameSync(path);
+}
+
+/// Round 11h, P0-37: the filter runs once, at the export size; Enhance's
+/// image and the thumbnail are that result, shrunk.
+String finishInIsolate(FinishMsg m) {
+  final t = StepTimer('finished page ${m.longEdge ?? 'base'} px q${m.quality}');
+  final full = pipe.renderFromClean(m.base, m.edits, maxLongEdge: m.longEdge, timer: t);
+  try {
+    _writeAtomic(full, m.exportOut, m.quality);
+    t.lap('export JPEG ${File(m.exportOut).lengthSync() ~/ 1024} KB');
+    final look = m.lookOut;
+    if (look != null) {
+      final small = pipe.fitLongEdge(full, RenderPx.previewLongEdge);
+      _writeAtomic(small, look, 85);
+      pipe.disposeUnless(small, full);
+      t.lap('1200 px look');
+    }
+    final thumb = pipe.fitLongEdge(full, RenderPx.thumbLongEdge);
+    _writeAtomic(thumb, m.thumbOut, Limits.thumbJpegQuality);
+    pipe.disposeUnless(thumb, full);
+    t
+      ..lap('thumbnail')
+      ..report();
+    return m.exportOut;
+  } finally {
+    full.dispose();
+  }
+}
+
+/// Round 11h, P0-37: `imdecode(…, IMREAD_REDUCED_COLOR_8 / _4 / _2)`, the
+/// largest reduction that still leaves ≥ the thumbnail, then a resize.
+String thumbInIsolate((String, String, int) m) {
+  final (src, out, longEdge) = m;
+  final size = pipe.jpegSize(src);
+  var flags = cv.IMREAD_COLOR;
+  if (size != null) {
+    final long = math.max(size.width, size.height);
+    flags = long >= longEdge * 8
+        ? cv.IMREAD_REDUCED_COLOR_8
+        : long >= longEdge * 4
+        ? cv.IMREAD_REDUCED_COLOR_4
+        : long >= longEdge * 2
+        ? cv.IMREAD_REDUCED_COLOR_2
+        : cv.IMREAD_COLOR;
+  }
+  final img = pipe.readUpright(src, flags: flags);
+  final small = pipe.fitLongEdge(img, longEdge);
+  pipe.disposeUnless(img, small);
+  try {
+    _writeAtomic(small, out, Limits.thumbJpegQuality);
+    return out;
+  } finally {
+    small.dispose();
   }
 }
 

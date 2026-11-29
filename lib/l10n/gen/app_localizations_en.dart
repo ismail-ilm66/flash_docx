@@ -1116,6 +1116,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get testRunCopied => 'Times copied';
 
   @override
+  String get testRunShare => 'Share full log';
+
+  @override
   String get testCopyLastRun => 'Copy last scan times';
 
   @override

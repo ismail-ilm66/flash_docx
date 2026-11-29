@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:equatable/equatable.dart';
 import 'package:flash_dox/core/error/failures.dart';
+import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -178,7 +179,14 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
       debugPrint('[capture] processed in background in ${sw.elapsedMilliseconds} ms');
       done.complete(r.fold((_) => null, (pages) => (page: pages.single, blurry: _blurry(res))));
       // Round 11c, B2: its base and first look, in the background.
-      r.fold((_) {}, (pages) => unawaited(_warmer.warm(pages.single, mode)));
+      r.fold((_) {}, (pages) {
+        // Round 11h: worker lines say which page they are about.
+        final n = state.captures.indexWhere((x) => x.id == c.id) + 1;
+        PerfLog.notePage(pages.single.id, n);
+        PerfLog.page(pages.single.id, '-', 'prepared');
+        PerfLog.memory(n, at: 'prepared');
+        unawaited(_warmer.warm(pages.single, mode));
+      });
       if (isClosed) return;
       r.fold(
         (f) => add(_CaptureProcessed(c.id, null, null, f)),

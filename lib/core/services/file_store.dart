@@ -248,6 +248,39 @@ class FileStore {
     return p.join(_captureTemp.path, 'warmexport_${pageId}_$key.jpg');
   }
 
+  /// Round 11h, P0-34 / P0-37: the key of one result of a page: its
+  /// original (size and time, like [exportPagePath]) and all its edits. The
+  /// same on every launch, so a cache file is found by name.
+  String resultKey(String originalPath, PageEdits edits) {
+    final f = File(originalPath);
+    final st = f.existsSync() ? f.statSync() : null;
+    return stableKey('${st?.size}|${st?.modified.microsecondsSinceEpoch}|${jsonEncode(edits.toJson())}');
+  }
+
+  /// Round 11h, P0-34: a page's viewer caches by (page, result key, size):
+  /// the display image and the 240 px thumbnail. The same look always has
+  /// the same names, so it is never rendered again for a stale page list;
+  /// another look has other names, so Flutter never shows an old image.
+  ({String processed, String thumb}) viewerCachePaths(String docId, String pageId, String originalPath, PageEdits edits) {
+    final k = resultKey(originalPath, edits);
+    return (
+      processed: p.join(docDir(docId).path, 'processed', '${pageId}_k${k}_full.jpg'),
+      thumb: p.join(docDir(docId).path, 'thumb', '${pageId}_k${k}_240.jpg'),
+    );
+  }
+
+  /// Round 11h, P0-37: the 240 px thumbnail made with a page's finished
+  /// result (one filter run), before the page belongs to a document.
+  String finishedThumbPath(String pageId, String originalPath, PageEdits edits) =>
+      p.join(_captureTemp.path, 'fthumb_${pageId}_${resultKey(originalPath, edits)}.jpg');
+
+  /// Round 11h, P0-37: Enhance's quick 1200 px image of one filter, shown
+  /// until the finished result (made at the export size) is there.
+  String quickLookPath(String pageId, String originalPath, PageEdits edits) => p.join(
+    _captureTemp.path,
+    'qlook_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey, edits.filter, edits.fingersRemoved)}.jpg',
+  );
+
   /// Removes a page's other export renders of [sizeKey] (an older look).
   Future<void> pruneExportPages(String docId, String pageId, String sizeKey, {required String keep}) async {
     final dir = Directory(p.join(docDir(docId).path, 'export'));
@@ -314,7 +347,7 @@ class FileStore {
       await for (final f in dir.list()) {
         if (f is! File || keep.contains(f.path)) continue;
         final name = p.basename(f.path);
-        if (name == '$pageId.jpg' || name.startsWith('${pageId}_v')) {
+        if (name == '$pageId.jpg' || name.startsWith('${pageId}_v') || name.startsWith('${pageId}_k')) {
           await f.delete().catchError((_) => f);
         }
       }

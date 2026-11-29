@@ -48,6 +48,59 @@ abstract final class PerfLog {
     } catch (_) {}
   }
 
+  /// Round 11h: a line of another kind in the same file:
+  ///
+  ///     [FD-QUEUE] len=4 now=1 later=3 next=cleanBase page=2
+  ///     [FD-PAGE] page=3 key=9f2c… state=finished
+  ///     [FD-MEM] page=3 rssMB=212
+  ///
+  /// [tag] is `QUEUE`, `PAGE` or `MEM`; [fields] in order.
+  static void tagged(String tag, Map<String, Object?> fields, {String? isolate}) {
+    if (!enabled) return;
+    final line = StringBuffer('[FD-$tag]');
+    for (final e in fields.entries) {
+      if (e.value != null) line.write(' ${e.key}=${e.value}');
+    }
+    line.write(' isolate=${isolate ?? _isolate}');
+    final text = line.toString();
+    if (!kReleaseMode) debugPrint(text);
+    final p = _path;
+    if (p == null) return;
+    try {
+      File(p).writeAsStringSync('${DateTime.now().toIso8601String()} $text\n', mode: FileMode.append, flush: false);
+    } catch (_) {}
+  }
+
+  /// Round 11h: `[FD-PAGE] page=N key=… state=…`, one line each time a
+  /// page's result changes state (queued, base, finished, exported, stale).
+  static void page(String pageId, String key, String state, {String? detail}) =>
+      tagged('PAGE', {'page': pageNumber(pageId) ?? pageId, 'key': key, 'state': state, 'detail': detail});
+
+  /// Round 11h: `[FD-MEM] page=N rssMB=…` (the app's resident memory now
+  /// and the peak so far).
+  static void memory(Object? page, {String? at}) {
+    if (!enabled) return;
+    int mb(int b) => b ~/ (1024 * 1024);
+    tagged('MEM', {'page': page, 'at': at, 'rssMB': mb(ProcessInfo.currentRss), 'maxMB': mb(ProcessInfo.maxRss)});
+  }
+
+  static final _pageNumbers = <String, int>{};
+
+  /// Round 11h: page ids → their place in the scan (1-based), so worker
+  /// lines and [FD-PAGE] lines say `page=3`, not an id. Main isolate.
+  static void notePages(Iterable<String> ids) {
+    if (!enabled) return;
+    for (final (i, id) in ids.indexed) {
+      _pageNumbers[id] = i + 1;
+    }
+  }
+
+  static void notePage(String id, int number) {
+    if (enabled) _pageNumbers[id] = number;
+  }
+
+  static int? pageNumber(String? id) => id == null ? null : _pageNumbers[id];
+
   /// Times [run] as [name].
   static Future<T> time<T>(String name, Future<T> Function() run, {Object? page, String? input, String Function(T)? output}) async {
     final sw = Stopwatch()..start();
@@ -143,8 +196,18 @@ abstract final class PerfLog {
     _pendingRun = report;
     try {
       File(p).writeAsStringSync('$report\n', mode: FileMode.append);
+      final stamp = start.toIso8601String().replaceAll(RegExp('[^0-9]'), '').substring(0, 14);
+      final runFile = '${File(p).parent.path}/scan_run_$stamp.txt';
+      // The report, then every line the run wrote (all kinds), in full.
+      File(runFile).writeAsStringSync('$report\n\nFull log of the run:\n${lines.join('\n')}\n');
+      lastRunFile = runFile;
     } catch (_) {}
   }
+
+  /// Round 11h: the last run's report as a file of its own (next to the
+  /// log), so the whole of it can be shared: a long report pasted through
+  /// the clipboard was cut short.
+  static String? lastRunFile;
 
   /// Shows the finished run's report (if one is waiting).
   static void publishRun() {
@@ -163,9 +226,28 @@ abstract final class PerfLog {
     final totals = <String, List<int>>{};
     final frames = <String, List<int>>{};
     final line = RegExp(r'^(\S+) \[FD-PERF\] (.*)$');
+    final other = RegExp(r'^(\S+) \[FD-(PAGE|MEM|QUEUE)\] (.*)$');
     final field = RegExp(r'(\w+)=(.*?)(?= \w+=|$)');
     String secs(Duration d) => (d.inMilliseconds / 1000).toStringAsFixed(1);
+    var queueMax = 0;
+    var queueStarts = 0;
     for (final raw in lines) {
+      // Round 11h: page states and memory in the timeline; the queue only
+      // summed up (one line per job start).
+      final o = other.firstMatch(raw);
+      if (o != null) {
+        final at = DateTime.tryParse(o.group(1)!);
+        if (at == null) continue;
+        if (o.group(2) == 'QUEUE') {
+          final f = {for (final g in field.allMatches(o.group(3)!)) g.group(1)!: g.group(2)!};
+          queueStarts++;
+          final len = int.tryParse(f['len'] ?? '') ?? 0;
+          if (len > queueMax) queueMax = len;
+          continue;
+        }
+        timeline.add('+${secs(at.difference(start)).padLeft(6)} s  [${o.group(2)}] ${o.group(3)}');
+        continue;
+      }
       final m = line.firstMatch(raw);
       if (m == null) continue;
       final at = DateTime.tryParse(m.group(1)!);
@@ -215,6 +297,7 @@ abstract final class PerfLog {
     for (final e in frames.entries) {
       out.writeln(row('${e.key} (camera)', e.value));
     }
+    if (queueStarts > 0) out.writeln('Worker jobs started: $queueStarts, longest queue: $queueMax');
     out.write('====');
     return out.toString();
   }

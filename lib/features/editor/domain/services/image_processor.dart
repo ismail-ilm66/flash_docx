@@ -114,6 +114,35 @@ abstract interface class ImageProcessor {
     CancelToken? cancel,
   });
 
+  /// Round 11h, P0-37: a page's finished result in ONE filter run, at the
+  /// export size: the export JPEG ([exportOut], [longEdge] px, q
+  /// [jpegQuality]), then from the same pixels, only shrunk, Enhance's
+  /// 1200 px image ([lookOut], when given) and the 240 px thumbnail
+  /// ([thumbOut]). A newer finish of the same page replaces a queued
+  /// older one.
+  Future<String> renderFinished(
+    String basePath,
+    PageEdits edits, {
+    required int? longEdge,
+    required int jpegQuality,
+    required String exportOut,
+    required String thumbOut,
+    String? lookOut,
+    JobPriority priority,
+    CancelToken? cancel,
+    String? pageId,
+  });
+
+  /// Round 11h, P0-37: a 240 px thumbnail of an already finished image,
+  /// decoded at 1/2 – 1/8 straight from the JPEG (never in full).
+  Future<String> thumbnail(
+    String src, {
+    required String outputPath,
+    int longEdge,
+    JobPriority priority,
+    String? pageId,
+  });
+
   /// An ID card / passport side from its cleaned base (see [renderCard]).
   Future<String> renderCardFromClean(
     String basePath,
@@ -269,6 +298,7 @@ abstract interface class ImageProcessor {
     String originalPath,
     PageEdits edits, {
     required String outputPath,
+    JobPriority priority,
   });
 
   /// Processed preview + thumbnail for the viewer, from one decode.

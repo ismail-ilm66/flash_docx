@@ -3,7 +3,18 @@ import 'dart:math' as math;
 /// What the camera knew at the shutter (round 5, P0-1), so the photo can be
 /// turned upright even when the phone writes no EXIF orientation tag.
 class CaptureMeta {
-  const CaptureMeta({required this.sensorOrientation, required this.deviceTurns, this.frontCamera = false, this.deviceInExif = false});
+  const CaptureMeta({
+    required this.sensorOrientation,
+    required this.deviceTurns,
+    this.frontCamera = false,
+    this.deviceInExif = false,
+    this.liveLocked = false,
+  });
+
+  /// Round 11h, P0-37: the live outline was steady on the page when the
+  /// shutter fired: ingest starts from its corners and only refines them
+  /// (the full detector runs only when it wasn't).
+  final bool liveLocked;
 
   /// Round 11c: the camera (camerawesome) already turned the photo for how
   /// the phone was held and says so in its EXIF tag; [deviceTurns] then
@@ -22,7 +33,7 @@ class CaptureMeta {
   final bool frontCamera;
 
   @override
-  String toString() => 'sensor=$sensorOrientation device=$deviceTurns${frontCamera ? ' front' : ''}${deviceInExif ? ' (in exif)' : ''}';
+  String toString() => 'sensor=$sensorOrientation device=$deviceTurns${frontCamera ? ' front' : ''}${deviceInExif ? ' (in exif)' : ''}${liveLocked ? ' live' : ''}';
 }
 
 /// Whether front-camera files come out mirrored on disk and need flipping.

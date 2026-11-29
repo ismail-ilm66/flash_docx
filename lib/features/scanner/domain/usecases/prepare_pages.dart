@@ -65,9 +65,16 @@ class PreparePages {
           }
         }
         final isCard = rules.aspectRatio != null;
+        // Round 11h, P0-36: ingest may write the orientation tag into the
+        // original, which changes its size and time, so every name made from
+        // the file afterwards (work copy, bases, looks) differs from one
+        // made now. The work copy is written under a temp name and moved to
+        // its real name after ingest: before, Adjust edges, the strip and
+        // the thumbnails never found it and decoded the camera photo again.
+        final workTmp = _files.newCapturePath('work_${id}_${DateTime.now().microsecondsSinceEpoch}');
         final auto = await _processor.ingest(
           original,
-          previewOut: _files.basePreviewPath(id, original),
+          previewOut: workTmp,
           snapAspectRatio: rules.aspectRatio,
           guide: fallbacks != null && i < fallbacks.length ? fallbacks[i] : null,
           outputAspect: rules.aspectRatio,
@@ -77,6 +84,8 @@ class PreparePages {
           live: lives != null && i < lives.length ? lives[i] : null,
           perfPage: perfPages != null && i < perfPages.length ? perfPages[i] : null,
         );
+        final work = File(workTmp);
+        if (work.existsSync()) work.renameSync(_files.basePreviewPath(id, original));
         if (auto.orientation != null) CaptureOrientationLog.record(id, auto.orientation!);
         var edits = auto.edits;
         // Round 11, P1-6: "Auto crop" off: a Document camera shot starts on

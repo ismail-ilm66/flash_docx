@@ -191,6 +191,10 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   StreamSubscription<Quad?>? _liveSub;
   bool _streaming = false;
   Quad? _outline;
+
+  /// How long the outline has held still, as a share of the auto-capture
+  /// hold (0..1).
+  double _outlineSteady = 0;
   double _autoProgress = 0;
   LiveOutline? _tracker;
   final Stopwatch _clock = Stopwatch()..start();
@@ -371,6 +375,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
           ? null
           : Quad(tl: toPhoto(outline.tl), tr: toPhoto(outline.tr), br: toPhoto(outline.br), bl: toPhoto(outline.bl));
       _autoProgress = auto ? s.progress : 0;
+      _outlineSteady = s.progress;
     });
     if (auto && s.capture && !_capturing) {
       tracker.shot();
@@ -644,7 +649,10 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     // system dialog), which restarted the camera.
     if (state == AppLifecycleState.paused) {
       if (!_camOn) return;
-      setState(() => _outline = null);
+      setState(() {
+        _outline = null;
+        _outlineSteady = 0;
+      });
       unawaited(_shutDown(forGood: false));
     } else if (state == AppLifecycleState.resumed &&
         !_camOn &&
@@ -724,6 +732,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         sensorOrientation: _front ? 270 : 90,
         deviceTurns: _orientation.turns,
         frontCamera: _front,
+        // Round 11h, P0-37: the outline held still for a moment (a quarter
+        // of the auto-capture hold, ~0.2 s).
+        liveLocked: _outline != null && _outlineSteady >= 0.25,
       );
       // Round 11c, B2: the live outline at the shutter, the page's corners
       // if detection finds none.

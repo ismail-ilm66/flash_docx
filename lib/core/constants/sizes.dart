@@ -25,7 +25,7 @@ abstract final class CardMm {
 }
 
 abstract final class RenderPx {
-  static const int thumbLongEdge = 300;
+  static const int thumbLongEdge = 240;
   /// Editor previews (round 3: 1200 px).
   static const int previewLongEdge = 1200;
   /// Round 11c, B2: the work copy made right after each photo (Adjust
@@ -35,7 +35,7 @@ abstract final class RenderPx {
   /// page: crop, filter and border clean-up at 1600 px.
   static const int displayLongEdge = 1600;
   /// "Standard — smaller file, for sharing" (round 3).
-  static const int standardExportLongEdge = 2000;
+  static const int standardExportLongEdge = 1600;
   static const int detectionLongEdge = 800;
   static const int printDpi = 300;
 }

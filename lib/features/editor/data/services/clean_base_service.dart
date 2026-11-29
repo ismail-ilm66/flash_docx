@@ -36,12 +36,17 @@ class CleanBaseService {
   static bool covers(PageEdits e) =>
       e.filter != FilterType.original && e.photoWidthMm == null;
 
-  /// Export size: 3000 px (round 10) when High quality is wanted (by default, or
-  /// [high]), else 2000; always 2000 on a low-RAM phone (P0-4).
+  /// The base is made at the export size (round 11h, P0-37: the filter then
+  /// runs once, at that size): 2000 px when Best is wanted ([high], or the
+  /// default quality), else the default quality's size (Standard 1600,
+  /// Smaller 1200; 11g P0-33).
   int longEdgeFor({bool? high}) {
-    final wantHigh = high ?? (_prefs.defaultQuality == 'high');
-    return wantHigh && !_device.isLowRam ? highLongEdge : RenderPx.standardExportLongEdge;
+    if (high ?? (_prefs.defaultQuality == 'high')) return highLongEdge;
+    return _prefs.defaultQuality == 'small' ? RenderPx.previewLongEdge : RenderPx.standardExportLongEdge;
   }
+
+  /// The base an export of [longEdge] px (null: Best) is made from.
+  static int longEdgeForExport(int? longEdge) => longEdge ?? highLongEdge;
 
   String basePath(ScanPage page, {required bool card, int? longEdge}) => _files.cleanBasePath(
     page.id,

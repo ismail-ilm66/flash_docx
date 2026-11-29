@@ -1,5 +1,9 @@
+import 'dart:io';
+
+import 'package:flash_dox/app/di/injection.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/shared/widgets/app_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +26,17 @@ class PerfRunDialog extends StatelessWidget {
     if (context.mounted) context.showSnack(context.l10n.testRunCopied);
   }
 
+  /// Round 11h: the run's report file and the whole log, as files (never
+  /// cut short like a long text through the clipboard).
+  static Future<void> shareFiles() async {
+    final files = [
+      if (PerfLog.lastRunFile case final f?) File(f),
+      if (PerfLog.path case final p?) File(p),
+    ].where((f) => f.existsSync()).toList();
+    if (files.isEmpty) return;
+    await getIt<ShareService>().shareFiles(files, subject: 'Flash Dox [FD-PERF]');
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
@@ -39,13 +54,16 @@ class PerfRunDialog extends StatelessWidget {
           ),
         ),
       ),
-      primaryLabel: l.testRunCopy,
+      primaryLabel: l.testRunShare,
       onPrimary: () async {
+        await shareFiles();
+        if (context.mounted) Navigator.of(context).pop();
+      },
+      secondaryLabel: l.testRunCopy,
+      onSecondary: () async {
         await copy(context, report);
         if (context.mounted) Navigator.of(context).pop();
       },
-      secondaryLabel: l.commonClose,
-      onSecondary: () => Navigator.of(context).pop(),
     );
   }
 }

@@ -115,6 +115,7 @@ void main() {
     });
     pdfBytes = [9];
     when(() => render.joinWarm(any())).thenAnswer((_) async => false);
+    when(() => render.lastSource).thenReturn('rendered');
     when(
       () => render.renderExportPage(
         any(),
@@ -246,7 +247,7 @@ void main() {
     ).captured;
     final pairs = {for (var i = 0; i < calls.length; i += 2) (calls[i] as RenderSize, calls[i + 1] as int)};
     expect(pairs, {(RenderSize.standard, 80), (RenderSize.full, 92), (RenderSize.preview, 70)}, reason: 'round 11d: Smaller file is 1200 px q70');
-    expect(RenderSize.standard.longEdge, 2000);
+    expect(RenderSize.standard.longEdge, 1600, reason: 'round 11h (11g P0-33): Standard 1600 px');
     expect(CleanBaseService.highLongEdge, 2000, reason: 'PAGE_MAX (round 11c)');
     expect(
       ExportDocument.estimatePageBytes(const ExportOptions(quality: ExportQuality.high)),

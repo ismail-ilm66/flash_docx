@@ -399,11 +399,8 @@ class _TestPanelState extends State<_TestPanel> {
           SheetAction(
             label: l.testSharePerfLog,
             leading: const AppIcon(AppIcons.share),
-            onTap: () async {
-              final path = PerfLog.path;
-              if (path == null || !File(path).existsSync()) return;
-              await getIt<ShareService>().shareFiles([File(path)], subject: 'Flash Dox [FD-PERF]');
-            },
+            // Round 11h: the whole log and the last run's report, as files.
+            onTap: PerfRunDialog.shareFiles,
           ),
           if (PerfLog.lastRun.value case final run?)
             SheetAction(

@@ -3507,7 +3507,16 @@ cv.Mat renderCleanBase(
   final cropped = cropAndRotate(img, edits, maxLongEdge: longEdge);
   disposeUnless(img, cropped);
   timer?.lap('crop to ${cropped.cols}×${cropped.rows}');
-  PerfLog.step(edits.isDocumentPage && DebugSwitches.bentPages ? 'warp_curved' : 'warp', sw.elapsedMilliseconds, input: decoded, output: '${cropped.cols}x${cropped.rows}', isolate: 'worker');
+  // Round 11h, P0-36: how the photo was turned (its EXIF tag, the page's
+  // quarter turns) and whether the corners were placed by hand, so a page
+  // warped twice, or sideways, shows why.
+  PerfLog.step(
+    edits.isDocumentPage && DebugSwitches.bentPages ? 'warp_curved' : 'warp',
+    sw.elapsedMilliseconds,
+    input: '$decoded exif=${readJpegOrientation(originalPath)} turns=${edits.normalizedTurns}${edits.cornersFixed ? ' fixed' : ''}${edits.crop == null ? ' nocrop' : ''}',
+    output: '${cropped.cols}x${cropped.rows}',
+    isolate: 'worker',
+  );
   sw.reset();
   final clean = cleanPage(cropped, card: card, quick: quick);
   cropped.dispose();
@@ -4569,6 +4578,117 @@ class IngestReport {
   final int decodeScale;
 }
 
+/// Round 11h, P0-37: the live outline's corners ([start], normalised, in
+/// the upright photo) moved onto the page's real edges in [bgr], on an
+/// 800 px copy: each side looks for the strongest edge across it within
+/// 3 % of the diagonal at 38 points, fits a line through what it found
+/// (one pass dropping points more than 2 px off), and the corners are where
+/// the lines meet. A side with too little edge keeps the live line; a
+/// result that moves a corner too far or isn't convex gives null.
+Quad? refineQuad(cv.Mat bgr, Quad start) {
+  final small = fitLongEdge(bgr, kDetectLongEdge);
+  final gray = cv.cvtColor(small, cv.COLOR_BGR2GRAY);
+  if (!identical(small, bgr)) small.dispose();
+  final blur = cv.gaussianBlur(gray, (5, 5), 0);
+  gray.dispose();
+  final f = blur.convertTo(cv.MatType.CV_32FC1);
+  final w = blur.cols;
+  final h = blur.rows;
+  blur.dispose();
+  final gxM = cv.sobel(f, cv.MatType.CV_32F, 1, 0);
+  final gyM = cv.sobel(f, cv.MatType.CV_32F, 0, 1);
+  f.dispose();
+  final gx = _floats(gxM);
+  final gy = _floats(gyM);
+  gxM.dispose();
+  gyM.dispose();
+  final diag = math.sqrt(w * w + h * h.toDouble());
+  final band = math.max(6, (0.03 * diag).round());
+  final pts = [for (final p in start.points) (x: p.x * w, y: p.y * h)];
+  // Each side as a point and a unit direction.
+  final lines = <({double px, double py, double dx, double dy})>[];
+  for (var i = 0; i < 4; i++) {
+    final a = pts[i];
+    final b = pts[(i + 1) % 4];
+    final len = math.max(1.0, math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)));
+    final dx = (b.x - a.x) / len;
+    final dy = (b.y - a.y) / len;
+    final nx = -dy;
+    final ny = dx;
+    final found = <XY>[];
+    for (var k = 2; k < 40; k++) {
+      final t = k / 41;
+      final cx = a.x + (b.x - a.x) * t;
+      final cy = a.y + (b.y - a.y) * t;
+      var best = 24.0;
+      XY? at;
+      for (var o = -band; o <= band; o++) {
+        final x = (cx + nx * o).round();
+        final y = (cy + ny * o).round();
+        if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) continue;
+        final g = (gx[y * w + x] * nx + gy[y * w + x] * ny).abs();
+        if (g > best) {
+          best = g;
+          at = (x: x.toDouble(), y: y.toDouble());
+        }
+      }
+      if (at != null) found.add(at);
+    }
+    ({double px, double py, double dx, double dy})? fit(List<XY> q) {
+      if (q.length < 12) return null;
+      var mx = 0.0;
+      var my = 0.0;
+      for (final p in q) {
+        mx += p.x;
+        my += p.y;
+      }
+      mx /= q.length;
+      my /= q.length;
+      var sxx = 0.0;
+      var sxy = 0.0;
+      var syy = 0.0;
+      for (final p in q) {
+        sxx += (p.x - mx) * (p.x - mx);
+        sxy += (p.x - mx) * (p.y - my);
+        syy += (p.y - my) * (p.y - my);
+      }
+      final angle = 0.5 * math.atan2(2 * sxy, sxx - syy);
+      var ldx = math.cos(angle);
+      var ldy = math.sin(angle);
+      if (ldx * dx + ldy * dy < 0) {
+        ldx = -ldx;
+        ldy = -ldy;
+      }
+      return (px: mx, py: my, dx: ldx, dy: ldy);
+    }
+
+    var line = fit(found);
+    if (line != null) {
+      final l = line;
+      final kept = [for (final p in found) if (((p.x - l.px) * -l.dy + (p.y - l.py) * l.dx).abs() <= 2) p];
+      line = fit(kept) ?? line;
+    }
+    // A side bent away from the live one by more than ~6° is not it.
+    if (line != null && (line.dx * dx + line.dy * dy) < 0.994) line = null;
+    lines.add(line ?? (px: a.x, py: a.y, dx: dx, dy: dy));
+  }
+  final out = <Pt>[];
+  for (var j = 0; j < 4; j++) {
+    final l1 = lines[(j + 3) % 4];
+    final l2 = lines[j];
+    final den = l1.dx * l2.dy - l1.dy * l2.dx;
+    if (den.abs() < 1e-6) return null;
+    final t = ((l2.px - l1.px) * l2.dy - (l2.py - l1.py) * l2.dx) / den;
+    final x = l1.px + l1.dx * t;
+    final y = l1.py + l1.dy * t;
+    final o = pts[j];
+    if (math.sqrt((x - o.x) * (x - o.x) + (y - o.y) * (y - o.y)) > band * 2) return null;
+    out.add(Pt((x / w).clamp(0.0, 1.0), (y / h).clamp(0.0, 1.0)));
+  }
+  final q = Quad(tl: out[0], tr: out[1], br: out[2], bl: out[3]);
+  return q.isConvex && q.area > 0.01 ? q : null;
+}
+
 /// Ingest: one decode per captured / imported photo. The original file is
 /// NOT touched (no re-encode, no downscale); this writes the editor's
 /// preview, detects the document on it and measures sharpness / brightness.
@@ -4584,6 +4704,7 @@ IngestReport ingest({
   ({double left, double top, double right, double bottom})? searchArea,
   CaptureMeta? capture,
   Object? perfPage,
+  Quad? live,
 }) {
   // P0-1: make the original upright once (EXIF, sensor, how it was held),
   // and no larger than 3000 px (round 6, P0-3).
@@ -4598,13 +4719,27 @@ IngestReport ingest({
     writeJpeg(preview, previewOut, quality: 85);
     PerfLog.step('work_copy', sw.elapsedMilliseconds, page: perfPage, input: '${img.cols * scale}x${img.rows * scale}', output: '${preview.cols}x${preview.rows}', isolate: 'worker');
     sw.reset();
-    final detection = detectDocument(
-      preview,
-      aspectHint: aspectHint,
-      searchArea: searchArea,
-      imported: capture == null,
+    // Round 11h, P0-37: a document page whose live outline was steady at
+    // the shutter starts from those corners and only refines them; the
+    // full detector (800 px, the reference DETECT_LONG_EDGE) runs only
+    // without one, or when refining fails.
+    final refined = live != null && aspectHint == null ? refineQuad(preview, live) : null;
+    final detection = refined != null
+        ? DetectionReport(quad: refined, score: 1, elapsed: sw.elapsed, strategy: 'live outline, refined', candidates: 1, ranked: [refined])
+        : detectDocument(
+            preview,
+            aspectHint: aspectHint,
+            searchArea: searchArea,
+            imported: capture == null,
+          );
+    PerfLog.step(
+      'detect',
+      sw.elapsedMilliseconds,
+      page: perfPage,
+      input: '${math.min(kDetectLongEdge, math.max(preview.cols, preview.rows))} px',
+      output: detection.quad == null ? 'none' : (refined != null ? '4pts live' : '4pts'),
+      isolate: 'worker',
     );
-    PerfLog.step('detect', sw.elapsedMilliseconds, page: perfPage, input: '${preview.cols}x${preview.rows}', output: detection.quad == null ? 'none' : '4pts', isolate: 'worker');
     final stats = captureStats(preview);
     double? cardSharpness;
     if (aspectHint != null) {
