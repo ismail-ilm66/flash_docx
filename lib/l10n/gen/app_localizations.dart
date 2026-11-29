@@ -2026,6 +2026,30 @@ abstract class AppLocalizations {
   /// **'Clear performance log'**
   String get testClearPerfLog;
 
+  /// No description provided for @testRunTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan timing'**
+  String get testRunTitle;
+
+  /// No description provided for @testRunCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy times'**
+  String get testRunCopy;
+
+  /// No description provided for @testRunCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Times copied'**
+  String get testRunCopied;
+
+  /// No description provided for @testCopyLastRun.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy last scan times'**
+  String get testCopyLastRun;
+
   /// No description provided for @savedTo.
   ///
   /// In en, this message translates to:

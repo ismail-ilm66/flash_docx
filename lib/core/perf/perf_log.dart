@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -91,5 +92,130 @@ abstract final class PerfLog {
     try {
       await File(p).writeAsString('');
     } catch (_) {}
+  }
+
+  static DateTime? _runStart;
+  static int _runOffset = 0;
+  static String? _pendingRun;
+
+  /// The last finished scan run's times as text (shown with a Copy button
+  /// when it is set; also kept for Settings → About → long-press the
+  /// version → "Copy last scan times").
+  static final lastRun = ValueNotifier<String?>(null);
+
+  /// Round 11f, timing run: one scan from the first shutter tap to the PDF
+  /// being ready. Every [FD-PERF] line written from now on, by any isolate,
+  /// goes into its report. A new scan starts a new run.
+  static void runStart(String what) {
+    final p = _path;
+    if (!enabled || p == null) return;
+    mark('scan run: $what');
+    try {
+      final f = File(p);
+      _runOffset = f.existsSync() ? f.lengthSync() : 0;
+    } catch (_) {
+      _runOffset = 0;
+    }
+    _runStart = DateTime.now();
+    _pendingRun = null;
+  }
+
+  /// The scan's file is ready ([what], e.g. "6 pages pdf standard"): the
+  /// run's report is built and appended to the log, and shown once
+  /// [publishRun] is called (after the share sheet or save has closed).
+  static void runEnd(String what) {
+    final start = _runStart;
+    final p = _path;
+    if (!enabled || start == null || p == null) return;
+    _runStart = null;
+    final end = DateTime.now();
+    var lines = const <String>[];
+    try {
+      final raf = File(p).openSync();
+      try {
+        raf.setPositionSync(_runOffset);
+        lines = const LineSplitter().convert(utf8.decode(raf.readSync(raf.lengthSync() - _runOffset), allowMalformed: true));
+      } finally {
+        raf.closeSync();
+      }
+    } catch (_) {}
+    final report = runReport(lines, start: start, end: end, what: what);
+    _pendingRun = report;
+    try {
+      File(p).writeAsStringSync('$report\n', mode: FileMode.append);
+    } catch (_) {}
+  }
+
+  /// Shows the finished run's report (if one is waiting).
+  static void publishRun() {
+    final r = _pendingRun;
+    if (r == null) return;
+    _pendingRun = null;
+    lastRun.value = r;
+  }
+
+  /// The report for one run from its log [lines]: a timeline (seconds since
+  /// the first shutter tap), then each step's count, total, average and
+  /// maximum. The live camera's per-frame steps are only summed up.
+  @visibleForTesting
+  static String runReport(List<String> lines, {required DateTime start, required DateTime end, required String what}) {
+    final timeline = <String>[];
+    final totals = <String, List<int>>{};
+    final frames = <String, List<int>>{};
+    final line = RegExp(r'^(\S+) \[FD-PERF\] (.*)$');
+    final field = RegExp(r'(\w+)=(.*?)(?= \w+=|$)');
+    String secs(Duration d) => (d.inMilliseconds / 1000).toStringAsFixed(1);
+    for (final raw in lines) {
+      final m = line.firstMatch(raw);
+      if (m == null) continue;
+      final at = DateTime.tryParse(m.group(1)!);
+      final f = {for (final g in field.allMatches(m.group(2)!)) g.group(1)!: g.group(2)!};
+      final step = f['step'];
+      final ms = int.tryParse(f['ms'] ?? '');
+      if (at == null || step == null || ms == null) continue;
+      if (step == 'stream_frame' || step == 'live_detect') {
+        (frames[step] ??= []).add(ms);
+        continue;
+      }
+      (totals[step] ??= []).add(ms);
+      final t = secs(at.difference(start)).padLeft(6);
+      final page = f['page'] == null ? '   ' : 'p${f['page']}'.padRight(3);
+      final detail = [
+        if (f['in'] != null) 'in ${f['in']}',
+        if (f['out'] != null) 'out ${f['out']}',
+        f['isolate'] ?? '',
+      ].where((e) => e.isNotEmpty).join(', ');
+      timeline.add('+$t s  $page ${step.padRight(18)} ${'$ms'.padLeft(6)} ms  ($detail)');
+    }
+    String row(String step, List<int> v) {
+      final sum = v.fold(0, (a, b) => a + b);
+      final max = v.fold(0, (a, b) => a > b ? a : b);
+      return '${step.padRight(20)} ${'${v.length}'.padLeft(4)} ${'$sum'.padLeft(8)} ${'${sum ~/ v.length}'.padLeft(6)} ${'$max'.padLeft(6)}';
+    }
+
+    final pages = <String>{
+      for (final l in timeline)
+        if (RegExp(r' p(\d+) ').firstMatch(l) case final m?) m.group(1)!,
+    };
+    final out = StringBuffer()
+      ..writeln('==== Flash Dox scan timing [FD-PERF]')
+      ..writeln('Started ${start.toIso8601String()}')
+      ..writeln('Result: $what')
+      ..writeln('First shutter tap -> PDF ready: ${secs(end.difference(start))} s (wall clock; includes the time spent on each screen)')
+      ..writeln('Pages seen in the log: ${pages.length}')
+      ..writeln()
+      ..writeln('Timeline (time = when the step ended, seconds since the first shutter tap)');
+    timeline.forEach(out.writeln);
+    out
+      ..writeln()
+      ..writeln('Totals per step${' ' * 6}  count  total ms   avg    max');
+    for (final e in totals.entries) {
+      out.writeln(row(e.key, e.value));
+    }
+    for (final e in frames.entries) {
+      out.writeln(row('${e.key} (camera)', e.value));
+    }
+    out.write('====');
+    return out.toString();
   }
 }

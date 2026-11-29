@@ -581,6 +581,10 @@
   "testGrain": "Grain cleaner",
   "testSharePerfLog": "Share performance log",
   "testClearPerfLog": "Clear performance log",
+  "testRunTitle": "Scan timing",
+  "testRunCopy": "Copy times",
+  "testRunCopied": "Times copied",
+  "testCopyLastRun": "Copy last scan times",
   "savedTo": "Saved to {folder}",
   "@savedTo": {
     "placeholders": {

@@ -696,13 +696,22 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       return;
     }
     final total = Stopwatch()..start();
+    // Round 11f, timing run: a new scan's first shot starts the report that
+    // ends when its PDF is ready.
+    if (bloc.state.count == 0 &&
+        !widget.args.retake &&
+        !widget.args.returnPages) {
+      PerfLog.runStart('${bloc.state.mode.name} scan');
+    }
+    final shotPage = bloc.state.count + 1;
     setState(() => _capturing = true);
     _captureFeedback();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => debugPrint(
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      debugPrint(
         '[perf] shutter tap → flash on screen ${total.elapsedMilliseconds} ms',
-      ),
-    );
+      );
+      PerfLog.step('shutter_flash', total.elapsedMilliseconds, page: shotPage);
+    });
     try {
       // How the phone is held right now (round 5, P0-1): from the
       // accelerometer, since the plugin's orientation follows the UI, which

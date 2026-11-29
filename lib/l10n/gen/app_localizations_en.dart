@@ -1107,6 +1107,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get testClearPerfLog => 'Clear performance log';
 
   @override
+  String get testRunTitle => 'Scan timing';
+
+  @override
+  String get testRunCopy => 'Copy times';
+
+  @override
+  String get testRunCopied => 'Times copied';
+
+  @override
+  String get testCopyLastRun => 'Copy last scan times';
+
+  @override
   String savedTo(String folder) {
     return 'Saved to $folder';
   }

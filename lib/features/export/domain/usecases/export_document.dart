@@ -254,6 +254,8 @@ class ExportDocument {
       onStep?.call(0, total);
       for (final (i, page) in pages.indexed) {
         if (cancelled()) return const Left(CancelledFailure());
+        final pageSw = Stopwatch()..start();
+        var source = 'rendered';
         if (options.format == ExportFormat.png) {
           rendered.add(
             await _render.renderExportPage(
@@ -276,8 +278,10 @@ class ExportDocument {
           );
           if (File(cached).existsSync()) {
             _touch(cached);
+            source = 'cache';
             t.lap('page ${i + 1} from cache');
           } else if (await _render.joinWarm(cached)) {
+            source = 'warm-up render';
             t.lap('page ${i + 1} from the warm-up render');
           } else {
             // Written under a temp name and renamed, so a cancelled or failed
@@ -296,6 +300,7 @@ class ExportDocument {
           }
           rendered.add(cached);
         }
+        PerfLog.step('export_page', pageSw.elapsedMilliseconds, page: i + 1, input: size.name, output: source, isolate: 'main');
         // A passport photo at the exact pixel size a form asks for.
         if (options.isImage &&
             doc.mode == ScanMode.photo &&

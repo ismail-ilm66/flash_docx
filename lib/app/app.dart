@@ -1,6 +1,8 @@
 import 'package:flash_dox/app/di/injection.dart';
 import 'package:flash_dox/app/router/app_router.dart';
 import 'package:flash_dox/app/theme/app_theme.dart';
+import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/perf/perf_run_dialog.dart';
 import 'package:flash_dox/features/settings/presentation/cubit/theme_cubit.dart';
 import 'package:flash_dox/l10n/gen/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -33,6 +35,11 @@ class _FlashDoxAppState extends State<FlashDoxApp> {
           routerConfig: _router,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          // Round 11f: a test build shows each scan's times when its PDF
+          // is ready.
+          builder: PerfLog.enabled
+              ? (context, child) => PerfRunListener(navigatorKey: rootNavigatorKey, child: child ?? const SizedBox.shrink())
+              : null,
         ),
       ),
     );

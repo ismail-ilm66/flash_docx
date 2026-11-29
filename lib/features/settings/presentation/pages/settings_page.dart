@@ -7,6 +7,7 @@ import 'package:flash_dox/core/constants/app_info.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/perf/perf_run_dialog.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -404,6 +405,12 @@ class _TestPanelState extends State<_TestPanel> {
               await getIt<ShareService>().shareFiles([File(path)], subject: 'Flash Dox [FD-PERF]');
             },
           ),
+          if (PerfLog.lastRun.value case final run?)
+            SheetAction(
+              label: l.testCopyLastRun,
+              leading: const AppIcon(AppIcons.copy),
+              onTap: () => PerfRunDialog.copy(context, run),
+            ),
           SheetAction(
             label: l.testClearPerfLog,
             leading: const AppIcon(AppIcons.delete),

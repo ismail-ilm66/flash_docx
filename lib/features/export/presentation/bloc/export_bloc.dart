@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:equatable/equatable.dart';
 import 'package:flash_dox/core/error/failures.dart';
+import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/utils/step_timer.dart';
@@ -335,10 +336,12 @@ class ExportBloc extends Bloc<ExportEvent, ExportState> {
     );
     job.then((r) {
       if (r.isRight()) {
-        debugPrint(
-          '[perf] share ready in ${sw.elapsedMilliseconds} ms '
-          '(${state.document.pages.length} pages, ${key.format.name} ${key.quality.name})',
-        );
+        final what = '${state.document.pages.length} pages, ${key.format.name} ${key.quality.name}';
+        debugPrint('[perf] share ready in ${sw.elapsedMilliseconds} ms ($what)');
+        // Round 11f, timing run: the file is ready; the scan's report is
+        // shown once the share sheet or save is closed.
+        PerfLog.step('export_ready', sw.elapsedMilliseconds, input: what, isolate: 'main');
+        PerfLog.runEnd('${key.format.name.toUpperCase()} ready, $what');
       }
       if (!isClosed) add(_PrepFinished(jobKey, r));
     });
@@ -376,6 +379,7 @@ class ExportBloc extends Bloc<ExportEvent, ExportState> {
     // deliver removed the prepared files: a second Share prepares again
     // (from the cached page renders, so it's quick).
     _job = null;
+    PerfLog.publishRun();
     if (isClosed) return;
     emit(
       out.fold(
