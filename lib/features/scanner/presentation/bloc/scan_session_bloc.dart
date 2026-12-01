@@ -12,6 +12,7 @@ import 'package:flash_dox/features/editor/data/services/scan_warmer.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/scanner/data/draft_service.dart';
+import 'package:flash_dox/features/scanner/data/import_pipeline.dart';
 import 'package:flash_dox/features/scanner/domain/entities/capture_checks.dart';
 import 'package:flash_dox/features/scanner/domain/entities/capture_meta.dart';
 import 'package:flash_dox/features/scanner/domain/entities/scan_mode_rules.dart';
@@ -182,7 +183,7 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
       r.fold((_) {}, (pages) {
         // Round 11h: worker lines say which page they are about.
         final n = state.captures.indexWhere((x) => x.id == c.id) + 1;
-        PerfLog.notePage(pages.single.id, n);
+        PerfLog.notePage(pages.single.id, n, source: 'camera');
         PerfLog.page(pages.single.id, '-', 'prepared');
         PerfLog.memory(n, at: 'prepared');
         unawaited(_warmer.warm(pages.single, mode));
@@ -252,16 +253,29 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
   }
 
   /// Imports skip the camera (same pipeline). Round 11b, P0-19: Adjust
-  /// edges opens at once and each picture joins it as it's ready.
+  /// edges opens at once and each picture joins it as it's ready. Round
+  /// 11j, P0-40: after the photos already taken in this scan (they were
+  /// left out), and finished in the background like them.
   void _onImported(SessionImported e, Emitter<ScanSessionState> emit) {
     if (e.paths.isEmpty) return;
-    final jobs = _prepare.oneByOne(e.paths, mode: state.mode);
+    final pages = <ScanPage>[];
+    final pending = <PendingPage>[];
+    for (final (i, c) in state.captures.indexed) {
+      if (c.page != null) {
+        pages.add(c.page!.copyWith(order: i));
+      } else if (c.status == CaptureStatus.processing) {
+        pending.add((order: i, page: _jobs[c.id] ?? Future.value()));
+      }
+    }
+    final first = state.captures.length;
+    final jobs = ImportPipeline(_prepare, _warmer).start(e.paths, mode: state.mode, firstOrder: first);
     emit(
       state.copyWith(
         status: SessionStatus.ready,
-        result: const [],
+        result: pages,
         pending: [
-          for (final (i, j) in jobs.indexed) (order: i, page: j.then((p) => p == null ? null : (page: p, blurry: false))),
+          ...pending,
+          for (final (i, j) in jobs.indexed) (order: first + i, page: j.then((p) => p == null ? null : (page: p, blurry: false))),
         ],
       ),
     );

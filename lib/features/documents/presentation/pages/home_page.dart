@@ -22,8 +22,8 @@ import 'package:flash_dox/features/export/presentation/share_sheet.dart';
 import 'package:flash_dox/features/photo/presentation/photo_crop_page.dart';
 import 'package:flash_dox/features/reduce/presentation/reduce_size_page.dart';
 import 'package:flash_dox/features/scanner/data/draft_service.dart';
+import 'package:flash_dox/features/scanner/data/import_pipeline.dart';
 import 'package:flash_dox/features/scanner/data/import_service.dart';
-import 'package:flash_dox/features/scanner/domain/usecases/prepare_pages.dart';
 import 'package:flash_dox/features/scanner/presentation/pages/camera_page.dart';
 import 'package:flash_dox/shared/widgets/widgets.dart';
 import 'package:flutter/material.dart';
@@ -106,7 +106,8 @@ class _HomeViewState extends State<_HomeView> {
   Future<void> _startImport(List<String> paths, {bool copySource = true, ToolTarget? tool}) async {
     if (paths.isEmpty) return;
     const mode = ScanMode.document;
-    final jobs = getIt<PreparePages>().oneByOne(paths, mode: mode, copySource: copySource);
+    // Round 11j, P0-40: the camera's pipeline, finished in the background.
+    final jobs = getIt<ImportPipeline>().start(paths, mode: mode, copySource: copySource);
     await context.push(
       Routes.adjust,
       extra: EditorArgs(

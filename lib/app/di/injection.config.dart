@@ -111,6 +111,10 @@ import 'package:injectable/injectable.dart' as _i526;
 import 'package:flash_dox/features/reduce/data/reduce_service.dart' as _i9001;
 import 'package:flash_dox/features/editor/data/services/scan_warmer.dart'
     as _i9005;
+import 'package:flash_dox/core/services/image_format_service.dart'
+    as _i9007;
+import 'package:flash_dox/features/scanner/data/import_pipeline.dart'
+    as _i9008;
 import 'package:flash_dox/features/documents/data/services/document_fixups.dart'
     as _i9002;
 import 'package:share_plus/share_plus.dart' as _i998;
@@ -249,6 +253,12 @@ extension GetItInjectableX on _i174.GetIt {
     gh.lazySingleton<_i9005.ScanWarmer>(
       () => _i9005.ScanWarmer(gh<_i9911.PageFinisher>()),
     );
+    gh.lazySingleton<_i9008.ImportPipeline>(
+      () => _i9008.ImportPipeline(
+        gh<_i922.PreparePages>(),
+        gh<_i9005.ScanWarmer>(),
+      ),
+    );
     gh.factory<_i713.HomeCubit>(
       () => _i713.HomeCubit(
         gh<_i948.WatchDocuments>(),
@@ -282,11 +292,15 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i132.DocumentRepository>(),
       ),
     );
+    gh.lazySingleton<_i9007.ImageFormatService>(
+      () => _i9007.ImageFormatService(),
+    );
     gh.factory<_i922.PreparePages>(
       () => _i922.PreparePages(
         gh<_i618.ImageProcessor>(),
         gh<_i626.FileStore>(),
         gh<_i567.PrefsService>(),
+        gh<_i9007.ImageFormatService>(),
       ),
     );
     gh.lazySingleton<_i120.PageRenderService>(

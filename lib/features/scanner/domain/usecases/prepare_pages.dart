@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/services/file_store.dart';
+import 'package:flash_dox/core/services/image_format_service.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -18,11 +19,12 @@ import 'package:injectable/injectable.dart';
 /// filter from Settings → draft [ScanPage] ready for Adjust edges.
 @injectable
 class PreparePages {
-  PreparePages(this._processor, this._files, this._prefs);
+  PreparePages(this._processor, this._files, this._prefs, [ImageFormatService? formats]) : _formats = formats ?? ImageFormatService();
 
   final ImageProcessor _processor;
   final FileStore _files;
   final PrefsService _prefs;
+  final ImageFormatService _formats;
 
   FilterType get _defaultFilter =>
       FilterType.values.where((f) => f.name == _prefs.defaultFilter).firstOrNull ??
@@ -54,7 +56,23 @@ class PreparePages {
         // imports. A retake keeps the page id but gets a fresh file, so the
         // photo it replaces is never overwritten.
         final original = _files.newOriginalPath(given == null ? id : '${id}_${DateTime.now().microsecondsSinceEpoch}');
-        if (copySource) {
+        final camera = captures != null && i < captures.length && captures[i] != null;
+        final perfPage = perfPages != null && i < perfPages.length ? perfPages[i] : null;
+        if (!camera) {
+          // Round 11j, P0-40: an imported picture becomes an original just
+          // like a camera photo (upright, at most 3264 px, a JPEG), copied
+          // and decoded on the worker; a HEIC is made a JPEG first.
+          String? converted;
+          if (ImageFormatService.isHeic(src)) {
+            converted = await _formats.toJpeg(src, _files.newCapturePath('heic_$id'));
+          }
+          try {
+            await _processor.importOriginal(converted ?? src, outputPath: original, perfPage: perfPage);
+          } finally {
+            if (converted != null) File(converted).delete().ignore();
+          }
+          if (!copySource) File(src).delete().ignore();
+        } else if (copySource) {
           await File(src).copy(original);
         } else {
           try {
@@ -82,7 +100,7 @@ class PreparePages {
           filter: isCard ? FilterType.idColor : filter,
           capture: captures != null && i < captures.length ? captures[i] : null,
           live: lives != null && i < lives.length ? lives[i] : null,
-          perfPage: perfPages != null && i < perfPages.length ? perfPages[i] : null,
+          perfPage: perfPage,
         );
         final work = File(workTmp);
         if (work.existsSync()) work.renameSync(_files.basePreviewPath(id, original));
@@ -90,7 +108,6 @@ class PreparePages {
         var edits = auto.edits;
         // Round 11, P1-6: "Auto crop" off: a Document camera shot starts on
         // Adjust edges with the whole photo.
-        final camera = captures != null && i < captures.length && captures[i] != null;
         if (camera && !isCard && !_prefs.autoCrop) edits = edits.copyWith(crop: Quad.full());
         if (isCard) {
           edits = edits.copyWith(
@@ -119,14 +136,17 @@ class PreparePages {
   /// Round 11b, P0-18 / P0-19: the same pipeline, one image at a time, so
   /// Adjust edges can open at once and show each page as it's ready. A page
   /// that can't be read comes back null.
-  List<Future<ScanPage?>> oneByOne(List<String> sourcePaths, {required ScanMode mode, bool copySource = true}) {
+  /// [firstOrder]: the first picture's place in the scan (after pages
+  /// already taken).
+  List<Future<ScanPage?>> oneByOne(List<String> sourcePaths, {required ScanMode mode, bool copySource = true, int firstOrder = 0}) {
     var chain = Future<void>.value();
     return [
-      for (final (i, src) in sourcePaths.indexed)
+      for (final (j, src) in sourcePaths.indexed)
         () {
+          final i = firstOrder + j;
           final done = Completer<ScanPage?>();
           chain = chain.then((_) async {
-            final r = await call([src], mode: mode, copySource: copySource);
+            final r = await call([src], mode: mode, copySource: copySource, perfPages: [i + 1]);
             done.complete(r.fold((_) => null, (pages) => pages.single.copyWith(order: i)));
           });
           return done.future;

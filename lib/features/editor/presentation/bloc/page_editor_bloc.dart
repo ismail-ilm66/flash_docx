@@ -882,6 +882,14 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
         maskOut: mask,
         priority: JobPriority.interactive,
       );
+      // Round 11j, P1-23: how many were found, and on what page source.
+      final source = PerfLog.pageSource(page.id);
+      PerfLog.step(
+        'fingers_found',
+        0,
+        page: PerfLog.pageNumber(page.id) ?? state.pages.indexOf(page) + 1,
+        output: 'found=${outline?.length ?? 0}${source == null ? '' : ' source=$source'}',
+      );
       if (isClosed) return;
       emit(state.copyWith(fingers: {...state.fingers, key: outline == null ? null : (maskPath: mask, outline: outline)}));
     } on Object catch (err) {

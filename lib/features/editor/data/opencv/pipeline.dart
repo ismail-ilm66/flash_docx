@@ -198,6 +198,117 @@ int composeOrientation(int exif, int turns, {bool mirror = false}) {
 const int scanMaxLongEdge = 3000;
 const int shrunkJpegQuality = 90;
 
+/// Round 11j, P0-40: an imported picture's long edge at most (the camera's
+/// own ~8 MP photo is 3264 × 2448).
+const int importMaxLongEdge = 3264;
+
+/// What kind of picture [path] is, from its first bytes: `jpeg`, `png`,
+/// `webp`, `heic` or `other`.
+String imageFormat(String path) {
+  final List<int> head;
+  try {
+    final f = File(path).openSync();
+    try {
+      head = f.readSync(16);
+    } finally {
+      f.closeSync();
+    }
+  } on FileSystemException {
+    return 'other';
+  }
+  bool at(int i, String s) => head.length >= i + s.length && String.fromCharCodes(head.sublist(i, i + s.length)) == s;
+  if (head.length >= 2 && head[0] == 0xFF && head[1] == 0xD8) return 'jpeg';
+  if (head.length >= 4 && head[0] == 0x89 && at(1, 'PNG')) return 'png';
+  if (at(0, 'RIFF') && at(8, 'WEBP')) return 'webp';
+  if (at(4, 'ftyp') && ['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'mif1', 'msf1', 'avif'].any((b) => at(8, b))) return 'heic';
+  return 'other';
+}
+
+/// Round 11j, P0-40: an imported picture becomes a page original exactly
+/// like a camera photo: upright (its EXIF turn applied to the pixels), at
+/// most [importMaxLongEdge] long, a JPEG (q90), a PNG's transparency on
+/// white. A large JPEG is decoded at 1/2, 1/4 or 1/8 straight from the
+/// file (long edge still 3264–6528 px), never in full. A JPEG that is
+/// already upright and small enough is copied as it is. Writes [out]
+/// (under a temp name, then renamed) and returns the log fields.
+({String format, String input, String output, int reduced, int exif, bool copied}) importOriginal(String src, String out) {
+  final format = imageFormat(src);
+  final header = format == 'jpeg' ? jpegSize(src) : null;
+  final exif = format == 'jpeg' ? readJpegOrientation(src) : 1;
+  File(out).parent.createSync(recursive: true);
+  if (header != null && exif <= 1 && math.max(header.width, header.height) <= importMaxLongEdge) {
+    File(src).copySync(out);
+    final size = '${header.width}x${header.height}';
+    return (format: format, input: size, output: size, reduced: 1, exif: exif, copied: true);
+  }
+  var reduced = 1;
+  if (header != null) {
+    final long = math.max(header.width, header.height);
+    while (reduced < 8 && long / (reduced * 2) >= importMaxLongEdge) {
+      reduced *= 2;
+    }
+  }
+  const flagsByScale = {1: cv.IMREAD_COLOR, 2: cv.IMREAD_REDUCED_COLOR_2, 4: cv.IMREAD_REDUCED_COLOR_4, 8: cv.IMREAD_REDUCED_COLOR_8};
+  cv.Mat img;
+  if (format == 'jpeg') {
+    img = readUpright(src, flags: flagsByScale[reduced]!);
+  } else {
+    final raw = cv.imread(src, flags: cv.IMREAD_UNCHANGED);
+    if (raw.isEmpty) {
+      raw.dispose();
+      throw StateError('Could not decode $src ($format)');
+    }
+    img = _toBgrOnWhite(raw);
+    if (!identical(img, raw)) raw.dispose();
+  }
+  final input = header == null ? '${img.cols}x${img.rows}' : '${header.width}x${header.height}';
+  try {
+    final sized = fitLongEdge(img, math.min(importMaxLongEdge, math.max(img.cols, img.rows)));
+    try {
+      final tmp = '$out.part.jpg';
+      writeJpeg(sized, tmp, quality: shrunkJpegQuality);
+      File(tmp).renameSync(out);
+      return (format: format, input: input, output: '${sized.cols}x${sized.rows}', reduced: reduced, exif: exif, copied: false);
+    } finally {
+      disposeUnless(sized, img);
+    }
+  } finally {
+    img.dispose();
+  }
+}
+
+/// 8-bit BGR from any decoded picture: grey to colour, 16-bit to 8-bit, and
+/// a transparent picture (a PNG screenshot) flattened onto white.
+cv.Mat _toBgrOnWhite(cv.Mat raw) {
+  var m = raw;
+  if (m.type.depth != cv.MatType.CV_8U) {
+    final eight = m.convertTo(cv.MatType.CV_8UC(m.channels), alpha: m.type.depth == cv.MatType.CV_16U ? 1 / 257 : 1);
+    if (!identical(m, raw)) m.dispose();
+    m = eight;
+  }
+  if (m.channels == 1) {
+    final c = cv.cvtColor(m, cv.COLOR_GRAY2BGR);
+    if (!identical(m, raw)) m.dispose();
+    return c;
+  }
+  if (m.channels != 4) return m;
+  final ch = cv.split(m);
+  final alpha = ch[3].convertTo(cv.MatType.CV_32FC1, alpha: 1 / 255);
+  final bgr = cv.merge(cv.VecMat.fromList([ch[0], ch[1], ch[2]]));
+  final f = bgr.convertTo(cv.MatType.CV_32FC3);
+  final a3 = cv.merge(cv.VecMat.fromList([alpha, alpha, alpha]));
+  // out = bgr · α + 255 · (1 − α)
+  final inv = a3.convertTo(cv.MatType.CV_32FC3, alpha: -255, beta: 255);
+  final kept = cv.multiply(f, a3);
+  final blended = cv.add(kept, inv);
+  final out = blended.convertTo(cv.MatType.CV_8UC3);
+  for (final x in [...ch, alpha, bgr, f, a3, inv, kept, blended]) {
+    x.dispose();
+  }
+  if (!identical(m, raw)) m.dispose();
+  return out;
+}
+
 /// Imports: the EXIF tag only.
 void bakeOrientation(String path) => normalizeCapture(path, null);
 
@@ -2154,7 +2265,9 @@ cv.Mat cropAndRotate(cv.Mat src, PageEdits edits, {int? maxLongEdge}) {
     final k = maxLongEdge * 2 / math.max(cropLong, 1);
     if (k < 1) step(fitLongEdge(cur, (math.max(src.cols, src.rows) * k).round()));
   }
-  if (crop != null) {
+  // Round 11j, P0-40: the whole image (a flat scan, a screenshot) isn't
+  // warped; only a crop with an output shape is.
+  if (crop != null && !(crop.isWholeImage && edits.outputAspect == null)) {
     // Round 11, P0-14: Document pages follow a bent page's real edges;
     // cards are stiff and keep the plain warp.
     step(

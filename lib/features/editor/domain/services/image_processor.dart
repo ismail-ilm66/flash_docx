@@ -208,6 +208,11 @@ abstract interface class ImageProcessor {
     int jpegQuality = 92,
   });
 
+  /// Round 11j, P0-40: an imported picture ([sourcePath], JPEG, PNG or
+  /// WebP) written as the page's original at [outputPath]: upright, at most
+  /// 3264 px, a JPEG; decoded reduced on the worker, never on the UI.
+  Future<void> importOriginal(String sourcePath, {required String outputPath, Object? perfPage});
+
   /// Round 11i, P0-38: each `source → target` JPEG turned [turns] quarter
   /// turns clockwise, at [jpegQuality]: a page that was only turned reuses
   /// its finished result instead of a second warp, clean-up and filter.

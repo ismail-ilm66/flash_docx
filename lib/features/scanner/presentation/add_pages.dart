@@ -4,8 +4,8 @@ import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
+import 'package:flash_dox/features/scanner/data/import_pipeline.dart';
 import 'package:flash_dox/features/scanner/data/import_service.dart';
-import 'package:flash_dox/features/scanner/domain/usecases/prepare_pages.dart';
 import 'package:flash_dox/features/scanner/presentation/pages/camera_page.dart';
 import 'package:flash_dox/shared/widgets/widgets.dart';
 import 'package:flutter/material.dart';
@@ -80,13 +80,15 @@ Future<List<ScanPage>?> collectNewPages(BuildContext context, {required ScanMode
     (p) => p,
   );
   if (paths == null || paths.isEmpty) return null;
-  final prepared = await getIt<PreparePages>()(paths, mode: captureMode);
+  // Round 11j, P0-40: the camera's pipeline, finished in the background.
+  final prepared = await Future.wait(getIt<ImportPipeline>().start(paths, mode: captureMode));
   if (!context.mounted) return null;
-  return prepared.fold(
-    (f) {
-      context.showSnack(failureMessage(context, f), error: true);
-      return null;
-    },
-    (pages) => pages,
-  );
+  final pages = [
+    for (final (i, page) in prepared.nonNulls.indexed) page.copyWith(order: i),
+  ];
+  if (pages.isEmpty) {
+    context.showSnack(failureMessage(context, const ImageProcessingFailure('no readable photos')), error: true);
+    return null;
+  }
+  return pages;
 }

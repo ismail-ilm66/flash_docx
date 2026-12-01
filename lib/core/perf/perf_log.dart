@@ -74,7 +74,7 @@ abstract final class PerfLog {
   /// Round 11h: `[FD-PAGE] page=N key=… state=…`, one line each time a
   /// page's result changes state (queued, base, finished, exported, stale).
   static void page(String pageId, String key, String state, {String? detail}) =>
-      tagged('PAGE', {'page': pageNumber(pageId) ?? pageId, 'key': key, 'state': state, 'detail': detail});
+      tagged('PAGE', {'page': pageNumber(pageId) ?? pageId, 'source': _pageSources[pageId], 'key': key, 'state': state, 'detail': detail});
 
   /// Round 11h: `[FD-MEM] page=N rssMB=…` (the app's resident memory now
   /// and the peak so far).
@@ -95,11 +95,19 @@ abstract final class PerfLog {
     }
   }
 
-  static void notePage(String id, int number) {
-    if (enabled) _pageNumbers[id] = number;
+  static final _pageSources = <String, String>{};
+
+  /// Round 11j, P1-23: [source] `camera` or `import`, on the page's
+  /// [FD-PAGE] lines and its worker jobs' lines.
+  static void notePage(String id, int number, {String? source}) {
+    if (!enabled) return;
+    _pageNumbers[id] = number;
+    if (source != null) _pageSources[id] = source;
   }
 
   static int? pageNumber(String? id) => id == null ? null : _pageNumbers[id];
+
+  static String? pageSource(String? id) => id == null ? null : _pageSources[id];
 
   /// Times [run] as [name].
   static Future<T> time<T>(String name, Future<T> Function() run, {Object? page, String? input, String Function(T)? output}) async {

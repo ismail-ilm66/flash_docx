@@ -58,6 +58,26 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        // Round 11j, P0-40: a HEIC/HEIF picture (OpenCV can't read it) as a
+        // JPEG, upright, decoded at most ~6528 px long. Android 9+.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.swtnoa.flashdox/image")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "toJpeg" -> {
+                        val src = call.argument<String>("src")
+                        val out = call.argument<String>("out")
+                        if (src == null || out == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                            result.success(null)
+                        } else {
+                            Thread {
+                                val ok = toJpeg(File(src), File(out))
+                                runOnUiThread { result.success(if (ok) out else null) }
+                            }.start()
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         // Total RAM and the low-RAM flag, for the image pipeline's low-RAM
         // mode (round 6, P0-4).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.swtnoa.flashdox/device")
@@ -241,6 +261,25 @@ class MainActivity : FlutterActivity() {
             }
             previous?.uncaughtException(t, e)
         }
+    }
+
+    @android.annotation.TargetApi(Build.VERSION_CODES.P)
+    private fun toJpeg(src: File, out: File): Boolean = try {
+        val decoded = android.graphics.ImageDecoder.decodeBitmap(
+            android.graphics.ImageDecoder.createSource(src)
+        ) { decoder, info, _ ->
+            decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            val long = maxOf(info.size.width, info.size.height)
+            var sample = 1
+            while (long / (sample * 2) >= 3264) sample *= 2
+            if (sample > 1) decoder.setTargetSampleSize(sample)
+        }
+        out.parentFile?.mkdirs()
+        FileOutputStream(out).use { decoded.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+        decoded.recycle()
+        true
+    } catch (e: Exception) {
+        false
     }
 
     private fun crashLog(): String {

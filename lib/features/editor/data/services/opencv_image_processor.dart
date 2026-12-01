@@ -68,15 +68,18 @@ class OpenCvImageProcessor implements ImageProcessor {
     );
     debugPrint(r.orientation);
     debugPrint('[ingest] ${r.log}');
+    // Round 11j, P0-40: an imported picture with no page found is already
+    // a flat scan or a screenshot: the whole picture is the page, no error.
+    final whole = r.quad == null && capture == null && guide == null && snapAspectRatio == null;
     return AutoEditsResult(
       edits: PageEdits(
         // Round 11c, B2/B3: the corners found on the work copy, else the
         // live outline at the shutter, else the fallback.
-        crop: r.quad ?? live ?? pipe.fallbackQuad(guide: guide),
+        crop: r.quad ?? live ?? (whole ? Quad.full() : pipe.fallbackQuad(guide: guide)),
         filter: filter,
         outputAspect: outputAspect,
       ),
-      detected: r.quad != null,
+      detected: r.quad != null || whole,
       orientation: r.orientation,
       sharpness: r.sharpness,
       cardSharpness: r.cardSharpness,
@@ -316,6 +319,10 @@ class OpenCvImageProcessor implements ImageProcessor {
     required String outputPath,
     int jpegQuality = 92,
   }) => _runner.run(footerInIsolate, (src, footerPng, outputPath, jpegQuality), debugLabel: 'footer');
+
+  @override
+  Future<void> importOriginal(String sourcePath, {required String outputPath, Object? perfPage}) =>
+      _runner.run(importInIsolate, (sourcePath, outputPath, perfPage), debugLabel: 'import', priority: JobPriority.interactive);
 
   @override
   Future<void> turnImages(
@@ -1004,6 +1011,21 @@ String footerInIsolate((String, String, String, int) m) {
 }
 
 void grayInIsolate((Uint8List, int, int, String) m) => pipe.writeGray(m.$1, m.$2, m.$3, m.$4);
+
+/// See [ImageProcessor.importOriginal]. Round 11j, P1-23: one
+/// `import_copy` (kept as it is) or `import_decode` line per picture.
+void importInIsolate((String, String, Object?) m) {
+  final sw = Stopwatch()..start();
+  final r = pipe.importOriginal(m.$1, m.$2);
+  PerfLog.step(
+    r.copied ? 'import_copy' : 'import_decode',
+    sw.elapsedMilliseconds,
+    page: m.$3,
+    input: '${r.input} fmt=${r.format}${r.reduced > 1 ? ' reduced=${r.reduced}' : ''} exif=${r.exif}',
+    output: r.output,
+    isolate: 'worker',
+  );
+}
 
 /// See [ImageProcessor.turnImages]. Each target is written under a temp
 /// name and renamed, so a half-written file is never found by its name.

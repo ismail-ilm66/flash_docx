@@ -103,6 +103,14 @@ abstract class Quad with _$Quad {
 
   /// True when the polygon is strictly convex and in TL, TR, BR, BL order
   /// (clockwise on screen, y down). Rejects bent, crossed and mirrored crops.
+  /// Round 11j, P0-40: the whole image (a flat scan or a screenshot):
+  /// nothing to warp.
+  bool get isWholeImage => [tl, tr, br, bl].indexed.every((e) {
+    final (i, p) = e;
+    final want = [const Pt(0, 0), const Pt(1, 0), const Pt(1, 1), const Pt(0, 1)][i];
+    return p.distanceTo(want) < 1e-3;
+  });
+
   bool get isConvex {
     final p = points;
     for (var i = 0; i < 4; i++) {

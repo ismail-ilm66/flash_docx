@@ -103,6 +103,31 @@ void main() {
     expect(rest.map((r) => r?.page.id), [b, c]);
   });
 
+  test('round 11j, P0-40: an import keeps the photos already taken, follows them, and is finished in the background', () async {
+    final warm = _NoWarm();
+    final bloc = ScanSessionBloc(prepare, prefs, previews, FakeDrafts(), warm, ScanMode.document, null);
+    when(
+      () => prepare.oneByOne(any(), mode: any(named: 'mode'), copySource: any(named: 'copySource'), firstOrder: any(named: 'firstOrder')),
+    ).thenAnswer((inv) {
+      final first = inv.namedArguments[#firstOrder] as int;
+      return [
+        for (final (i, path) in (inv.positionalArguments.first as List<String>).indexed)
+          Future.value(ScanPage(id: path, documentId: '', originalPath: path, edits: const PageEdits(), order: first + i)),
+      ];
+    });
+    final a = shot('a');
+    bloc.add(SessionCaptured(a));
+    await pump();
+    bloc.add(const SessionImported(['x.jpg', 'y.jpg']));
+    await pump();
+    expect(bloc.state.status, SessionStatus.ready);
+    expect(bloc.state.result!.map((p) => p.id), [a], reason: 'the photo taken is not dropped');
+    expect(bloc.state.pending.map((p) => p.order), [1, 2]);
+    expect((await Future.wait(bloc.state.pending.map((p) => p.page))).map((r) => r?.page.id), ['x.jpg', 'y.jpg']);
+    expect(warm.warmed, containsAll(['x.jpg', 'y.jpg']));
+    await bloc.close();
+  });
+
   test('the shutter only records; Done (waitAll) waits for the queue, then hands over pages in order', () async {
     final bloc = ScanSessionBloc(prepare, prefs, previews, FakeDrafts(), _NoWarm(), ScanMode.document, null);
     final a = shot('a', hold: true);
@@ -358,8 +383,10 @@ void main() {
 
 /// The background warm-up isn't part of these tests.
 class _NoWarm implements ScanWarmer {
+  final warmed = <String>[];
+
   @override
-  Future<void> warm(ScanPage page, ScanMode mode) async {}
+  Future<void> warm(ScanPage page, ScanMode mode) async => warmed.add(page.id);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

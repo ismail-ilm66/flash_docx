@@ -143,7 +143,8 @@ class IsolateRunner {
       _steps[job.label] ?? 'job_${job.label}',
       ran,
       page: PerfLog.pageNumber(job.pageId),
-      output: 'waited ${waited}ms ${job.priority == JobPriority.interactive ? 'now' : 'later'}',
+      output: 'waited ${waited}ms ${job.priority == JobPriority.interactive ? 'now' : 'later'}'
+          '${PerfLog.pageSource(job.pageId) == null ? '' : ' source=${PerfLog.pageSource(job.pageId)}'}',
       isolate: 'worker',
     );
     if (kReleaseMode) return;
@@ -158,6 +159,7 @@ class IsolateRunner {
     'cleanBase': 'full_base',
     'fingers': 'fingers',
     'turn': 'turn_reuse',
+    'import': 'import_job',
     'quick': 'thumb',
     'thumb': 'thumb',
     'finish': 'filter_full',
