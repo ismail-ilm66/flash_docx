@@ -143,7 +143,8 @@ class PreparingCameraState extends CameraState {
   }
 
   Future _startPhotoMode() async {
-    await Future.delayed(const Duration(milliseconds: 500));
+    // Flash Dox patch (round 11i, P1-22): no fixed 500 ms wait before the
+    // camera is set up (the app has the permission before it mounts this).
     await _init(
       enableImageStream: cameraContext.imageAnalysisEnabled,
       enablePhysicalButton: cameraContext.enablePhysicalButton,

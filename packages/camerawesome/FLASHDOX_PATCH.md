@@ -20,5 +20,15 @@ example and tests. One change, Android only:
   `setTargetResolution`, which reads its size after the target rotation and
   could give a 16:9 frame next to the 4:3 photo.
 
+- Round 11i, P1-22 (camera black for seconds on opening):
+  - `CameraXState.updateLifecycle` skips a rebind when the session would be
+    bound exactly as it is (capture mode, analysis on/off, sizes, flash…);
+    opening the camera bound it ~6 times, now twice (set-up, analysis on).
+    `bindCount` counts real binds.
+  - `photoResolutionSelector()` defaults to about 8.5 MP (3366 × 2525
+    bound) when Dart sets no photo size, so the app no longer sets it
+    (and rebinds) right after the preview starts.
+  - `PreparingCameraState._startPhotoMode` has no fixed 500 ms delay.
+
 To update: copy the new version the same way and re-apply the change (search
 for "Flash Dox patch").

@@ -5,6 +5,7 @@ import 'package:flash_dox/app/router/routes.dart';
 import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
+import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/services/share_in_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -217,7 +218,12 @@ class _HomeViewState extends State<_HomeView> {
     }
   }
 
-  void _scan(BuildContext context, ScanMode mode) => context.push(Routes.camera, extra: CameraArgs(mode: mode));
+  void _scan(BuildContext context, ScanMode mode) {
+    // Round 11i, P1-22: the camera's opening steps are timed from here.
+    PerfLog.clock('camera_tap');
+    PerfLog.step('camera_tap', 0, output: mode.name);
+    context.push(Routes.camera, extra: CameraArgs(mode: mode));
+  }
 
   Future<void> _onMore(BuildContext context, ScanDocument doc) async {
     final cubit = context.read<HomeCubit>();

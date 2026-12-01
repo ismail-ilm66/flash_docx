@@ -125,6 +125,24 @@ abstract final class PerfLog {
     return r;
   }
 
+  static final _clocks = <String, Stopwatch>{};
+
+  /// Round 11i, P1-22: a clock that later steps are timed from (`camera_tap`:
+  /// every camera-opening step logs its ms since the Scan tap).
+  static void clock(String name) {
+    if (enabled) _clocks[name] = Stopwatch()..start();
+  }
+
+  static bool hasClock(String name) => _clocks.containsKey(name);
+
+  static void stopClock(String name) => _clocks.remove(name);
+
+  /// [step] at the time on [clockName] (nothing if it isn't running).
+  static void since(String clockName, String step, {String? output}) {
+    final c = _clocks[clockName];
+    if (c != null) PerfLog.step(step, c.elapsedMilliseconds, output: output, isolate: 'main');
+  }
+
   static final _open = <String, Stopwatch>{};
 
   /// Starts timing [name] across screens (Done → Adjust edges shown…).

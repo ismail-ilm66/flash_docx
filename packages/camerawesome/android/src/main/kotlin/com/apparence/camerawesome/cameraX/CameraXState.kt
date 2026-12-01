@@ -89,8 +89,49 @@ data class CameraXState(
         return ContextCompat.getMainExecutor(activity)
     }
 
+    /** Flash Dox patch (round 11i, P1-22): what the session was last bound
+     *  with. Opening the camera asked for a rebind ~6 times (capture mode,
+     *  analysis set-up, analysis start, stream listen…), ~1–2 s each on a
+     *  3 GB phone; a request for exactly the bound session is skipped. */
+    private var boundWith: List<Any?>? = null
+
+    /** Flash Dox patch: how many times the session was really (re)bound. */
+    var bindCount = 0
+        private set
+
+    private fun sessionKey(): List<Any?> = listOf(
+        sensors.map { listOf(it.position, it.type, it.deviceId) },
+        currentCaptureMode,
+        // The analysis stream only counts when it is on.
+        if (enableImageStream && imageAnalysisBuilder != null) System.identityHashCode(imageAnalysisBuilder) else null,
+        photoSize,
+        previewSize,
+        aspectRatio,
+        rational,
+        flashMode,
+        mirrorFrontCamera,
+        videoRecordingQuality,
+        enableAudioRecording,
+    )
+
     @SuppressLint("RestrictedApi", "UnsafeOptInUsageError")
     fun updateLifecycle(activity: Activity) {
+        val key = sessionKey()
+        if (key == boundWith && (previewCamera != null || concurrentCamera != null)) {
+            Log.d(CamerawesomePlugin.TAG, "Flash Dox: session unchanged, not rebound")
+            return
+        }
+        bindCount++
+        Log.d(CamerawesomePlugin.TAG, "Flash Dox: camera session bound ($bindCount)")
+        // Only a session that really bound counts as bound (a failed bind is
+        // tried again next time).
+        boundWith = null
+        bindSession(activity)
+        boundWith = key
+    }
+
+    @SuppressLint("RestrictedApi", "UnsafeOptInUsageError")
+    private fun bindSession(activity: Activity) {
         previews = mutableListOf()
         imageCaptures.clear()
         videoCaptures.clear()
@@ -282,7 +323,9 @@ data class CameraXState(
     /** Flash Dox patch: [photoSize] as the photo's target (the closest
      *  size at or below it, else above), in the current aspect ratio. */
     private fun photoResolutionSelector(): ResolutionSelector? {
-        val size = photoSize ?: return null
+        // Round 11i, P1-22: until Dart sets one (HD), about 8.5 MP from the
+        // first bind, so the session isn't bound again to change it.
+        val size = photoSize ?: Size(3366, 2525)
         val bound = Size(maxOf(size.width, size.height), minOf(size.width, size.height))
         return ResolutionSelector.Builder()
             .setAspectRatioStrategy(
@@ -444,6 +487,7 @@ data class CameraXState(
     }
 
     fun stop() {
+        boundWith = null
         cameraProvider.unbindAll()
     }
 

@@ -166,6 +166,19 @@ class IsolateRunner {
     'ingest': 'prepare_page',
   };
 
+  /// Round 11i, P1-22: the worker (and OpenCV in it) started ahead, at low
+  /// priority once Home is shown, not when the camera opens and competes
+  /// with it.
+  Future<void> warmUp() async {
+    final sw = Stopwatch()..start();
+    try {
+      await _ensureWorker();
+      PerfLog.step('worker_ready', sw.elapsedMilliseconds, output: 'spawn + OpenCV, at app start', isolate: 'main');
+    } on Object catch (e) {
+      debugPrint('[queue] warm-up: $e');
+    }
+  }
+
   Future<_Worker> _ensureWorker() {
     final w = _worker;
     if (w != null && !w.dead) return Future.value(w);

@@ -8,9 +8,11 @@ import 'package:flash_dox/core/constants/app_info.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/services/device_profile.dart';
 import 'package:flash_dox/core/services/file_store.dart';
+import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/features/documents/data/services/document_fixups.dart';
 import 'package:flash_dox/features/editor/data/services/page_render_service.dart';
+import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/rewards/domain/reward_gate.dart';
 import 'package:flash_dox/features/scanner/data/draft_service.dart';
 import 'package:flutter/material.dart';
@@ -103,6 +105,12 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
     await Future.wait([minimum, work]);
     if (!mounted) return;
     context.go(Routes.home);
+    // Round 11i, P1-22: the image worker and OpenCV start now, once Home is
+    // up, not with the camera.
+    Future<void>.delayed(const Duration(milliseconds: 800), () {
+      getIt<ImageProcessor>(); // sets the worker's start-up (OpenCV threads)
+      return getIt<IsolateRunner>().warmUp();
+    }).ignore();
     // Round 10, P0-3: display images missing from older documents are made
     // in the background, once Home has settled.
     Future<void>.delayed(const Duration(seconds: 3), () => getIt<PageRenderService>().ensureAllCaches()).catchError((Object e) {

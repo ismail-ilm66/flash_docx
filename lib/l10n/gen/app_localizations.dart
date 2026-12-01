@@ -1702,6 +1702,12 @@ abstract class AppLocalizations {
   /// **'Magnetic edges'**
   String get settingsMagneticEdges;
 
+  /// No description provided for @cameraStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting camera…'**
+  String get cameraStarting;
+
   /// No description provided for @cameraHintDocument.
   ///
   /// In en, this message translates to:

@@ -226,6 +226,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     // P1-4: the camera screen is portrait only; EXIF uprights the photos.
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     _orientation.start();
+    // Round 11i, P1-22: camera-opening steps are timed from the Scan tap
+    // (Home starts the clock; other ways in start it here).
+    if (!PerfLog.hasClock('camera_tap')) PerfLog.clock('camera_tap');
     unawaited(_openCamera());
     unawaited(_checkStorage());
     unawaited(_loadShutterSound());
@@ -280,10 +283,12 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     if (!_outlineWanted || cam == null || _streaming || _leaving) return;
     final live = _live ??= LivePageDetector();
     await live.start();
+    PerfLog.since('camera_tap', 'isolate_ready', output: 'live outline');
     _liveSub ??= live.quads.listen(_onOutline);
     try {
       await cam.analysisController?.start();
       _streaming = true;
+      PerfLog.since('camera_tap', 'analysis_on');
     } catch (e) {
       debugPrint('[camera] no analysis stream: $e');
     }
@@ -306,6 +311,10 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     // Round 11i, P1-21: no outline work from the shutter press until the
     // photo is saved (it competed with the capture and the worker).
     if (!_streaming || live == null || _leaving || _capturing) return;
+    if (_firstStreamFrame) {
+      _firstStreamFrame = false;
+      PerfLog.since('camera_tap', 'first_stream_frame', output: '${img.width}x${img.height}');
+    }
     final sw = Stopwatch()..start();
     final reported = switch (img.rotation) {
       aw.InputAnalysisImageRotation.rotation90deg => 90,
@@ -454,6 +463,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       // No permission API on this platform: let the camera ask.
     }
     if (!mounted || _leaving) return;
+    PerfLog.since('camera_tap', 'perm_ok');
     _sensorConfig?.dispose();
     _sensorConfig = aw.SensorConfig.single(
       sensor: aw.Sensor.position(
@@ -462,6 +472,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       aspectRatio: aw.CameraAspectRatios.ratio_4_3,
       flashMode: aw.FlashMode.none,
     );
+    _firstStreamFrame = true;
+    PerfLog.since('camera_tap', 'cam_init_start');
     setState(() {
       _cam = null;
       _camOn = true;
@@ -470,6 +482,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     });
   }
 
+  /// The next analysis frame is this opening's first (logged once).
+  bool _firstStreamFrame = true;
+
   /// The camera is running: photo size, flash, the mode's zoom and focus,
   /// then the live outline. Once per opening.
   void _onCameraState(aw.CameraState state) {
@@ -477,10 +492,20 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       onPhotoMode: (photo) {
         if (identical(_cam, photo)) return;
         _cam = photo;
+        PerfLog.since('camera_tap', 'cam_init_end');
         WidgetsBinding.instance.addPostFrameCallback((_) async {
           if (!mounted || !identical(_cam, photo)) return;
           setState(() => _initializing = false);
-          await _applyPhotoSize();
+          // The preview's first frame on screen (it fades in from here).
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => PerfLog.since('camera_tap', 'first_preview_frame'),
+          );
+          // Round 11i, P1-22: Android starts at ~8.5 MP already (patched
+          // camerawesome); setting it again here restarted the session.
+          if (_hd || !Platform.isAndroid) {
+            PerfLog.since('camera_tap', 'cam_restart', output: 'photo size');
+            await _applyPhotoSize();
+          }
           // A new camera starts at 1×: apply the mode again.
           _cameraMode = null;
           if (!mounted) return;
@@ -669,6 +694,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    PerfLog.stopClock('camera_tap');
     WidgetsBinding.instance.removeObserver(this);
     _orientation.stop();
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
@@ -816,6 +842,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     } catch (e) {
       if (!_streaming) rethrow;
       debugPrint('[capture] retry without the outline stream: $e');
+      PerfLog.since('camera_tap', 'cam_restart', output: 'photo retried without the outline');
       await _stopOutline();
       try {
         return await once();
@@ -879,6 +906,13 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   Future<void> _shutDown({bool forGood = true}) async {
     if (forGood) _leaving = true;
     await _stopOutline();
+    // Round 11i, P1-22: the camera is released before the next screen (or
+    // the next camera) asks for it.
+    if (forGood) {
+      try {
+        await aw.CamerawesomePlugin.stop();
+      } catch (_) {}
+    }
     unawaited(_liveSub?.cancel());
     _liveSub = null;
     unawaited(_live?.dispose());
@@ -1251,7 +1285,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
           },
           onBack: () async {
             final router = GoRouter.of(context);
-            if (await _settlePages() && mounted) router.pop();
+            if (!await _settlePages() || !mounted) return;
+            await _shutDown();
+            router.pop();
           },
           child: AppScaffold(
             backgroundColor: Colors.black,
@@ -1289,13 +1325,13 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                   timerOn: _timerOn,
                   countdown: _countdown,
                   onGallery: widget.args.retake ? null : _importFromSheet,
-                  onFinish: () {
+                  onFinish: () async {
                     PerfLog.begin('adjust_open');
-                    // P0-15.6: the camera and the live outline stop at once.
-                    unawaited(_shutDown());
-                    context.read<ScanSessionBloc>().add(
-                      SessionFinished(waitAll: widget.args.returnPages),
-                    );
+                    // P0-15.6: the camera and the live outline stop at once;
+                    // round 11i, P1-22: released before Adjust edges opens.
+                    final bloc = context.read<ScanSessionBloc>();
+                    await _shutDown();
+                    bloc.add(SessionFinished(waitAll: widget.args.returnPages));
                   },
                   onRemoveLast: s.count == 0 ? null : _undo,
                   onUndo: widget.args.retake ? null : _undo,
@@ -1355,11 +1391,11 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     final config = _sensorConfig;
     // Round 7, P0-2: the whole preview in a box of its own shape (3:4, like
     // the photo), never cover-cropped: the photo shows what's on screen.
-    return ColoredBox(
-      color: Colors.black,
-      child: !_camOn || config == null
-          ? const SizedBox.expand()
-          : AnimatedOpacity(
+    // Round 11i, P1-22: never a plain black screen: a dark grey preview
+    // area saying "Starting camera…" until the first frame, which fades in.
+    final camera = !_camOn || config == null
+        ? const SizedBox.expand()
+        : AnimatedOpacity(
               opacity: _ready ? 1 : 0,
               duration: const Duration(milliseconds: 150),
               child: KeyedSubtree(
@@ -1395,7 +1431,23 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                   },
                 ),
               ),
+            );
+    return ColoredBox(
+      color: const Color(0xFF1C1C1E),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (!_ready)
+            Center(
+              child: Text(
+                context.l10n.cameraStarting,
+                textAlign: TextAlign.center,
+                style: context.text.bodyMedium?.copyWith(color: Colors.white70),
+              ),
             ),
+          camera,
+        ],
+      ),
     );
   }
 }

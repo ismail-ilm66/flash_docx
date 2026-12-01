@@ -496,6 +496,7 @@
     }
   },
   "settingsMagneticEdges": "Magnetic edges",
+  "cameraStarting": "Starting camera…",
   "cameraHintDocument": "Hold the phone flat over the page",
   "cameraHoldStill": "Hold still…",
   "cameraLowLight": "Low light: turn on flash",

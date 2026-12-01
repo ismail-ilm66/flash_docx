@@ -935,6 +935,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsMagneticEdges => 'Magnetic edges';
 
   @override
+  String get cameraStarting => 'Starting camera…';
+
+  @override
   String get cameraHintDocument => 'Hold the phone flat over the page';
 
   @override
