@@ -243,7 +243,7 @@ void main() {
 
   // Round 11f, P0-31: a stand-in mask (ML Kit isn't on the Mac): an
   // ellipse over the head and shoulders, softened like the masker's.
-  testWidgets('passport photo refine (round 11f)', (tester) async {
+  testWidgets('passport photo soft edge (round 11f)', (tester) async {
     final path = getIt<FileStore>().newCapturePath('face');
     File(Platform.environment['SCREENS_FACE']!).copySync(path);
     getIt
@@ -253,12 +253,7 @@ void main() {
     await real(tester, rounds: 5);
     unawaited(router.push(Routes.photoCrop, extra: PhotoCropArgs(photoPath: path)));
     await real(tester, rounds: 80);
-    await tester.ensureVisible(find.text('Refine edges'));
-    await tester.pump();
     await shot(tester, 'photo_crop_11f');
-    await tester.tap(find.text('Refine edges'));
-    await real(tester, rounds: 80);
-    await shot(tester, 'photo_refine');
     await close(tester);
   }, skip: Platform.environment['SCREENS_FACE'] == null);
 

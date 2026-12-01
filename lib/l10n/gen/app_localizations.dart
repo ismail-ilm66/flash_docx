@@ -3004,42 +3004,6 @@ abstract class AppLocalizations {
   /// **'Couldn\'t separate the background. Try a plain wall and even light.'**
   String get photoNotSeparated;
 
-  /// No description provided for @photoRefine.
-  ///
-  /// In en, this message translates to:
-  /// **'Refine edges'**
-  String get photoRefine;
-
-  /// No description provided for @photoRefineHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Paint with one finger. Pinch to zoom.'**
-  String get photoRefineHint;
-
-  /// No description provided for @photoBrushKeep.
-  ///
-  /// In en, this message translates to:
-  /// **'Keep'**
-  String get photoBrushKeep;
-
-  /// No description provided for @photoBrushRemove.
-  ///
-  /// In en, this message translates to:
-  /// **'Remove'**
-  String get photoBrushRemove;
-
-  /// No description provided for @photoBrushSize.
-  ///
-  /// In en, this message translates to:
-  /// **'Size'**
-  String get photoBrushSize;
-
-  /// No description provided for @photoBrushReset.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset'**
-  String get photoBrushReset;
-
   /// No description provided for @photoPreview.
   ///
   /// In en, this message translates to:

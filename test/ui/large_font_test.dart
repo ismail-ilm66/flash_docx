@@ -23,7 +23,6 @@ import 'package:flash_dox/features/editor/presentation/bloc/page_editor_bloc.dar
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/ocr/presentation/pages/extracted_text_page.dart';
 import 'package:flash_dox/features/photo/domain/background_segmenter.dart';
-import 'package:flash_dox/features/photo/domain/brush_stroke.dart';
 import 'package:flash_dox/features/photo/domain/face_locator.dart';
 import 'package:flash_dox/features/photo/presentation/photo_choice.dart';
 import 'package:flash_dox/features/photo/presentation/photo_crop_page.dart';
@@ -106,7 +105,6 @@ class _PhotoProcessor extends _PendingProcessor {
     PhotoBackground background, {
     required String outputPath,
     PhotoEnhance enhance = PhotoEnhance.off,
-    String? brushPath,
   }) async {
     File(outputPath)
       ..parent.createSync(recursive: true)
@@ -114,16 +112,6 @@ class _PhotoProcessor extends _PendingProcessor {
     return outputPath;
   }
 
-  @override
-  Future<String> brushLayer(String? basePath, List<BrushStroke> strokes, {required int width, required int height, required String outputPath}) async {
-    File(outputPath)
-      ..parent.createSync(recursive: true)
-      ..writeAsBytesSync(File('test/fixtures/edges/box_colors_photo.jpg').readAsBytesSync());
-    return outputPath;
-  }
-
-  @override
-  Future<String?> personTint(String photoPath, String maskPath, {required int argb, required String outputPath, String? brushPath}) async => null;
 }
 
 /// Segmentation stand-ins: a real mask file, "not on this phone", or
@@ -520,7 +508,6 @@ void main() {
     await tester.ensureVisible(find.text(l.photoNotSeparated));
     expect(find.text(l.photoNotSeparated), findsOneWidget);
     expect(find.text(l.photoBackgroundWhite), findsNothing);
-    expect(find.text(l.photoRefine), findsNothing);
     expectNothingCutOff(tester, 'Passport photo, not separated');
     await close(tester);
   });
@@ -859,36 +846,9 @@ void main() {
     expectNothingCutOff(tester, 'Passport photo crop, Original');
     await tester.tap(find.text(l.photoEnhanceNatural));
     await real(tester);
+    // Round 11g, P1-20: no refine brush.
+    expect(find.byIcon(Icons.brush_outlined), findsNothing);
 
-    // Round 11f, P0-31: the refine brush. Paint, Back keeps it, Undo.
-    await tester.ensureVisible(find.text(l.photoRefine));
-    await tester.tap(find.text(l.photoRefine));
-    await real(tester);
-    expect(find.text(l.photoBrushKeep), findsOneWidget);
-    expect(find.text(l.photoBrushRemove), findsOneWidget);
-    expect(find.byType(Slider), findsOneWidget);
-    expectNothingCutOff(tester, 'Refine brush');
-    SecondaryButton button(String label) => tester.widget<SecondaryButton>(find.widgetWithText(SecondaryButton, label));
-    expect(button(l.commonUndo).onPressed, isNull);
-    await tester.dragFrom(tester.getCenter(find.byType(GestureDetector).first), const Offset(40, 20));
-    await real(tester);
-    expect(button(l.commonUndo).onPressed, isNotNull, reason: 'a stroke to undo');
-    await tester.binding.handlePopRoute();
-    await settle(tester);
-    expect(find.text(l.photoBrushKeep), findsNothing);
-    expect(find.text(l.photoTopOfHead), findsOneWidget, reason: 'Back: the background step, not out of the app');
-    await tester.ensureVisible(find.text(l.photoRefine));
-    await tester.tap(find.text(l.photoRefine));
-    await real(tester);
-    expect(button(l.commonUndo).onPressed, isNotNull, reason: 'the stroke was kept');
-    await tester.tap(find.widgetWithText(SecondaryButton, l.commonUndo));
-    await real(tester);
-    expect(button(l.commonUndo).onPressed, isNull);
-    await tester.dragFrom(tester.getCenter(find.byType(GestureDetector).first), const Offset(-30, 30));
-    await real(tester);
-    await tester.tap(find.widgetWithText(TopBarTextAction, l.commonDone));
-    await settle(tester);
-    await real(tester);
     // Round 11b, H4: Next (top) is the only way forward; Retake stays.
     expect(find.widgetWithText(PrimaryButton, l.viewerPrint), findsNothing);
     expect(find.widgetWithText(SecondaryButton, l.photoPreview), findsNothing);
@@ -960,8 +920,6 @@ void main() {
     );
     final mask = saved.pages.single.edits.backgroundMaskPath!;
     expect(p.isWithin(getIt<FileStore>().docDir(saved.id).path, mask), isTrue, reason: 'the mask is kept with the document');
-    final brush = saved.pages.single.edits.backgroundBrushPath!;
-    expect(p.isWithin(getIt<FileStore>().docDir(saved.id).path, brush), isTrue, reason: 'and the brush layer');
     expect(saved.folder, DocFolder.photos);
     final e = saved.pages.single.edits;
     expect((e.photoWidthMm, e.photoHeightMm), (35.0, 45.0));

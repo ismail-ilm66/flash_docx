@@ -1692,24 +1692,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t separate the background. Try a plain wall and even light.';
 
   @override
-  String get photoRefine => 'Refine edges';
-
-  @override
-  String get photoRefineHint => 'Paint with one finger. Pinch to zoom.';
-
-  @override
-  String get photoBrushKeep => 'Keep';
-
-  @override
-  String get photoBrushRemove => 'Remove';
-
-  @override
-  String get photoBrushSize => 'Size';
-
-  @override
-  String get photoBrushReset => 'Reset';
-
-  @override
   String get photoPreview => 'Preview';
 
   @override

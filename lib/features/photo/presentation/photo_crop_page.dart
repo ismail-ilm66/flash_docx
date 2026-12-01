@@ -17,7 +17,6 @@ import 'package:flash_dox/features/photo/domain/background_segmenter.dart';
 import 'package:flash_dox/features/photo/domain/face_locator.dart';
 import 'package:flash_dox/features/photo/domain/photo_frame.dart';
 import 'package:flash_dox/features/photo/presentation/photo_choice.dart';
-import 'package:flash_dox/features/photo/presentation/photo_refine_page.dart';
 import 'package:flash_dox/features/scanner/data/import_service.dart';
 import 'package:flash_dox/features/scanner/presentation/pages/camera_page.dart';
 import 'package:flash_dox/features/signature/presentation/pages/sign_document_page.dart'
@@ -156,9 +155,6 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
   /// The face (fractions of the upright photo): where the head and
   /// shoulders are segmented.
   late List<double>? _face = widget.args.page?.edits.faceBox;
-
-  /// The refine brush's strokes (Back from the brush keeps them).
-  late BrushSession _brush = BrushSession(base: widget.args.page?.edits.backgroundBrushPath);
   final Map<(PhotoBackground, PhotoEnhance), String> _previews = {};
   final Set<(PhotoBackground, PhotoEnhance)> _rendering = {};
 
@@ -265,7 +261,6 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
       _segmentable = null;
       _notSeparated = false;
       _face = null;
-      _brush = BrushSession();
       _previews.clear();
       _displayed = null;
     });
@@ -301,38 +296,6 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
     await _refreshPreviews();
   }
 
-  /// Opens the refine brush on the current colour; its strokes come back
-  /// with Back or Done, and the previews are made again with them.
-  Future<void> _refine() async {
-    final mask = _mask;
-    final image = _image;
-    if (mask == null || image == null) return;
-    final before = (_brush.base, _brush.strokes.length);
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => PhotoRefinePage(
-          args: PhotoRefineArgs(
-            photoPath: _photo,
-            maskPath: mask,
-            imageSize: image,
-            background: _background,
-            enhance: _enhance,
-            session: _brush,
-          ),
-        ),
-      ),
-    );
-    if (!mounted || before == (_brush.base, _brush.strokes.length) && _brush.strokes.isEmpty) return;
-    // The brush's last render may not have landed: draw the layer again.
-    await _brush.render(image);
-    if (!mounted) return;
-    setState(() {
-      _previews.clear();
-      _rendering.clear();
-    });
-    await _refreshPreviews();
-  }
-
   /// The preview for the current choices first, then the two colours with
   /// the current Enhance, so tapping one is instant.
   Future<void> _refreshPreviews() async {
@@ -357,7 +320,6 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
         mask,
         key.$1,
         enhance: key.$2,
-        brushPath: _brush.layer ?? _brush.base,
         outputPath: getIt<FileStore>().newCapturePath(
           'bg_${key.$1.name}_${key.$2.name}_${newId()}',
         ),
@@ -385,17 +347,15 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
     unawaited(_refreshPreviews());
   }
 
-  /// Copies the mask (or the brush layer, [prefix] `brush`) into the
-  /// document so it outlives the temp folder.
+  /// Copies the mask into the document so it outlives the temp folder.
   Future<String> _adoptMask(
     String documentId,
     String pageId,
-    String mask, {
-    String prefix = 'mask',
-  }) async {
+    String mask,
+  ) async {
     final out = p.join(
       getIt<FileStore>().docDir(documentId).path,
-      '${prefix}_${pageId}_${newId()}.png',
+      'mask_${pageId}_${newId()}.png',
     );
     await File(out).parent.create(recursive: true);
     await File(mask).copy(out);
@@ -478,31 +438,27 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
           : PhotoBackground.original,
       photoEnhance: _enhance,
       backgroundMaskPath: null,
-      backgroundBrushPath: null,
       faceBox: _face,
     );
     // The mask serves the background and Natural's white balance; round
-    // 11f: already made from the head and shoulders, with the brush on top.
+    // 11f: already made from the head and shoulders.
     final mask =
         (_segmentable ?? false) &&
             (_background != PhotoBackground.original ||
                 _enhance != PhotoEnhance.off)
         ? _mask
         : null;
-    final brush = mask == null ? null : _brush.layer ?? _brush.base;
     final page = widget.args.page;
     if (page != null) {
       // Re-crop: same page, new frame; previews re-render.
       final dir = getIt<FileStore>().docDir(page.documentId).path;
-      Future<String?> kept(String? file, String prefix) async => file == null
-          ? null
-          : p.isWithin(dir, file)
-          ? file
-          : await _adoptMask(page.documentId, page.id, file, prefix: prefix);
       final updated = page.copyWith(
         edits: edits.copyWith(
-          backgroundMaskPath: await kept(mask, 'mask'),
-          backgroundBrushPath: await kept(brush, 'brush'),
+          backgroundMaskPath: mask == null
+              ? null
+              : p.isWithin(dir, mask)
+              ? mask
+              : await _adoptMask(page.documentId, page.id, mask),
         ),
         originalPath: _photo == widget.args.photoPath
             ? page.originalPath
@@ -530,7 +486,6 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
         originalPath: _photo,
         edits: edits.copyWith(
           backgroundMaskPath: mask == null ? null : await _adoptMask(addTo, id, mask),
-          backgroundBrushPath: brush == null ? null : await _adoptMask(addTo, id, brush, prefix: 'brush'),
         ),
         order: 1 << 20, // after the others
       );
@@ -566,9 +521,8 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
     if (mask != null) {
       final saved = doc.pages.single;
       final kept = await _adoptMask(doc.id, saved.id, mask);
-      final keptBrush = brush == null ? null : await _adoptMask(doc.id, saved.id, brush, prefix: 'brush');
       await getIt<UpdatePages>()([
-        saved.copyWith(edits: saved.edits.copyWith(backgroundMaskPath: kept, backgroundBrushPath: keptBrush)),
+        saved.copyWith(edits: saved.edits.copyWith(backgroundMaskPath: kept)),
       ]);
     }
     if (!mounted) return;
@@ -833,19 +787,6 @@ class _PhotoCropPageState extends State<PhotoCropPage> {
                                     ),
                                 ],
                               ),
-                              // Round 11f, P0-31: paint out a missed patch
-                              // of wall, or paint hair back.
-                              if ((_segmentable ?? false) && _background != PhotoBackground.original) ...[
-                                const SizedBox(height: Space.x2),
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: TextButton.icon(
-                                    onPressed: _saving ? null : _refine,
-                                    icon: const Icon(Icons.brush_outlined, size: 20),
-                                    label: Text(l.photoRefine),
-                                  ),
-                                ),
-                              ],
                             ],
                             // Original or Natural (works without
                             // segmentation too).

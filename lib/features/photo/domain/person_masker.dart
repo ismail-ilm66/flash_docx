@@ -28,7 +28,7 @@ class PersonAlpha {
 
 /// Round 11f, P0-31: finds the person in a photo as a soft alpha. The one
 /// place the model lives: v1.2 swaps ML Kit's selfie mask for portrait
-/// matting (MODNet) here; the guided filter, blur-fusion, brush and safety
+/// matting (MODNet) here; the guided filter, blur-fusion and safety
 /// rules around it stay.
 abstract interface class PersonMasker {
   /// The person in the image at [cropPath] (a head-and-shoulders crop, or

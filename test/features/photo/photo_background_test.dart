@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/data/opencv/pipeline.dart' as pipe;
 import 'package:flash_dox/features/photo/data/mlkit_background_segmenter.dart';
-import 'package:flash_dox/features/photo/domain/brush_stroke.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opencv_dart/opencv.dart' as cv;
 import 'package:path/path.dart' as p;
@@ -373,12 +372,12 @@ void main() {
       expect(PageEdits.fromJson(const {}).photoEnhance, PhotoEnhance.off);
       expect(PageEdits.fromJson(const {'photoEnhance': 'smooth'}).photoEnhance, PhotoEnhance.natural);
       expect(PhotoEnhance.values, [PhotoEnhance.off, PhotoEnhance.natural]);
-      const e = PageEdits(photoEnhance: PhotoEnhance.natural, backgroundBrushPath: '/b.png');
+      const e = PageEdits(photoEnhance: PhotoEnhance.natural, backgroundMaskPath: '/m.png');
       expect(PageEdits.fromJson(e.toJson()), e);
     });
   });
 
-  // Round 11f, P0-31: soft edges, the refine brush, never a silhouette.
+  // Round 11f, P0-31: soft edges, never a silhouette.
   group('refine (round 11f)', () {
     const w = 400;
     const h = 500;
@@ -430,47 +429,6 @@ void main() {
         mask.dispose();
       }
       img.dispose();
-    });
-
-    test('brush: Remove takes a patch away, Keep paints one back, Undo restores', () {
-      final (img, mask) = head();
-      const remove = BrushStroke(keep: false, radius: 0.05, points: [0.5, 0.5, 0.52, 0.5]);
-      const keep = BrushStroke(keep: true, radius: 0.04, points: [0.1, 0.1]);
-      double at(cv.Mat? brush, int y, int x) {
-        final share = pipe.personShare(img, mask, brush: brush)!;
-        final v = share.at<double>(y, x);
-        share.dispose();
-        return v;
-      }
-
-      final both = pipe.brushLayer(null, const [remove, keep], 160, 200);
-      expect(at(both, 250, 204), lessThan(0.05), reason: 'removed from the face');
-      expect(at(both, 50, 40), greaterThan(0.95), reason: 'kept on the wall');
-      expect(at(both, 260, 120), greaterThan(0.95), reason: 'the rest of the face');
-      // Undo the Keep: the wall is wall again; the Remove stays.
-      final undone = pipe.brushLayer(null, const [remove], 160, 200);
-      expect(at(undone, 50, 40), closeTo(at(null, 50, 40), 0.01));
-      expect(at(undone, 250, 204), lessThan(0.05));
-      // A layer with nothing painted changes nothing.
-      final none = pipe.brushLayer(null, const [], 160, 200);
-      expect(cv.countNonZero(cv.absDiff(none, cv.Mat.fromScalar(200, 160, cv.MatType.CV_8UC1, cv.Scalar.all(128)))), 0);
-      // Later strokes win; a saved layer is the base for new ones.
-      final again = pipe.brushLayer(both, const [BrushStroke(keep: true, radius: 0.05, points: [0.5, 0.5, 0.52, 0.5])], 160, 200);
-      expect(at(again, 250, 204), greaterThan(0.95));
-      for (final m in [img, mask, both, undone, none, again]) {
-        m.dispose();
-      }
-    });
-
-    test('the tint is the share, light', () {
-      final (img, mask) = head();
-      final tint = pipe.personTint(img, mask, 0xFF2F80ED)!;
-      expect(tint.channels, 4);
-      expect(tint.atPixel(260, 200), [0xED, 0x80, 0x2F, 102]);
-      expect(tint.atPixel(20, 20)[3], lessThan(8));
-      for (final m in [img, mask, tint]) {
-        m.dispose();
-      }
     });
 
     test('head and shoulders: the face box 1.6× wide, 2.2× tall, inside the photo', () {

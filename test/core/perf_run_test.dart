@@ -23,7 +23,7 @@ void main() {
       expect(r, contains('+   0.8 s  p1  capture'));
       expect(r, contains('out waited 80ms, worker'));
       expect(r, isNot(contains('s      stream_frame')));
-      expect(RegExp(r'capture +2 +1720 +860 +900').hasMatch(r), isTrue, reason: r);
+      expect(RegExp('capture +2 +1720 +860 +900').hasMatch(r), isTrue, reason: r);
       expect(RegExp(r'stream_frame \(camera\) +1 +3').hasMatch(r), isTrue, reason: r);
     });
 

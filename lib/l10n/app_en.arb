@@ -910,12 +910,6 @@
   "photoEnhanceOffHint": "The photo as taken.",
   "photoEnhanceNaturalHint": "Fixes the colour of the light and the brightness. The face is never retouched.",
   "photoNotSeparated": "Couldn't separate the background. Try a plain wall and even light.",
-  "photoRefine": "Refine edges",
-  "photoRefineHint": "Paint with one finger. Pinch to zoom.",
-  "photoBrushKeep": "Keep",
-  "photoBrushRemove": "Remove",
-  "photoBrushSize": "Size",
-  "photoBrushReset": "Reset",
   "photoPreview": "Preview",
   "photoUpTo": "Up to {count} photos",
   "@photoUpTo": {
