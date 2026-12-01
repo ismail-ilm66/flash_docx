@@ -586,6 +586,7 @@
   "testRunCopied": "Times copied",
   "testRunShare": "Share full log",
   "testCopyLastRun": "Copy last scan times",
+  "testShareCrashLog": "Share crash log",
   "savedTo": "Saved to {folder}",
   "@savedTo": {
     "placeholders": {

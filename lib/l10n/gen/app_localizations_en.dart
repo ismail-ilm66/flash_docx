@@ -1122,6 +1122,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get testCopyLastRun => 'Copy last scan times';
 
   @override
+  String get testShareCrashLog => 'Share crash log';
+
+  @override
   String savedTo(String folder) {
     return 'Saved to $folder';
   }

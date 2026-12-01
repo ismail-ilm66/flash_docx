@@ -8,6 +8,7 @@ import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/perf/perf_run_dialog.dart';
+import 'package:flash_dox/core/services/device_profile.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -408,6 +409,18 @@ class _TestPanelState extends State<_TestPanel> {
               leading: const AppIcon(AppIcons.copy),
               onTap: () => PerfRunDialog.copy(context, run),
             ),
+          SheetAction(
+            label: l.testShareCrashLog,
+            leading: const AppIcon(AppIcons.share),
+            onTap: () async {
+              final text = await DeviceProfile.crashLog();
+              final perf = PerfLog.path;
+              if (text == null || perf == null) return;
+              final file = File('${File(perf).parent.path}/flashdox_crash_log.txt');
+              await file.writeAsString(text);
+              await getIt<ShareService>().shareFiles([file], subject: 'Flash Dox crash log');
+            },
+          ),
           SheetAction(
             label: l.testClearPerfLog,
             leading: const AppIcon(AppIcons.delete),

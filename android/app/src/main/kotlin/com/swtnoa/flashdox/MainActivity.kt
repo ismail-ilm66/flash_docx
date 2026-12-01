@@ -71,6 +71,13 @@ class MainActivity : FlutterActivity() {
                     } catch (e: Exception) {
                         result.success(null)
                     }
+                    // Test build: the phone's log for this app (all its runs
+                    // still in the log buffer, crashes included) and the last
+                    // Java crash, for a phone that can't be connected to adb.
+                    "crashLog" -> Thread {
+                        val text = crashLog()
+                        runOnUiThread { result.success(text) }
+                    }.start()
                     else -> result.notImplemented()
                 }
             }
@@ -211,7 +218,58 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        keepCrashes()
         pendingPaths = extractImages(intent)
+    }
+
+    /// Writes an uncaught Java/Kotlin crash to `last_crash.txt` before the
+    /// app closes (the system's handler still runs after it).
+    private fun keepCrashes() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        if (previous is CrashKeeper) return
+        Thread.setDefaultUncaughtExceptionHandler(CrashKeeper(File(filesDir, "last_crash.txt"), previous))
+    }
+
+    private class CrashKeeper(
+        private val file: File,
+        private val previous: Thread.UncaughtExceptionHandler?,
+    ) : Thread.UncaughtExceptionHandler {
+        override fun uncaughtException(t: Thread, e: Throwable) {
+            try {
+                file.writeText("${java.util.Date()} thread ${t.name}\n${android.util.Log.getStackTraceString(e)}")
+            } catch (_: Exception) {
+            }
+            previous?.uncaughtException(t, e)
+        }
+    }
+
+    private fun crashLog(): String {
+        val out = StringBuilder()
+        out.append("Phone: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}), Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ")
+        out.append("ABIs ${Build.SUPPORTED_ABIS.joinToString()}, build ${Build.DISPLAY}\n")
+        try {
+            val am = getSystemService(ActivityManager::class.java)
+            val info = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            out.append("RAM ${info.totalMem / (1 shl 20)} MB, free ${info.availMem / (1 shl 20)} MB, lowRam ${am.isLowRamDevice}\n")
+        } catch (_: Exception) {
+        }
+        val crash = File(filesDir, "last_crash.txt")
+        out.append("\n==== last Java crash\n")
+        out.append(if (crash.exists()) crash.readText() else "(none)\n")
+        for (buffer in listOf("crash", "main,system")) {
+            out.append("\n==== logcat -b $buffer\n")
+            try {
+                val p = ProcessBuilder("logcat", "-d", "-v", "threadtime", "-b", buffer, "-t", "6000")
+                    .redirectErrorStream(true)
+                    .start()
+                out.append(p.inputStream.bufferedReader().readText())
+                p.waitFor()
+            } catch (e: Exception) {
+                out.append("(logcat failed: $e)\n")
+            }
+        }
+        return out.toString()
     }
 
     override fun onNewIntent(intent: Intent) {

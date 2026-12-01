@@ -2056,6 +2056,12 @@ abstract class AppLocalizations {
   /// **'Copy last scan times'**
   String get testCopyLastRun;
 
+  /// No description provided for @testShareCrashLog.
+  ///
+  /// In en, this message translates to:
+  /// **'Share crash log'**
+  String get testShareCrashLog;
+
   /// No description provided for @savedTo.
   ///
   /// In en, this message translates to:

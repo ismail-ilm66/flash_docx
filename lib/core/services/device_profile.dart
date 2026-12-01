@@ -36,6 +36,19 @@ class DeviceProfile {
     }
   }
 
+  /// Test build: this app's lines from the phone's log (crashes of earlier
+  /// runs included) with the phone's make, Android version and RAM, for a
+  /// phone that can't be connected to a computer. Null where there is none.
+  static Future<String?> crashLog() async {
+    try {
+      return await _channel.invokeMethod<String>('crashLog');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   /// For tests.
   @visibleForTesting
   void debugSet({int? totalBytes, bool lowRam = false}) {
