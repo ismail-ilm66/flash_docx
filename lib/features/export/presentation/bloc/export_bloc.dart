@@ -46,6 +46,14 @@ class ExportPagesChanged extends ExportEvent {
   final Set<String> pageIds;
 }
 
+/// Round 11g, P0-32: after "Page N couldn't be enhanced": try again
+/// ([withoutFilter] false), or that page without its filter (true).
+class ExportFailedPageChosen extends ExportEvent {
+  const ExportFailedPageChosen(this.pageId, {required this.withoutFilter});
+  final String pageId;
+  final bool withoutFilter;
+}
+
 /// What a prepared export was made for: the options (without the file
 /// name) and the pages.
 typedef _JobKey = (ExportOptions, String);
@@ -231,6 +239,13 @@ class ExportBloc extends Bloc<ExportEvent, ExportState> {
       );
     });
     on<ExportRequested>(_onExport);
+    on<ExportFailedPageChosen>((e, emit) {
+      if (e.withoutFilter) _withoutFilter.add(e.pageId);
+      _job = null;
+      _jobKey = null;
+      emit(state.copyWith(status: const ExportIdle()));
+      _startPrep(emit);
+    });
     on<ExportPagesChanged>((e, emit) {
       final keep = [for (final p in state.all.sortedPages) if (e.pageIds.contains(p.id)) p];
       if (keep.isEmpty) return;
@@ -270,6 +285,9 @@ class ExportBloc extends Bloc<ExportEvent, ExportState> {
 
   Future<Either<Failure, PreparedExport>>? _job;
   _JobKey? _jobKey;
+
+  /// Pages the user chose to share without their filter after it failed.
+  final Set<String> _withoutFilter = {};
   CancelToken? _cancel;
 
   /// Round 10, P1-2: the format and layout last shared for this kind of
@@ -315,7 +333,7 @@ class ExportBloc extends Bloc<ExportEvent, ExportState> {
     Emitter<ExportState> emit,
   ) {
     final key = _keyOf(state.options);
-    final jobKey = (key, [for (final p in state.document.pages) p.id].join(','));
+    final jobKey = (key, [for (final p in state.document.pages) '${p.id}${_withoutFilter.contains(p.id) ? '~raw' : ''}'].join(','));
     if (jobKey == _jobKey && _job != null) return _job!;
     _cancel?.cancel();
     final token = _cancel = CancelToken();
@@ -330,6 +348,7 @@ class ExportBloc extends Bloc<ExportEvent, ExportState> {
       state.document,
       key,
       cancel: token,
+      withoutFilter: {..._withoutFilter},
       onStep: (done, total) {
         if (!isClosed) add(_PrepStep(jobKey, done, total));
       },
@@ -359,9 +378,12 @@ class ExportBloc extends Bloc<ExportEvent, ExportState> {
     // A previous job that failed (not just superseded) gets one fresh try;
     // a file that can't fit the size limit won't fit on a second try either.
     final failed = r.getLeft().toNullable();
+    // Round 11g, P0-32: a page that failed twice was already retried; the
+    // user is asked (the sheet shows the question).
     if (failed != null &&
         failed is! CancelledFailure &&
-        failed is! ShrinkFailure) {
+        failed is! ShrinkFailure &&
+        failed is! PageEnhanceFailure) {
       _job = null;
       r = await _startPrep(emit);
     }
@@ -384,7 +406,7 @@ class ExportBloc extends Bloc<ExportEvent, ExportState> {
     emit(
       out.fold(
         (f) => state.copyWith(
-          status: f is CancelledFailure ? const ExportIdle() : ExportFailed(f),
+          status: f is CancelledFailure || f is PageEnhanceFailure ? const ExportIdle() : ExportFailed(f),
         ),
         (_) => state.copyWith(status: ExportDone(e.target)),
       ),

@@ -87,7 +87,7 @@ class MainActivity : FlutterActivity() {
                         val am = getSystemService(ActivityManager::class.java)
                         val info = ActivityManager.MemoryInfo()
                         am.getMemoryInfo(info)
-                        result.success(mapOf("totalBytes" to info.totalMem, "lowRam" to am.isLowRamDevice))
+                        result.success(mapOf("totalBytes" to info.totalMem, "lowRam" to am.isLowRamDevice, "availBytes" to info.availMem))
                     } catch (e: Exception) {
                         result.success(null)
                     }

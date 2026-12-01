@@ -508,7 +508,15 @@
   "enhanceApplyAll": "Apply to all",
   "enhanceZoomIn": "Zoom in",
   "enhanceZoomOut": "Zoom out",
-  "sharePreparingPages": "Preparing… {done}/{total} pages",
+  "sharePageFailed": "Page {page} couldn't be enhanced",
+  "@sharePageFailed": {
+    "placeholders": {
+      "page": {"type": "int"}
+    }
+  },
+  "sharePageFailedBody": "Try again, or use this page without its filter.",
+  "sharePageWithoutFilter": "Use without filter",
+  "sharePreparingPages": "Enhancing page {done} of {total}…",
   "@sharePreparingPages": {
     "placeholders": {
       "done": {
@@ -581,6 +589,7 @@
   "testBentPages": "Bent-page flattening",
   "testFingers": "Finger detection",
   "testGrain": "Grain cleaner",
+  "testFailPage2": "Make page 2 fail (Share)",
   "testSharePerfLog": "Share performance log",
   "testClearPerfLog": "Clear performance log",
   "testRunTitle": "Scan timing",

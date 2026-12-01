@@ -251,7 +251,7 @@ extension GetItInjectableX on _i174.GetIt {
       ),
     );
     gh.lazySingleton<_i9005.ScanWarmer>(
-      () => _i9005.ScanWarmer(gh<_i9911.PageFinisher>()),
+      () => _i9005.ScanWarmer(gh<_i9911.PageFinisher>(), gh<_i743.DeviceProfile>()),
     );
     gh.lazySingleton<_i9008.ImportPipeline>(
       () => _i9008.ImportPipeline(

@@ -21,6 +21,22 @@ class DeviceProfile {
   /// Android's `isLowRamDevice`, or ≤ 3 GB of RAM.
   bool get isLowRam => _lowRamFlag || (_totalBytes != null && _totalBytes! <= lowRamBytes);
 
+  /// Round 11g, P0-33: a phone with 4 GB of RAM or less (a "4 GB" phone
+  /// reports ~3.6 GiB) gets the careful rules.
+  bool get atMost4GB => isLowRam || (_totalBytes != null && _totalBytes! <= 4 * 1024 * 1024 * 1024);
+
+  /// The RAM free right now (Android), or null.
+  Future<int?> freeBytes() async {
+    try {
+      final m = await _channel.invokeMapMethod<String, Object?>('memory');
+      return (m?['availBytes'] as num?)?.toInt();
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   Future<void> load() async {
     try {
       final m = await _channel.invokeMapMethod<String, Object?>('memory');

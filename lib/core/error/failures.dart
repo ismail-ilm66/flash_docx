@@ -44,6 +44,19 @@ class CancelledFailure extends Failure {
   const CancelledFailure([super.message]);
 }
 
+/// Round 11g, P0-32: page [page] (1-based) couldn't be enhanced, also on a
+/// second try at 1200 px. The user is asked: Retry, or that page without
+/// its filter. A page is never put in a file unfiltered without asking.
+class PageEnhanceFailure extends Failure {
+  const PageEnhanceFailure(this.page, this.pageId, [super.message]);
+
+  final int page;
+  final String pageId;
+
+  @override
+  List<Object?> get props => [page, pageId, message];
+}
+
 class OfflineFailure extends Failure {
   const OfflineFailure([super.message]);
 }

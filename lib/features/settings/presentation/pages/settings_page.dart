@@ -396,6 +396,7 @@ class _TestPanelState extends State<_TestPanel> {
           toggle(l.testBentPages, DebugSwitches.bentPages, (v) => DebugSwitches.bentPages = v),
           toggle(l.testFingers, DebugSwitches.fingers, (v) => DebugSwitches.fingers = v),
           toggle(l.testGrain, DebugSwitches.grain, (v) => DebugSwitches.grain = v),
+          toggle(l.testFailPage2, DebugSwitches.failPage2, (v) => DebugSwitches.failPage2 = v),
           const SizedBox(height: Space.x2),
           SheetAction(
             label: l.testSharePerfLog,

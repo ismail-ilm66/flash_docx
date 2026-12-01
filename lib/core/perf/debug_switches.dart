@@ -13,6 +13,10 @@ abstract final class DebugSwitches {
   /// The grain cleaner (`_despeckle_L`).
   static bool grain = true;
 
+  /// Round 11g, P0-32 (test only, off by default): page 2's export job
+  /// fails, to see the retry and the "couldn't be enhanced" question.
+  static bool failPage2 = false;
+
   static Map<String, bool> toMap() => {'liveOutline': liveOutline, 'bentPages': bentPages, 'fingers': fingers, 'grain': grain};
 
   /// In the worker isolate: the switches the main isolate sent.
@@ -30,6 +34,7 @@ abstract final class DebugSwitches {
       if (!bentPages) 'bent-page flattening',
       if (!fingers) 'finger detection',
       if (!grain) 'grain cleaner',
+      if (failPage2) 'page 2 fails (test)',
     ];
     return off.isEmpty ? 'all on' : '${off.join(', ')} off';
   }

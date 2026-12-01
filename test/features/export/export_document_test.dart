@@ -180,6 +180,60 @@ void main() {
     ),
   ).callCount;
 
+  group('round 11g, P0-32: never a silently unfiltered page', () {
+    void failFor(String id, {required RenderSize at}) {
+      when(
+        () => render.renderExportPage(
+          any(that: isA<ScanPage>().having((p) => p.id, 'id', id)),
+          size: at,
+          outputPath: any(named: 'outputPath'),
+          jpegQuality: any(named: 'jpegQuality'),
+          card: any(named: 'card'),
+        ),
+      ).thenThrow(StateError('out of memory'));
+    }
+
+    test('a failed page is tried again at 1200 px', () async {
+      failFor('p1', at: RenderSize.standard);
+      final r = await export.prepare(doc, const ExportOptions());
+      expect(r.isRight(), isTrue);
+      verify(
+        () => render.renderExportPage(
+          any(that: isA<ScanPage>().having((p) => p.id, 'id', 'p1')),
+          size: RenderSize.preview,
+          outputPath: any(named: 'outputPath'),
+          jpegQuality: any(named: 'jpegQuality'),
+          card: any(named: 'card'),
+        ),
+      ).called(1);
+    });
+
+    test('failing twice asks (PageEnhanceFailure); "without filter" then makes that page from the original', () async {
+      failFor('p1', at: RenderSize.standard);
+      failFor('p1', at: RenderSize.preview);
+      final r = await export.prepare(doc, const ExportOptions());
+      expect(r.getLeft().toNullable(), const PageEnhanceFailure(2, 'p1', 'Bad state: out of memory'));
+      clearInteractions(render);
+      when(
+        () => render.renderExportPage(
+          any(that: isA<ScanPage>().having((p) => p.edits.filter, 'filter', FilterType.original)),
+          size: any(named: 'size'),
+          outputPath: any(named: 'outputPath'),
+          jpegQuality: any(named: 'jpegQuality'),
+          card: any(named: 'card'),
+        ),
+      ).thenAnswer((inv) async {
+        final out = inv.namedArguments[#outputPath] as String;
+        File(out)
+          ..parent.createSync(recursive: true)
+          ..writeAsBytesSync([5]);
+        return out;
+      });
+      final again = await export.prepare(doc, const ExportOptions(), withoutFilter: {'p1'});
+      expect(again.isRight(), isTrue);
+    });
+  });
+
   test(
     'P0-4: page JPEGs are rendered once and reused for a new page size or JPG',
     () async {

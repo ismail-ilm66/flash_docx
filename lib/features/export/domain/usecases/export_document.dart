@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flash_dox/core/constants/sizes.dart';
 import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/extensions/string_ext.dart';
+import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
@@ -135,13 +136,19 @@ class ExportDocument {
     );
   }
 
+  /// [withoutFilter]: pages the user chose to share without their filter
+  /// after it failed (round 11g, P0-32).
   Future<Either<Failure, PreparedExport>> prepare(
     ScanDocument doc,
     ExportOptions options, {
     void Function(int done, int total)? onStep,
     CancelToken? cancel,
+    Set<String> withoutFilter = const {},
   }) async {
-    final pages = doc.sortedPages;
+    final pages = [
+      for (final pg in doc.sortedPages)
+        withoutFilter.contains(pg.id) ? pg.withEdits(pg.edits.copyWith(filter: FilterType.original)) : pg,
+    ];
     if (pages.isEmpty) return const Left(NotFoundFailure());
     final size = switch (options.quality) {
       ExportQuality.high => RenderSize.full,
@@ -250,6 +257,39 @@ class ExportDocument {
     final rendered = <String>[];
     final card = PageRenderService.isCard(doc.mode);
     final t = StepTimer('share prepare ${pages.length} pages ${options.format.name} ${options.quality.name}');
+    // Round 11g, P0-32: a page whose job fails is tried once more at 1200
+    // px; if that fails too the user is asked. Never silently unfiltered.
+    Future<String> enhanced(int i, ScanPage page, Future<String> Function() run) async {
+      void testFailure() {
+        if (DebugSwitches.failPage2 && i == 1) throw StateError('test switch: page 2 fails');
+      }
+
+      final key = _files.resultKey(page.originalPath, page.edits);
+      try {
+        testFailure();
+        return await run();
+      } on JobCancelled {
+        rethrow;
+      } on Object catch (e) {
+        PerfLog.page(page.id, key, 'failed', detail: '$e; retry at 1200 px');
+      }
+      try {
+        testFailure();
+        return await _render.renderExportPage(
+          page,
+          size: RenderSize.preview,
+          outputPath: p.join(staging, 'page_${i + 1}_retry.$imgExt'),
+          jpegQuality: jpegQ,
+          card: card,
+        );
+      } on JobCancelled {
+        rethrow;
+      } on Object catch (e) {
+        PerfLog.page(page.id, key, 'failed', detail: '$e; asking the user');
+        throw _PageFailed(i + 1, page.id, '$e');
+      }
+    }
+
     try {
       onStep?.call(0, total);
       for (final (i, page) in pages.indexed) {
@@ -258,12 +298,16 @@ class ExportDocument {
         var source = 'rendered';
         if (options.format == ExportFormat.png) {
           rendered.add(
-            await _render.renderExportPage(
+            await enhanced(
+              i,
               page,
-              size: size,
-              outputPath: p.join(staging, 'page_${i + 1}.png'),
-              jpegQuality: jpegQ,
-              card: card,
+              () => _render.renderExportPage(
+                page,
+                size: size,
+                outputPath: p.join(staging, 'page_${i + 1}.png'),
+                jpegQuality: jpegQ,
+                card: card,
+              ),
             ),
           );
           t.lap('page ${i + 1} rendered (queue + worker)');
@@ -276,6 +320,7 @@ class ExportDocument {
             sizeKey: size.name,
             jpegQuality: jpegQ,
           );
+          var out = cached;
           if (File(cached).existsSync()) {
             _touch(cached);
             source = 'cache';
@@ -284,24 +329,27 @@ class ExportDocument {
             source = 'warm-up render';
             t.lap('page ${i + 1} from the warm-up render');
           } else {
-            // Written under a temp name and renamed, so a cancelled or failed
-            // render never leaves half a JPEG in the cache.
-            final tmp = '${p.withoutExtension(cached)}.part.jpg';
-            await _render.renderExportPage(
-              page,
-              size: size,
-              outputPath: tmp,
-              jpegQuality: jpegQ,
-              card: card,
-            );
-            File(tmp).renameSync(cached);
-            await _files.pruneExportPages(doc.id, page.id, size.name, keep: cached);
+            out = await enhanced(i, page, () async {
+              // Written under a temp name and renamed, so a cancelled or
+              // failed render never leaves half a JPEG in the cache.
+              final tmp = '${p.withoutExtension(cached)}.part.jpg';
+              await _render.renderExportPage(
+                page,
+                size: size,
+                outputPath: tmp,
+                jpegQuality: jpegQ,
+                card: card,
+              );
+              File(tmp).renameSync(cached);
+              await _files.pruneExportPages(doc.id, page.id, size.name, keep: cached);
+              return cached;
+            });
             // Round 11h, P0-37: `finished` is the page's one result, copied;
             // `rendered` means it was filtered again (another size/quality).
-            source = _render.lastSource;
+            source = out == cached ? _render.lastSource : 'retried at 1200 px';
             t.lap('page ${i + 1} $source (queue + worker)');
           }
-          rendered.add(cached);
+          rendered.add(out);
         }
         PerfLog.step('export_page', pageSw.elapsedMilliseconds, page: i + 1, input: size.name, output: source, isolate: 'main');
         // A passport photo at the exact pixel size a form asks for.
@@ -321,6 +369,10 @@ class ExportDocument {
         }
         onStep?.call(i + 1, total);
       }
+    } on _PageFailed catch (e) {
+      return Left(PageEnhanceFailure(e.page, e.pageId, e.error));
+    } on JobCancelled {
+      return const Left(CancelledFailure());
     } catch (e) {
       return Left(ImageProcessingFailure(e.toString()));
     }
@@ -624,4 +676,12 @@ class ExportDocument {
 class _ShareManyFailed implements Exception {
   const _ShareManyFailed(this.failure);
   final Failure failure;
+}
+
+/// A page that failed twice (round 11g, P0-32).
+class _PageFailed implements Exception {
+  _PageFailed(this.page, this.pageId, this.error);
+  final int page;
+  final String pageId;
+  final String error;
 }

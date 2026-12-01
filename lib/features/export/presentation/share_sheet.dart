@@ -235,8 +235,13 @@ class _SharePanelState extends State<SharePanel> {
     final l = context.l10n;
     final c = context.colors;
     return BlocConsumer<ExportBloc, ExportState>(
-      listenWhen: (a, b) => a.status != b.status || a.document != b.document,
+      listenWhen: (a, b) => a.status != b.status || a.document != b.document || a.prep?.failure != b.prep?.failure,
       listener: (context, s) {
+        // Round 11g, P0-32: a page couldn't be enhanced (twice): ask.
+        if (s.prep?.failure case final PageEnhanceFailure f) {
+          unawaited(_askAboutPage(context, f));
+          return;
+        }
         // Other pages picked: the name's "(p. 3, 7)" changed.
         if (s.options.fileName != _name.text && s.status is ExportIdle) {
           _name.text = s.options.fileName;
@@ -354,7 +359,7 @@ class _SharePanelState extends State<SharePanel> {
                     ? l.sharePreparing
                     : ExportDocument.shrinks(s.document, o) && prep.done >= pageCount
                     ? l.shareShrinking
-                    : l.sharePreparingPages(prep.done.clamp(0, pageCount), pageCount),
+                    : l.sharePreparingPages((prep.done + 1).clamp(1, pageCount), pageCount),
                 style: context.text.bodySmall?.copyWith(color: c.muted),
               ),
               const SizedBox(height: Space.x3),
@@ -398,6 +403,26 @@ class _SharePanelState extends State<SharePanel> {
       },
     );
   }
+}
+
+/// Round 11g, P0-32: "Page 2 couldn't be enhanced. [Retry] [Use without
+/// filter]". Never an unfiltered page without asking.
+Future<void> _askAboutPage(BuildContext context, PageEnhanceFailure f) async {
+  final l = context.l10n;
+  final bloc = context.read<ExportBloc>();
+  final retry = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AppDialog(
+      title: l.sharePageFailed(f.page),
+      body: l.sharePageFailedBody,
+      primaryLabel: l.commonRetry,
+      onPrimary: () => Navigator.of(ctx).pop(true),
+      secondaryLabel: l.sharePageWithoutFilter,
+      onSecondary: () => Navigator.of(ctx).pop(false),
+    ),
+  );
+  bloc.add(ExportFailedPageChosen(f.pageId, withoutFilter: retry == false));
 }
 
 /// Max file size outcome above the buttons: the final size, a readability

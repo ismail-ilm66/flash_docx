@@ -1,4 +1,5 @@
 import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/services/device_profile.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/data/services/page_finisher.dart';
@@ -18,14 +19,30 @@ import 'package:injectable/injectable.dart';
 /// filter (another result key).
 @lazySingleton
 class ScanWarmer {
-  ScanWarmer(this._finisher);
+  ScanWarmer(this._finisher, [DeviceProfile? device]) : _device = device;
 
   final PageFinisher _finisher;
+  final DeviceProfile? _device;
+
+  /// Round 11g, P0-33: free RAM below which a phone with 4 GB or less makes
+  /// nothing ahead while the camera runs (Enhance makes those pages).
+  static const int minFreeWithCamera = 400 * 1024 * 1024;
+
+  /// The camera preview is running (set by the camera screen).
+  static bool cameraOpen = false;
 
   static bool cardMode(ScanMode m) => m != ScanMode.document && m != ScanMode.photo;
 
   Future<void> warm(ScanPage page, ScanMode mode) async {
     if (!PageFinisher.covers(page.edits)) return;
+    final device = _device;
+    if (cameraOpen && device != null && device.atMost4GB) {
+      final free = await device.freeBytes();
+      if (free != null && free < minFreeWithCamera) {
+        PerfLog.page(page.id, '-', 'skipped', detail: 'free RAM ${free >> 20} MB with the camera on; made on Enhance');
+        return;
+      }
+    }
     try {
       await _finisher.finish(page, card: cardMode(mode), priority: JobPriority.background);
     } on JobCancelled {

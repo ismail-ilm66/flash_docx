@@ -1774,10 +1774,28 @@ abstract class AppLocalizations {
   /// **'Zoom out'**
   String get enhanceZoomOut;
 
+  /// No description provided for @sharePageFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Page {page} couldn\'t be enhanced'**
+  String sharePageFailed(int page);
+
+  /// No description provided for @sharePageFailedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again, or use this page without its filter.'**
+  String get sharePageFailedBody;
+
+  /// No description provided for @sharePageWithoutFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Use without filter'**
+  String get sharePageWithoutFilter;
+
   /// No description provided for @sharePreparingPages.
   ///
   /// In en, this message translates to:
-  /// **'Preparing… {done}/{total} pages'**
+  /// **'Enhancing page {done} of {total}…'**
   String sharePreparingPages(int done, int total);
 
   /// No description provided for @homeTools.
@@ -2025,6 +2043,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Grain cleaner'**
   String get testGrain;
+
+  /// No description provided for @testFailPage2.
+  ///
+  /// In en, this message translates to:
+  /// **'Make page 2 fail (Share)'**
+  String get testFailPage2;
 
   /// No description provided for @testSharePerfLog.
   ///

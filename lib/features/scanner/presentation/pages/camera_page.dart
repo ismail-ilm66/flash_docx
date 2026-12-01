@@ -20,6 +20,7 @@ import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/documents/presentation/tools/tool_target.dart';
+import 'package:flash_dox/features/editor/data/services/scan_warmer.dart';
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/photo/presentation/photo_crop_page.dart';
 import 'package:flash_dox/features/scanner/data/device_orientation_tracker.dart';
@@ -493,6 +494,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         if (identical(_cam, photo)) return;
         _cam = photo;
         PerfLog.since('camera_tap', 'cam_init_end');
+        ScanWarmer.cameraOpen = true;
         WidgetsBinding.instance.addPostFrameCallback((_) async {
           if (!mounted || !identical(_cam, photo)) return;
           setState(() => _initializing = false);
@@ -695,6 +697,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   @override
   void dispose() {
     PerfLog.stopClock('camera_tap');
+    ScanWarmer.cameraOpen = false;
     WidgetsBinding.instance.removeObserver(this);
     _orientation.stop();
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
@@ -905,6 +908,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// background and the camera comes back on resume.
   Future<void> _shutDown({bool forGood = true}) async {
     if (forGood) _leaving = true;
+    ScanWarmer.cameraOpen = false;
     await _stopOutline();
     // Round 11i, P1-22: the camera is released before the next screen (or
     // the next camera) asks for it.

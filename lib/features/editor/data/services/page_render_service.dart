@@ -303,10 +303,12 @@ class PageRenderService {
     // page as it is (joined, moved up, if it's being made).
     final warm = _files.warmExportPath(page.id, page.originalPath, page.edits, sizeKey: size.name, jpegQuality: jpegQuality);
     final spec = _finisher.spec;
-    if (!File(warm).existsSync() && spec.size == size && spec.quality == jpegQuality) {
+    // The finished result is a JPEG: a PNG export is made as a PNG.
+    final jpeg = !outputPath.toLowerCase().endsWith('.png');
+    if (jpeg && !File(warm).existsSync() && spec.size == size && spec.quality == jpegQuality) {
       await _finisher.finish(page, card: card, priority: priority);
     }
-    if (File(warm).existsSync()) {
+    if (jpeg && File(warm).existsSync()) {
       File(outputPath).parent.createSync(recursive: true);
       await File(warm).copy(outputPath);
       lastSource = 'finished';

@@ -971,8 +971,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get enhanceZoomOut => 'Zoom out';
 
   @override
+  String sharePageFailed(int page) {
+    return 'Page $page couldn\'t be enhanced';
+  }
+
+  @override
+  String get sharePageFailedBody =>
+      'Try again, or use this page without its filter.';
+
+  @override
+  String get sharePageWithoutFilter => 'Use without filter';
+
+  @override
   String sharePreparingPages(int done, int total) {
-    return 'Preparing… $done/$total pages';
+    return 'Enhancing page $done of $total…';
   }
 
   @override
@@ -1105,6 +1117,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get testGrain => 'Grain cleaner';
+
+  @override
+  String get testFailPage2 => 'Make page 2 fail (Share)';
 
   @override
   String get testSharePerfLog => 'Share performance log';
