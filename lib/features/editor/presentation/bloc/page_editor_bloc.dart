@@ -59,7 +59,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     on<EditorStarted>(_onStarted);
     on<EditorPageSelected>(_onPageSelected);
     on<EditorCornerMoved>(_onCornerMoved);
-    on<EditorCornerDragEnded>((_, _) {});
+    on<EditorCornerDragEnded>(_onCornerDragEnded);
     on<EditorBlurryHidden>((e, emit) {
       emit(state.copyWith(blurryPages: {...state.blurryPages}..remove(e.pageId)));
     });
@@ -189,6 +189,9 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   @override
   Future<void> close() {
     _fingersUndoTimer?.cancel();
+    for (final t in _rewarmTimers.values) {
+      t.cancel();
+    }
     _prefetchCancel?.cancel();
     for (final t in _blurryTimers.values) {
       t.cancel();
@@ -312,6 +315,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   // Kirin 710 and can't be stopped once started, so renders for in-between
   // crops piled up (measured 15 Nov 2026). Enhance renders on Next.
   void _onCornerMoved(EditorCornerMoved e, Emitter<PageEditorState> emit) {
+    _noteDragStart();
     _updateCurrent(
       emit,
       (ed) {
@@ -331,7 +335,48 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     final q = e.quad.clamp01();
     // A bent, crossed or mirrored shape is rejected: the crop stays put.
     if (!q.isConvex || q.area < 0.01) return;
+    _noteDragStart();
     _updateCurrent(emit, (ed) => _placed(ed, q), preview: false);
+  }
+
+  /// The page's edits when the current corner or edge drag began.
+  PageEdits? _dragFrom;
+
+  void _noteDragStart() => _dragFrom ??= state.current?.edits;
+
+  /// Round 11i, P0-38: a touch that barely moved a corner (under 0.4 % of
+  /// the photo, e.g. a swipe that started on a handle) changes nothing, so
+  /// the page's finished result still fits. A real move: the page is
+  /// finished again in the background a moment later, not when Enhance
+  /// opens.
+  void _onCornerDragEnded(EditorCornerDragEnded e, Emitter<PageEditorState> emit) {
+    final from = _dragFrom;
+    _dragFrom = null;
+    final cur = state.current;
+    if (from == null || cur == null) return;
+    final a = from.crop ?? Quad.full();
+    final b = cur.edits.crop ?? Quad.full();
+    final moved = [(a.tl, b.tl), (a.tr, b.tr), (a.br, b.br), (a.bl, b.bl)].map((p) => p.$1.distanceTo(p.$2)).reduce(math.max);
+    if (moved < 0.004) {
+      _updateCurrent(emit, (_) => from, preview: false);
+      return;
+    }
+    PerfLog.step('adjust_edit', 0, page: state.index + 1, output: 'corners moved ${(moved * 100).toStringAsFixed(1)}%');
+    _rewarmSoon(state.current!);
+  }
+
+  final Map<String, Timer> _rewarmTimers = {};
+
+  /// Finishes [page] (as it is in a moment) on the background lane after
+  /// the user stops editing it, so Enhance finds it done.
+  void _rewarmSoon(ScanPage page) {
+    _rewarmTimers[page.id]?.cancel();
+    _rewarmTimers[page.id] = Timer(const Duration(milliseconds: 1500), () {
+      _rewarmTimers.remove(page.id);
+      final now = state.pages.where((p) => p.id == page.id).firstOrNull;
+      if (isClosed || now == null || !PageFinisher.covers(now.edits)) return;
+      _finisher.finish(now, card: _card).then((_) {}, onError: (Object _) {}).ignore();
+    });
   }
 
   /// Round 11: corners the user placed are kept exactly by the bent-page
@@ -377,10 +422,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   ) async {
     final cur = state.current;
     if (cur == null) return;
-    final outputs = {
-      for (final f in FilterType.values)
-        f: _files.stripPath(cur.id, cur.originalPath, cur.edits, f),
-    };
+    final outputs = _stripOutputs(cur);
     final key = outputs[FilterType.original]!;
     if (state.filterThumbs[cur.id]?[FilterType.original] == key ||
         !_thumbsInFlight.add(key)) {
@@ -391,14 +433,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
       final look = _lookDone;
       if (look != null && !look.isCompleted) await look.future;
       if (!outputs.values.every((p) => File(p).existsSync())) {
-        // Round 11d, P0-24: from the 1000 px work copy when it's there
-        // (same upright photo), cut to 240 px; never the camera file.
-        final work = _files.basePreviewPath(cur.id, cur.originalPath);
-        await _processor.renderFilterStrip(
-          File(work).existsSync() ? work : cur.originalPath,
-          cur.edits,
-          outputs: outputs,
-        );
+        await _renderStrip(cur, outputs, priority: JobPriority.interactive);
       }
       if (!isClosed) {
         emit(
@@ -414,11 +449,36 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     }
   }
 
+  /// Round 11i, P0-39: [p]'s six filter thumbnails from its cleaned 1200 px
+  /// copy (made with the page's one finished run; for an Original page,
+  /// made for this). Made once per crop: a page change finds them on disk.
+  Future<void> _renderStrip(ScanPage p, Map<FilterType, String> outputs, {required JobPriority priority}) async {
+    final preview = _bases.previewPath(p, card: _card);
+    if (!File(preview).existsSync()) await _bases.ensure(p, card: _card, priority: priority);
+    final raw = state.quickFor(p);
+    await _processor.renderFilterStrip(
+      preview,
+      rawPath: raw != null && File(raw).existsSync() ? raw : null,
+      outputs: outputs,
+      priority: priority,
+    );
+  }
+
+  Map<FilterType, String> _stripOutputs(ScanPage p) => {
+    for (final f in FilterType.values) f: _files.stripPath(p.id, p.originalPath, p.edits, f),
+  };
+
   void _onRotated(EditorRotated e, Emitter<PageEditorState> emit) {
     _updateCurrent(
       emit,
       (ed) => _withoutFingerMask(e.clockwise ? ed.rotateRight() : ed.rotateLeft()),
     );
+    final cur = state.current;
+    if (cur == null) return;
+    // Round 11i, P0-38: logged, so a run shows why a page was redone; the
+    // finished result is turned, not made again.
+    PerfLog.step('adjust_edit', 0, page: state.index + 1, output: 'turned to ${cur.edits.normalizedTurns}');
+    if (!_onEnhance) _rewarmSoon(cur);
   }
 
   Future<void> _onAutoEdges(
@@ -662,11 +722,13 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     await _prefetchNeighbours(emit);
   }
 
-  /// The filtered look of [cur] (round 6, P0-2):
-  /// 1. already on disk (a filter shown before): at once;
-  /// 2. the page's cleaned base is ready: the filter on its preview copy;
-  /// 3. otherwise an instant image (quick bilateral clean-up + filter) right
-  ///    away, then the cleaned base (queued first), then 2.
+  /// The filtered look of [cur] (round 11i, P0-39):
+  /// 1. finished (made while shooting or by the prefetch) or shown before:
+  ///    from disk at once, no filter work;
+  /// 2. the page's cleaned base is ready (a filter tap): one 1200 px run of
+  ///    the filter on its preview copy, now; the full run follows later;
+  /// 3. otherwise the page's crop stays on screen ("Enhancing…") while its
+  ///    one full run is moved to the front; Enhance shows its 1200 px copy.
   /// False when superseded or failed.
   Future<bool> _showCurrent(
     ScanPage cur,
@@ -697,33 +759,24 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
         sw.lap('look (queue + worker)');
       } else {
         final preview = _bases.previewPath(cur, card: _card);
-        if (!File(preview).existsSync()) {
-          final instant = _files.instantLookPath(cur.id, cur.originalPath, cur.edits);
-          if (!File(instant).existsSync()) {
-            await _processor.renderInstantLook(
-              cur.originalPath,
-              cur.edits,
-              workPath: _files.workPath(cur.id, cur.originalPath, cur.edits),
-              outputPath: instant,
-              cancel: token,
-            );
+        if (File(preview).existsSync()) {
+          out = await _renderLookFromClean(cur, cancel: token);
+          sw.lap('look from cleaned base (queue + worker)');
+        } else {
+          // Its crop at once (Adjust edges made it), under "Enhancing…".
+          if (state.quickFor(cur) == null) {
+            try {
+              final q = await _previews.quick(cur);
+              if (!isClosed) emit(_withQuick(cur, q));
+            } on Object catch (err) {
+              debugPrint('[editor] quick preview: $err');
+            }
           }
+          final done = await _finisher.finish(cur, card: _card, priority: JobPriority.interactive);
           if (isClosed) return false;
-          emit(state.copyWith(enhancePreviews: {...state.enhancePreviews, PageEditorState._instantKey(cur): instant}));
-          sw.lap('instant image (queue + worker)');
-          debugPrint('[perf] enhance first image in ${sw.elapsedMs} ms');
-          // Round 11b, P0-19: the fingers outline and chip come with the
-          // first image: found on the same 1200 px work image, queued
-          // before the cleaned base.
-          add(EditorFingersRequested(cur.id));
-          await Future<void>.delayed(Duration.zero);
-          if (isClosed) return false;
-          await _bases.ensure(cur, card: _card, priority: JobPriority.interactive);
-          if (isClosed) return false;
-          sw.lap('cleaned base (queue + worker)');
+          sw.lap('finished (queue + worker)');
+          out = done.look ?? await _renderLookFromClean(cur, cancel: token);
         }
-        out = await _renderLookFromClean(cur, cancel: token);
-        sw.lap('look from cleaned base (queue + worker)');
       }
       if (isClosed) return false;
       _addLook(emit, cur, key, out);
@@ -785,6 +838,12 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
         // pipeline-ahead, the viewer and Share; Enhance shows its 1200 px
         // copy. Not stopped by a new request here (others may wait for it).
         final done = await _finisher.finish(p, card: _card);
+        // Round 11i, P0-39: its filter thumbnails too, so moving to it runs
+        // nothing.
+        final strip = _stripOutputs(p);
+        if (!token.isCancelled && !isClosed && !strip.values.every((f) => File(f).existsSync())) {
+          await _renderStrip(p, strip, priority: JobPriority.background);
+        }
         if (!neighbour || token.isCancelled || isClosed) continue;
         final key = PageEditorState._previewKey(p);
         if (state.enhancePreviews.containsKey(key) || done.look == null) continue;

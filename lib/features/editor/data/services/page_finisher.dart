@@ -11,6 +11,7 @@ import 'package:flash_dox/features/editor/data/services/clean_base_service.dart'
 import 'package:flash_dox/features/editor/data/services/preview_cache.dart';
 import 'package:flash_dox/features/editor/domain/entities/render_size.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
+import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 
 /// One finished page: the export JPEG, its 240 px thumbnail and (when the
@@ -96,7 +97,12 @@ class PageFinisher {
       if (done != null) return done;
       var job = _jobs[out];
       if (job == null) {
-        job = _start(page, out, card: card, priority: lane);
+        final turned = _turnedFrom(page);
+        if (turned != null) {
+          final done = await _turned(page, turned, lane);
+          if (done != null) return done;
+        }
+        job = _jobs[out] ?? _start(page, out, card: card, priority: lane);
       } else if (lane == JobPriority.interactive && job.priority == JobPriority.background) {
         // Leaves the queue at once if it hasn't started (one already on
         // the worker just finishes); the loop queues it again on the
@@ -112,6 +118,38 @@ class PageFinisher {
         lane = JobPriority.interactive;
       }
     }
+  }
+
+  /// Round 11i, P0-38: [page] was only turned on Adjust edges (same crop,
+  /// look and sliders) since its result was finished: that result, turned,
+  /// is this one. No second warp, clean-up or filter run.
+  ({ScanPage before, FinishedPage done, int turns})? _turnedFrom(ScanPage page) {
+    final e = page.edits;
+    for (var d = 1; d < 4; d++) {
+      final before = page.withEdits(e.copyWith(quarterTurns: e.normalizedTurns - d));
+      final done = ready(before);
+      if (done != null) return (before: before, done: done, turns: d);
+    }
+    return null;
+  }
+
+  Future<FinishedPage?> _turned(ScanPage page, ({ScanPage before, FinishedPage done, int turns}) from, JobPriority priority) async {
+    final (:before, :done, turns: d) = from;
+    final e = page.edits;
+    final look = PreviewCache.lookCovers(e) ? _files.lookPath(page.id, page.originalPath, e) : null;
+    final key = _files.resultKey(page.originalPath, e);
+    try {
+      await _processor.turnImages({done.export: exportPath(page)}, turns: d, jpegQuality: spec.quality, priority: priority);
+      await _processor.turnImages({
+        done.thumb: thumbPath(page),
+        if (look != null && done.look != null) done.look!: look,
+      }, turns: d, jpegQuality: Limits.displayJpegQuality, priority: priority);
+    } on Object catch (err) {
+      debugPrint('[finish] turn ${page.id}: $err');
+      return null;
+    }
+    PerfLog.page(page.id, key, 'finished', detail: 'turned $d from ${_files.resultKey(page.originalPath, before.edits)}');
+    return ready(page);
   }
 
   _FinishJob _start(ScanPage page, String out, {required bool card, required JobPriority priority}) {
@@ -131,7 +169,17 @@ class PageFinisher {
     final s = spec;
     late final _FinishJob job;
     Future<FinishedPage> run() async {
-      PerfLog.page(page.id, key, 'queued', detail: '${priority == JobPriority.interactive ? 'now' : 'later'} ${s.size.name}');
+      // Round 11i, P0-38: what the key was made from, so a log shows why a
+      // page was made again.
+      final e = page.edits;
+      PerfLog.page(
+        page.id,
+        key,
+        'queued',
+        detail: '${priority == JobPriority.interactive ? 'now' : 'later'} ${s.size.name} '
+            'filter=${e.filter.name} turns=${e.normalizedTurns}${e.cornersFixed ? ' fixed' : ''} '
+            'crop=${FileStore.stableKey('${e.crop?.toJson()}').substring(0, 6)}${e.hasSliders ? ' sliders' : ''}${e.fingersRemoved ? ' nofingers' : ''}',
+      );
       final base = await _bases.ensure(page, card: card, longEdge: _baseEdge, priority: priority);
       if (cancel.isCancelled) throw const JobCancelled();
       PerfLog.page(page.id, key, 'base');

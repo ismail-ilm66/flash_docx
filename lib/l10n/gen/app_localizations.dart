@@ -430,6 +430,12 @@ abstract class AppLocalizations {
   /// **'Reset'**
   String get enhanceReset;
 
+  /// No description provided for @enhanceEnhancing.
+  ///
+  /// In en, this message translates to:
+  /// **'Enhancing…'**
+  String get enhanceEnhancing;
+
   /// No description provided for @filterOriginal.
   ///
   /// In en, this message translates to:

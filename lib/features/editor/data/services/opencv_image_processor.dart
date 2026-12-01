@@ -140,21 +140,6 @@ class OpenCvImageProcessor implements ImageProcessor {
   );
 
   @override
-  Future<String> renderInstantLook(
-    String originalPath,
-    PageEdits edits, {
-    required String workPath,
-    required String outputPath,
-    CancelToken? cancel,
-  }) => _runner.run(
-    instantLookInIsolate,
-    LookMsg(originalPath, edits, workPath, outputPath),
-    debugLabel: 'instantLook',
-    priority: JobPriority.interactive,
-    cancel: cancel,
-  );
-
-  @override
   Future<String> renderLookFromClean(
     String cleanPreviewPath,
     PageEdits edits, {
@@ -333,6 +318,14 @@ class OpenCvImageProcessor implements ImageProcessor {
   }) => _runner.run(footerInIsolate, (src, footerPng, outputPath, jpegQuality), debugLabel: 'footer');
 
   @override
+  Future<void> turnImages(
+    Map<String, String> files, {
+    required int turns,
+    required int jpegQuality,
+    JobPriority priority = JobPriority.background,
+  }) => _runner.run(turnInIsolate, (files, turns, jpegQuality), debugLabel: 'turn', priority: priority);
+
+  @override
   Future<void> writeGrayImage(Uint8List data, int width, int height, String outputPath) =>
       _runner.run(grayInIsolate, (data, width, height, outputPath), debugLabel: 'mask', priority: JobPriority.interactive);
 
@@ -393,15 +386,18 @@ class OpenCvImageProcessor implements ImageProcessor {
 
   @override
   Future<void> renderFilterStrip(
-    String originalPath,
-    PageEdits edits, {
+    String cleanPreviewPath, {
     required Map<FilterType, String> outputs,
+    String? rawPath,
+    JobPriority priority = JobPriority.interactive,
+    CancelToken? cancel,
   }) {
     return _runner.run(
       stripInIsolate,
-      StripMsg(originalPath, edits, outputs),
+      StripMsg(cleanPreviewPath, rawPath, outputs),
       debugLabel: 'strip',
-      priority: JobPriority.interactive,
+      priority: priority,
+      cancel: cancel,
     );
   }
 
@@ -691,7 +687,7 @@ class CleanBaseMsg {
 void _writeBaseAtomic(cv.Mat img, String path) {
   File(path).parent.createSync(recursive: true);
   final tmp = '$path.part.jpg';
-  pipe.writeJpeg(img, tmp, quality: 95);
+  pipe.writeJpeg(img, tmp, quality: Limits.cleanBaseJpegQuality);
   File(tmp).renameSync(path);
 }
 
@@ -726,27 +722,6 @@ List<List<Pt>>? fingersInIsolate(LookMsg m) {
   final out = pipe.findFingersOnPage(m.path, m.edits, workPath: m.workPath, previewLongEdge: RenderPx.previewLongEdge, maskOut: m.out, timer: t);
   t.report();
   return out;
-}
-
-String instantLookInIsolate(LookMsg m) {
-  final t = StepTimer('enhance instant ${m.edits.filter.name}');
-  final out = pipe.renderInstantLook(
-    m.path,
-    m.edits,
-    workPath: m.workPath,
-    previewLongEdge: RenderPx.previewLongEdge,
-    timer: t,
-  );
-  try {
-    File(m.out).parent.createSync(recursive: true);
-    pipe.writeJpeg(out, m.out, quality: 85);
-    t
-      ..lap('encode JPEG')
-      ..report();
-    return m.out;
-  } finally {
-    out.dispose();
-  }
 }
 
 String lookFromCleanInIsolate(LookMsg m) {
@@ -1030,6 +1005,28 @@ String footerInIsolate((String, String, String, int) m) {
 
 void grayInIsolate((Uint8List, int, int, String) m) => pipe.writeGray(m.$1, m.$2, m.$3, m.$4);
 
+/// See [ImageProcessor.turnImages]. Each target is written under a temp
+/// name and renamed, so a half-written file is never found by its name.
+void turnInIsolate((Map<String, String>, int, int) m) {
+  for (final MapEntry(key: src, value: out) in m.$1.entries) {
+    final img = cv.imread(src, flags: cv.IMREAD_COLOR);
+    if (img.isEmpty) {
+      img.dispose();
+      throw StateError('Could not read $src');
+    }
+    final turned = pipe.rotateQuarterTurns(img, m.$2);
+    try {
+      File(out).parent.createSync(recursive: true);
+      final tmp = '$out.part.jpg';
+      pipe.writeJpeg(turned, tmp, quality: m.$3);
+      File(tmp).renameSync(out);
+    } finally {
+      pipe.disposeUnless(img, turned);
+      turned.dispose();
+    }
+  }
+}
+
 /// An 8-bit gray image at [path], or null (none, or unreadable).
 cv.Mat? _readGray(String? path) {
   if (path == null) return null;
@@ -1150,27 +1147,40 @@ ShrinkOutcome shrinkInIsolate(ShrinkMsg m) {
 }
 
 class StripMsg {
-  const StripMsg(this.path, this.edits, this.outputs);
-  final String path;
-  final PageEdits edits;
+  const StripMsg(this.cleanPreview, this.raw, this.outputs);
+  final String cleanPreview;
+  final String? raw;
   final Map<FilterType, String> outputs;
 }
 
-/// Round 11d, P0-24: from a 240 px copy of the page (callers pass the
-/// 1000 px work copy, not the camera photo).
+/// Round 11i, P0-39: the six thumbnails from a 240 px copy of the page's
+/// cleaned preview (already warped, turned and cleaned): each filter's own
+/// steps only. Written under a temp name and renamed, so a half-written
+/// thumbnail is never shown.
 void stripInIsolate(StripMsg m) {
-  final img = pipe.readUprightAtMost(m.path, 640);
-  final small = pipe.cropAndRotate(img, m.edits, maxLongEdge: 240);
-  pipe.disposeUnless(img, small);
+  cv.Mat at240(String path) {
+    final img = pipe.readUprightAtMost(path, RenderPx.thumbLongEdge);
+    final small = pipe.fitLongEdge(img, RenderPx.thumbLongEdge);
+    pipe.disposeUnless(img, small);
+    return small;
+  }
+
+  final small = at240(m.cleanPreview);
+  final raw = m.raw == null ? null : at240(m.raw!);
   try {
     for (final MapEntry(key: f, value: out) in m.outputs.entries) {
-      final r = pipe.applyFilter(small, f);
+      final r = f == FilterType.original
+          ? (raw ?? small).clone()
+          : pipe.applyFilterFromClean(small, f, cacheKey: '${m.cleanPreview}@strip');
       File(out).parent.createSync(recursive: true);
-      pipe.writeJpeg(r, out, quality: 80);
+      final tmp = '$out.part.jpg';
+      pipe.writeJpeg(r, tmp, quality: 80);
+      File(tmp).renameSync(out);
       r.dispose();
     }
   } finally {
     small.dispose();
+    raw?.dispose();
   }
 }
 

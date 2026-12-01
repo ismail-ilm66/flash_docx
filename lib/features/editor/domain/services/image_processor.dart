@@ -79,17 +79,6 @@ abstract interface class ImageProcessor {
     CancelToken? cancel,
   });
 
-  /// Enhance's first image while the cleaned base is being made: the
-  /// preview-size page with a quick bilateral clean-up and the filter.
-  /// Interactive lane.
-  Future<String> renderInstantLook(
-    String originalPath,
-    PageEdits edits, {
-    required String workPath,
-    required String outputPath,
-    CancelToken? cancel,
-  });
-
   /// Enhance's image from the cleaned base's preview copy; [autoPath]
   /// caches the Auto result Colour Boost and Grayscale build on.
   Future<String> renderLookFromClean(
@@ -219,6 +208,16 @@ abstract interface class ImageProcessor {
     int jpegQuality = 92,
   });
 
+  /// Round 11i, P0-38: each `source → target` JPEG turned [turns] quarter
+  /// turns clockwise, at [jpegQuality]: a page that was only turned reuses
+  /// its finished result instead of a second warp, clean-up and filter.
+  Future<void> turnImages(
+    Map<String, String> files, {
+    required int turns,
+    required int jpegQuality,
+    JobPriority priority = JobPriority.background,
+  });
+
   /// Writes 8-bit gray pixels as a PNG (a segmentation mask).
   Future<void> writeGrayImage(Uint8List data, int width, int height, String outputPath);
 
@@ -260,11 +259,17 @@ abstract interface class ImageProcessor {
   /// ink is found.
   Future<String> signatureFromPhoto(String photo, {required String outputPath, CaptureMeta? capture});
 
-  /// All six filter thumbnails for one page in one job (160 px, P0-4).
+  /// All six filter thumbnails for one page in one job (240 px). Round
+  /// 11i, P0-39: from the page's cleaned 1200 px copy ([cleanPreviewPath]):
+  /// no warp and no second clean-up, only each filter's own steps; the
+  /// Original thumbnail from [rawPath] (the crop-only placeholder) when
+  /// given.
   Future<void> renderFilterStrip(
-    String originalPath,
-    PageEdits edits, {
+    String cleanPreviewPath, {
     required Map<FilterType, String> outputs,
+    String? rawPath,
+    JobPriority priority = JobPriority.interactive,
+    CancelToken? cancel,
   });
 
   /// The fast placeholder (P0-4): crop + rotate only, 600 px, no filter,

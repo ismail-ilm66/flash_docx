@@ -4636,7 +4636,16 @@ IngestReport ingest({
   try {
     File(previewOut).parent.createSync(recursive: true);
     writeJpeg(preview, previewOut, quality: 85);
-    PerfLog.step('work_copy', sw.elapsedMilliseconds, page: perfPage, input: '${img.cols * scale}x${img.rows * scale}', output: '${preview.cols}x${preview.rows}', isolate: 'worker');
+    // Round 11i, P1-21: the photo's size, and the size it was decoded at
+    // (1/2, 1/4 or 1/8 straight from the JPEG, never in full).
+    PerfLog.step(
+      'work_copy',
+      sw.elapsedMilliseconds,
+      page: perfPage,
+      input: '${img.cols * scale}x${img.rows * scale} decoded=${img.cols}x${img.rows}${scale > 1 ? ' reduced=$scale' : ''}',
+      output: '${preview.cols}x${preview.rows}',
+      isolate: 'worker',
+    );
     sw.reset();
     // Round 11h, P0-37: a document page whose live outline was steady at
     // the shutter starts from those corners and only refines them; the
@@ -4828,28 +4837,6 @@ List<List<Pt>>? findFingersOnPage(
   }
 }
 
-/// Round 6, P0-2: Enhance's first image, before the page's cleaned base is
-/// ready. The work image with the reference's instant bilateral clean-up
-/// ([denoisePreview]) and the filter. Never the raw photo (except for the
-/// `original` filter, which is the raw page by definition).
-cv.Mat _renderInstantLook(
-  String originalPath,
-  PageEdits edits, {
-  required String workPath,
-  required int previewLongEdge,
-  StepTimer? timer,
-}) {
-  final work = _workImage(originalPath, edits, workPath, previewLongEdge, timer);
-  if (edits.filter == FilterType.original) return work;
-  final quick = denoisePreview(work);
-  work.dispose();
-  timer?.lap('quick clean-up');
-  final out = applyFilterFromClean(quick, edits.filter, cacheKey: '$workPath#instant');
-  quick.dispose();
-  timer?.lap('filter ${edits.filter.name}');
-  return out;
-}
-
 /// Round 6, P0-2: Enhance's image once the cleaned base exists, from its
 /// preview-size copy ([cleanPreviewPath]). The Auto result is cached at
 /// [autoPath], so Colour Boost and Grayscale only add their last step.
@@ -4892,19 +4879,6 @@ cv.Mat renderLook(
 }) =>
     _finishLook(
       _renderLook(originalPath, edits, workPath: workPath, previewLongEdge: previewLongEdge, autoBasePath: autoBasePath, timer: timer),
-      edits,
-    );
-
-/// See [renderLook].
-cv.Mat renderInstantLook(
-  String originalPath,
-  PageEdits edits, {
-  required String workPath,
-  required int previewLongEdge,
-  StepTimer? timer,
-}) =>
-    _finishLook(
-      _renderInstantLook(originalPath, edits, workPath: workPath, previewLongEdge: previewLongEdge, timer: timer),
       edits,
     );
 

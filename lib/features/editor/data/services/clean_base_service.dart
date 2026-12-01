@@ -76,7 +76,9 @@ class CleanBaseService {
       if (File(out).existsSync()) return out;
       var job = _jobs[out];
       if (job == null) {
-        job = _start(page, out, size, card: card, priority: lane);
+        final turned = _turnedFrom(page, size, card: card);
+        if (turned != null && await _turn(turned, page, out, card: card, priority: lane)) return out;
+        job = _jobs[out] ?? _start(page, out, size, card: card, priority: lane);
       } else if (lane == JobPriority.interactive && job.priority == JobPriority.background) {
         // Leaves the queue at once if it hasn't started; the loop then
         // queues it again on the interactive lane.
@@ -92,6 +94,39 @@ class CleanBaseService {
         // the others join that.
         lane = JobPriority.interactive;
       }
+    }
+  }
+
+  /// Round 11i, P0-38: the page was only turned on Adjust edges since its
+  /// base was made: the base and its preview copy, turned.
+  ({String base, String preview, int turns})? _turnedFrom(ScanPage page, int size, {required bool card}) {
+    final e = page.edits;
+    for (var d = 1; d < 4; d++) {
+      final before = page.withEdits(e.copyWith(quarterTurns: e.normalizedTurns - d));
+      final base = basePath(before, card: card, longEdge: size);
+      final preview = previewPath(before, card: card);
+      if (File(base).existsSync() && File(preview).existsSync()) return (base: base, preview: preview, turns: d);
+    }
+    return null;
+  }
+
+  Future<bool> _turn(
+    ({String base, String preview, int turns}) from,
+    ScanPage page,
+    String out, {
+    required bool card,
+    required JobPriority priority,
+  }) async {
+    try {
+      await _processor.turnImages(
+        {from.base: out, from.preview: previewPath(page, card: card)},
+        turns: from.turns,
+        jpegQuality: Limits.cleanBaseJpegQuality,
+        priority: priority,
+      );
+      return true;
+    } on Object {
+      return false;
     }
   }
 

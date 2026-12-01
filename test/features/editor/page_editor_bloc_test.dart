@@ -62,6 +62,8 @@ void main() {
 
   /// Cleaned-base jobs started.
   late int cleanJobs;
+  late int finishJobs;
+  late int turnJobs;
 
   setUpAll(() {
     registerFallbackValue(const PageEdits());
@@ -89,9 +91,52 @@ void main() {
       return out;
     }
 
+    finishJobs = 0;
     when(
-      () => proc.renderInstantLook(any(), any(), workPath: any(named: 'workPath'), outputPath: any(named: 'outputPath'), cancel: any(named: 'cancel')),
-    ).thenAnswer((inv) async => write(inv));
+      () => proc.renderFinished(
+        any(),
+        any(),
+        longEdge: any(named: 'longEdge'),
+        jpegQuality: any(named: 'jpegQuality'),
+        exportOut: any(named: 'exportOut'),
+        thumbOut: any(named: 'thumbOut'),
+        lookOut: any(named: 'lookOut'),
+        priority: any(named: 'priority'),
+        cancel: any(named: 'cancel'),
+        pageId: any(named: 'pageId'),
+      ),
+    ).thenAnswer((inv) async {
+      finishJobs++;
+      write(inv, #thumbOut);
+      if (inv.namedArguments[#lookOut] != null) write(inv, #lookOut);
+      return write(inv, #exportOut);
+    });
+    when(
+      () => proc.turnImages(any(), turns: any(named: 'turns'), jpegQuality: any(named: 'jpegQuality'), priority: any(named: 'priority')),
+    ).thenAnswer((inv) async {
+      turnJobs++;
+      for (final out in (inv.positionalArguments[0] as Map<String, String>).values) {
+        File(out)
+          ..parent.createSync(recursive: true)
+          ..writeAsBytesSync([1]);
+      }
+    });
+    turnJobs = 0;
+    when(
+      () => proc.renderFilterStrip(
+        any(),
+        outputs: any(named: 'outputs'),
+        rawPath: any(named: 'rawPath'),
+        priority: any(named: 'priority'),
+        cancel: any(named: 'cancel'),
+      ),
+    ).thenAnswer((inv) async {
+      for (final out in (inv.namedArguments[#outputs] as Map<FilterType, String>).values) {
+        File(out)
+          ..parent.createSync(recursive: true)
+          ..writeAsBytesSync([1]);
+      }
+    });
     when(
       () => proc.renderLookFromClean(
         any(),
@@ -420,7 +465,7 @@ void main() {
       await settle();
       await enhance(bloc);
       final oldLook = bloc.state.shownPreview;
-      expect(oldLook, files.quickLookPath(page.id, page.originalPath, page.edits));
+      expect(oldLook, files.lookPath(page.id, page.originalPath, page.edits), reason: 'its finished result');
       // Back to Adjust edges; the new crop's cleaned base never finishes.
       bloc.add(const EditorEnhanceClosed());
       when(
@@ -446,31 +491,27 @@ void main() {
       verifyNever(() => proc.renderQuick(any(), any(), outputPath: any(named: 'outputPath'), priority: any(named: 'priority')));
       await enhance(bloc);
       final cur = bloc.state.current!;
-      expect(
-        bloc.state.shownPreview,
-        files.instantLookPath(cur.id, cur.originalPath, cur.edits),
-        reason: "the new crop's instant image, not the old crop's look",
-      );
+      expect(bloc.state.shownPreview, isNull, reason: "not the old crop's look");
+      expect(bloc.state.quickFor(cur), files.quickPath(cur.id, cur.originalPath, cur.edits), reason: 'the new crop, under "Enhancing…"');
+      expect(bloc.state.rendering, isTrue);
       await bloc.close();
     },
   );
 
-  test('round 6, P0-2: Adjust edges makes no look and no cleaned base', () async {
+  test('round 6, P0-2: Adjust edges makes no look and no cleaned base while editing', () async {
     final bloc = build();
     await settle();
     bloc.add(const EditorRotated(clockwise: true));
     await settle();
     expect(cleanJobs, 0);
-    verifyNever(
-      () => proc.renderInstantLook(any(), any(), workPath: any(named: 'workPath'), outputPath: any(named: 'outputPath'), cancel: any(named: 'cancel')),
-    );
+    expect(finishJobs, 0);
     verifyLooks(0);
     expect(bloc.state.quickPreviews[page.id], isNotNull, reason: 'the strip still gets its placeholder');
     await bloc.close();
   });
 
   test(
-    'round 6, P0-2: Enhance shows an instant cleaned image, then the look from the cleaned base',
+    'round 11i, P0-39: Enhance shows the crop under "Enhancing…", then the finished result; a filter tap runs once on the cleaned preview',
     () async {
       final release = Completer<void>();
       when(
@@ -496,23 +537,63 @@ void main() {
       final bloc = build();
       await settle();
       await enhance(bloc);
-      expect(bloc.state.shownPreview, files.instantLookPath(page.id, page.originalPath, page.edits));
-      expect(bloc.state.shownPreview, isNot(bloc.state.comparePreview), reason: 'never the raw crop');
+      expect(bloc.state.shownPreview, isNull, reason: 'no second preview filter');
+      expect(bloc.state.quickFor(bloc.state.current!), isNotNull, reason: 'the crop is on screen');
       expect(bloc.state.rendering, isTrue);
       release.complete();
       await settle();
-      expect(bloc.state.shownPreview, files.quickLookPath(page.id, page.originalPath, page.edits));
+      expect(bloc.state.shownPreview, files.lookPath(page.id, page.originalPath, page.edits));
       expect(bloc.state.rendering, isFalse);
+      verifyLooks(0);
       // A filter change, and back: one cleaned base for all of it.
       bloc.add(const EditorFilterChanged(FilterType.grayscale));
       await settle();
       bloc.add(const EditorFilterChanged(FilterType.auto));
       await settle();
       expect(cleanJobs, 1);
-      expect(bloc.state.shownPreview, files.quickLookPath(page.id, page.originalPath, bloc.state.edits));
+      expect(bloc.state.shownPreview, files.lookPath(page.id, page.originalPath, bloc.state.edits));
+      verifyLooks(1);
       await bloc.close();
     },
   );
+
+  test('round 11i, P0-38: a page only turned on Adjust edges is its finished result turned', () async {
+    final bloc = build();
+    await settle();
+    await enhance(bloc);
+    expect((cleanJobs, finishJobs), (1, 1));
+    bloc
+      ..add(const EditorEnhanceClosed())
+      ..add(const EditorRotated(clockwise: true));
+    // Finished again a moment after the edit, on the background lane.
+    await Future<void>.delayed(const Duration(milliseconds: 1800));
+    expect(turnJobs, greaterThan(0));
+    expect((cleanJobs, finishJobs), (1, 1), reason: 'no second warp, clean-up or filter');
+    await enhance(bloc);
+    final cur = bloc.state.current!;
+    expect(cur.edits.normalizedTurns, 1);
+    expect(bloc.state.shownPreview, files.lookPath(cur.id, cur.originalPath, cur.edits));
+    expect((cleanJobs, finishJobs), (1, 1));
+    await bloc.close();
+  });
+
+  test('round 11i, P0-38: a touch that barely moves a corner changes nothing; a real move is kept', () async {
+    final bloc = build();
+    await settle();
+    final before = bloc.state.current!.edits;
+    bloc
+      ..add(const EditorCornerMoved(0, Pt(0.102, 0.101)))
+      ..add(const EditorCornerDragEnded());
+    await settle();
+    expect(bloc.state.current!.edits, before);
+    bloc
+      ..add(const EditorCornerMoved(0, Pt(0.15, 0.12)))
+      ..add(const EditorCornerDragEnded());
+    await settle();
+    expect(bloc.state.current!.edits.cornersFixed, isTrue);
+    expect(bloc.state.current!.edits.crop!.tl, const Pt(0.15, 0.12));
+    await bloc.close();
+  });
 
   test(
     'P0-4: Enhance never shows the uncropped photo; compare shows the crop unfiltered',
@@ -680,19 +761,6 @@ void main() {
     );
 
     test('filter thumbnails render once per page look', () async {
-      when(
-        () => proc.renderFilterStrip(
-          any(),
-          any(),
-          outputs: any(named: 'outputs'),
-        ),
-      ).thenAnswer((inv) async {
-        for (final out
-            in (inv.namedArguments[#outputs] as Map<FilterType, String>)
-                .values) {
-          File(out).writeAsBytesSync([1]);
-        }
-      });
       final bloc = build();
       await settle();
       bloc.add(const EditorFilterThumbsRequested());
@@ -705,8 +773,10 @@ void main() {
       verify(
         () => proc.renderFilterStrip(
           any(),
-          any(),
           outputs: any(named: 'outputs'),
+          rawPath: any(named: 'rawPath'),
+          priority: any(named: 'priority'),
+          cancel: any(named: 'cancel'),
         ),
       ).called(1);
       await bloc.close();
@@ -829,12 +899,17 @@ void main() {
     await bloc.close();
   });
 
-  test('round 11b, P0-19: fingers are looked for with the first image, before the cleaned base', () async {
+  // Round 11i, P0-39 / 11j, P0-41: no separate first image any more; the
+  // fingers are looked for on the page's cleaned 1200 px copy, the same
+  // image for a camera shot and an import.
+  test('round 11j, P0-41: fingers are looked for on the cleaned preview, right after it is made', () async {
     final calls = <String>[];
+    String? on;
     when(
       () => proc.findFingers(any(), any(), workPath: any(named: 'workPath'), maskOut: any(named: 'maskOut'), priority: any(named: 'priority'), cancel: any(named: 'cancel')),
-    ).thenAnswer((_) async {
+    ).thenAnswer((inv) async {
       calls.add('fingers');
+      on = inv.namedArguments[#workPath] as String;
       return null;
     });
     when(
@@ -862,7 +937,8 @@ void main() {
     await settle();
     await enhance(bloc);
     await settle();
-    expect(calls.take(2), ['fingers', 'base']);
+    expect(calls.take(2), ['base', 'fingers']);
+    expect(on, bases.previewPath(page, card: false));
     await bloc.close();
   });
 

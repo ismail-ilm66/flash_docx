@@ -143,16 +143,6 @@ class FileStore {
     'cleanprev_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey, card)}.jpg',
   );
 
-  /// Enhance's first image for one filter, before the cleaned base exists.
-  String instantLookPath(
-    String pageId,
-    String originalPath,
-    PageEdits edits,
-  ) => p.join(
-    _captureTemp.path,
-    'instant_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey, edits.filter, edits.fingersRemoved)}.jpg',
-  );
-
   /// Enhance preview for one filter (sliders are applied live, not baked).
   String lookPath(
     String pageId,

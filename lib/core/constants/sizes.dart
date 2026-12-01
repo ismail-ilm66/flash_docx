@@ -52,6 +52,8 @@ abstract final class Limits {
   static const int smallJpegQuality = 70;
   static const int highJpegQuality = 92;
   static const int cacheJpegQuality = 90;
+  /// A page's cleaned base (written once, filtered many times).
+  static const int cleanBaseJpegQuality = 95;
   /// The viewer's display image and the thumbnail (round 10, P0-3).
   static const int displayJpegQuality = 85;
   static const int thumbJpegQuality = 80;

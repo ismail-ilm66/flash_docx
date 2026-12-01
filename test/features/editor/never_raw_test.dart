@@ -92,10 +92,7 @@ void main() {
     }
 
     when(() => proc.renderQuick(any(), any(), outputPath: any(named: 'outputPath'), priority: any(named: 'priority'))).thenAnswer((inv) async => write(inv));
-    when(
-      () => proc.renderInstantLook(any(), any(), workPath: any(named: 'workPath'), outputPath: any(named: 'outputPath'), cancel: any(named: 'cancel')),
-    ).thenAnswer((inv) async => write(inv));
-    // The cleaned base never finishes: the screen stays on the instant image.
+    // The cleaned base never finishes: the screen stays on the page's crop.
     when(
       () => proc.renderCleanBase(
         any(),
@@ -110,13 +107,21 @@ void main() {
       ),
     ).thenAnswer((_) => Completer<String>().future);
     when(
-      () => proc.renderFilterStrip(any(), any(), outputs: any(named: 'outputs')),
+      () => proc.renderFilterStrip(
+        any(),
+        outputs: any(named: 'outputs'),
+        rawPath: any(named: 'rawPath'),
+        priority: any(named: 'priority'),
+        cancel: any(named: 'cancel'),
+      ),
     ).thenAnswer((_) => Completer<void>().future);
   });
 
   tearDown(() => tmp.delete(recursive: true));
 
-  testWidgets('Enhance shows the instant cleaned image, never the raw photo', (tester) async {
+  // Round 11i, P0-39: no second preview filter while the page is being
+  // finished: its crop (never the uncropped photo) under "Enhancing…".
+  testWidgets('Enhance shows the page crop under "Enhancing…", never the raw photo', (tester) async {
     final args = EditorArgs(pages: [page], mode: ScanMode.document);
     final bloc = PageEditorBloc(proc, files, _Create(), _Add(), _Update(), _Log(), _Render(), _Prepare(), PreviewCache(proc, files), bases, FakeDrafts(), finisher, args)
       ..add(EditorStarted(args));
@@ -137,8 +142,8 @@ void main() {
         if (img.image case FileImage(:final file)) file.path
         else if (img.image case ResizeImage(imageProvider: FileImage(:final file))) file.path,
     ];
-    expect(shown, contains(files.instantLookPath(page.id, page.originalPath, page.edits)));
-    expect(shown, isNot(contains(files.quickPath(page.id, page.originalPath, page.edits))));
+    expect(shown, contains(files.quickPath(page.id, page.originalPath, page.edits)));
+    expect(find.text('Enhancing…'), findsOneWidget);
     expect(shown, isNot(contains(page.originalPath)));
     expect(shown, isNot(contains(files.basePreviewPath(page.id, page.originalPath))));
     await tester.pumpWidget(const SizedBox());

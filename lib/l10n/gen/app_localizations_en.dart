@@ -189,6 +189,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get enhanceReset => 'Reset';
 
   @override
+  String get enhanceEnhancing => 'Enhancing…';
+
+  @override
   String get filterOriginal => 'Original';
 
   @override

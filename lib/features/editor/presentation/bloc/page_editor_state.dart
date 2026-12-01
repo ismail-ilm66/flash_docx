@@ -94,12 +94,11 @@ class PageEditorState extends Equatable {
       ? pages.any((p) => !_isDefault(p.edits))
       : (current != null && !_isDefault(current!.edits));
 
-  /// What page [p] shows on Enhance (round 6, P0-2: never the raw photo,
-  /// never another crop): its finished look, else its instant image for
-  /// this filter, else a look of the same crop in another filter. Null
-  /// (a spinner) until one exists.
+  /// What page [p] shows on Enhance (never another crop): its look, else a
+  /// look of the same crop in another filter. Null until one exists (round
+  /// 11i, P0-39: the page's crop under "Enhancing…").
   String? previewFor(ScanPage p) {
-    final exact = enhancePreviews[_previewKey(p)] ?? enhancePreviews[_instantKey(p)];
+    final exact = enhancePreviews[_previewKey(p)];
     if (exact != null) return exact;
     final shape = '${p.id}:${shapeOf(p)}:';
     String? sameShape;
@@ -137,12 +136,9 @@ class PageEditorState extends Equatable {
   static String _previewKey(ScanPage p) =>
       '${p.id}:${shapeOf(p)}:${p.edits.filter.name}${p.edits.fingersRemoved ? ':nofingers' : ''}';
 
-  /// [p]'s own Enhance image (its look, else its instant image), for the
-  /// viewer right after Done (round 11, P0-7).
-  String? exactPreviewFor(ScanPage p) => enhancePreviews[_previewKey(p)] ?? enhancePreviews[_instantKey(p)];
-
-  /// The instant image shown while [p]'s cleaned base is being made.
-  static String _instantKey(ScanPage p) => '${_previewKey(p)}~instant';
+  /// [p]'s own Enhance image, for the viewer right after Done (round 11,
+  /// P0-7).
+  String? exactPreviewFor(ScanPage p) => enhancePreviews[_previewKey(p)];
 
   PageEditorState copyWith({
     List<ScanPage>? pages,

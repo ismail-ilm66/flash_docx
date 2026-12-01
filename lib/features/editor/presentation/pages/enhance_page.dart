@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flash_dox/app/di/injection.dart';
 import 'package:flash_dox/app/router/app_router.dart';
@@ -158,22 +157,18 @@ class _EnhanceViewState extends State<_EnhanceView> {
           final path = isCurrent && _comparing
               ? (s.comparePreview ?? s.previewFor(p))
               : s.previewFor(p);
-          // Round 11, P0-8: no big spinner. Until the quick image is made
-          // (a moment), the crop shows softened; the small ring says more
-          // is coming.
+          // Round 11i, P0-39: no spinner. Until its filter is done the page
+          // shows its crop as it is, under the "Enhancing…" chip.
           final waiting = path == null ? s.quickFor(p) : null;
           if (path == null && waiting == null) return const SizedBox.expand();
           final fingers = isCurrent && !_comparing && !p.edits.fingersRemoved
               ? s.currentFingers
               : null;
-          final Widget image = waiting != null
-              ? ImageFiltered(
-                  imageFilter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                  child: Image.file(
-                    File(waiting),
-                    gaplessPlayback: true,
-                    fit: BoxFit.contain,
-                  ),
+          final image = waiting != null
+              ? Image.file(
+                  File(waiting),
+                  gaplessPlayback: true,
+                  fit: BoxFit.contain,
                 )
               : Stack(
                   children: [
@@ -286,21 +281,14 @@ class _EnhanceViewState extends State<_EnhanceView> {
                                   ),
                                 ),
                               ),
-                            // Round 11b (EnhanceV11): only the small ring
-                            // over the page; Compare and the fingers chip
-                            // sit under it.
+                            // Round 11i, P0-39: a small "Enhancing…" chip
+                            // over the page while its filter runs; Compare
+                            // and the fingers chip sit under it.
                             if (s.rendering && !_comparing)
-                              Positioned(
+                              const Positioned(
                                 top: Space.x2,
                                 right: Space.x3,
-                                child: SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: c.accent,
-                                  ),
-                                ),
+                                child: _EnhancingChip(),
                               ),
                           ],
                         ),
@@ -624,6 +612,44 @@ class _CompareButton extends StatelessWidget {
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Round 11i, P0-39: shown while the page's filter runs.
+class _EnhancingChip extends StatelessWidget {
+  const _EnhancingChip();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        color: Colors.black.withValues(alpha: 0.78),
+        shape: const StadiumBorder(),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.3,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(strokeWidth: 2, color: c.accent),
+              ),
+              const SizedBox(width: Space.x2),
+              Text(
+                context.l10n.enhanceEnhancing,
+                maxLines: 1,
+                style: context.text.labelMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+              ),
+            ],
           ),
         ),
       ),

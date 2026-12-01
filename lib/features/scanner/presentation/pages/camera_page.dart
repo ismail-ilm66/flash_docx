@@ -303,7 +303,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// dropped there.
   Future<void> _onFrame(aw.AnalysisImage img) async {
     final live = _live;
-    if (!_streaming || live == null || _leaving) return;
+    // Round 11i, P1-21: no outline work from the shutter press until the
+    // photo is saved (it competed with the capture and the worker).
+    if (!_streaming || live == null || _leaving || _capturing) return;
     final sw = Stopwatch()..start();
     final reported = switch (img.rotation) {
       aw.InputAnalysisImageRotation.rotation90deg => 90,
@@ -733,8 +735,11 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         deviceTurns: _orientation.turns,
         frontCamera: _front,
         // Round 11h, P0-37: the outline held still for a moment (a quarter
-        // of the auto-capture hold, ~0.2 s).
-        liveLocked: _outline != null && _outlineSteady >= 0.25,
+        // of the auto-capture hold, ~0.2 s). Round 11i, P1-21: or a page
+        // seen in the last 0.5 s; ingest refines it at 800 px instead of
+        // the full detector.
+        liveLocked: _outline != null &&
+            (_outlineSteady >= 0.25 || DateTime.now().difference(_lastPage) <= const Duration(milliseconds: 500)),
       );
       // Round 11c, B2: the live outline at the shutter, the page's corners
       // if detection finds none.
@@ -1379,7 +1384,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                     androidOptions: const aw.AndroidAnalysisOptions.nv21(
                       width: LivePageDetector.liveSize,
                     ),
-                    maxFramesPerSecond: 8,
+                    // Round 11i, P1-21: ~3 a second (a frame is skipped
+                    // while the last one is still being looked at).
+                    maxFramesPerSecond: 3,
                     autoStart: false,
                   ),
                   builder: (state, _) {

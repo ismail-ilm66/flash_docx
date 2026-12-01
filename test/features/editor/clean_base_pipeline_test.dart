@@ -118,11 +118,29 @@ void main() {
     c.dispose();
   });
 
-  test('the instant image is cleaned and filtered, the same size as the look', () {
-    final out = p.join(tmp.path, 'instant.jpg');
-    instantLookInIsolate(LookMsg(photo, edits, p.join(tmp.path, 'work.jpg'), out));
+  test('round 11i, P0-39: the filter strip comes from the cleaned preview, 240 px, every filter', () {
+    final base = p.join(tmp.path, 'strip_base.jpg');
+    final prev = p.join(tmp.path, 'strip_prev.jpg');
+    cleanBaseInIsolate(CleanBaseMsg(photo, edits, 1600, base, prev));
+    final outputs = {for (final f in FilterType.values) f: p.join(tmp.path, 'strip_${f.name}.jpg')};
+    stripInIsolate(StripMsg(prev, null, outputs));
+    for (final out in outputs.values) {
+      final m = cv.imread(out);
+      expect(math.max(m.cols, m.rows), 240, reason: out);
+      m.dispose();
+    }
+  });
+
+  test('round 11i, P0-38: a turned result is the old one turned', () {
+    final src = p.join(tmp.path, 'turn_src.jpg');
+    final img = cv.Mat.zeros(300, 200, cv.MatType.CV_8UC3);
+    cv.imwrite(src, img);
+    img.dispose();
+    final out = p.join(tmp.path, 'turn_out.jpg');
+    turnInIsolate(({src: out}, 1, 85));
     final m = cv.imread(out);
-    expect(math.max(m.cols, m.rows), 1200);
+    expect((m.cols, m.rows), (300, 200));
     m.dispose();
+    expect(File('$out.part.jpg').existsSync(), isFalse);
   });
 }

@@ -151,13 +151,13 @@ class IsolateRunner {
   }
 
   static const _steps = {
-    'instantLook': 'filter_preview',
     'cleanLook': 'filter_preview',
     'look': 'filter_preview',
     'fromClean': 'filter_full',
     'caches': 'page_caches',
     'cleanBase': 'full_base',
     'fingers': 'fingers',
+    'turn': 'turn_reuse',
     'quick': 'thumb',
     'thumb': 'thumb',
     'finish': 'filter_full',
