@@ -162,7 +162,8 @@ class CleanBaseService {
       if (j.pageId == page.id && j.preview != preview) {
         j
           ..dropped = true
-          ..cancel.cancel();
+          // Round 11n, P0-50: outdated: stops even if it is running.
+          ..cancel.abort();
       }
     }
     final cancel = CancelToken();
@@ -193,7 +194,7 @@ class CleanBaseService {
     for (final j in [..._jobs.values]) {
       if (j.pageId != pageId) continue;
       j.dropped = true;
-      j.cancel.cancel();
+      j.cancel.abort();
     }
   }
 }

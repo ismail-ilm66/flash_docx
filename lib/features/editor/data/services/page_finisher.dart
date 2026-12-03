@@ -98,6 +98,18 @@ class PageFinisher {
       if (done != null) return done;
       var job = _jobs[out];
       if (job == null) {
+        // Round 11n, P0-50: the page was only turned while its result was
+        // being made: that run finishes and is turned (not stopped and made
+        // again).
+        final turning = _runningTurnSource(page);
+        if (turning != null) {
+          try {
+            await turning.future;
+          } on Object {
+            // Stopped or failed: made below.
+          }
+          continue;
+        }
         final turned = _turnedFrom(page);
         if (turned != null) {
           final done = await _turned(page, turned, lane);
@@ -124,6 +136,14 @@ class PageFinisher {
   /// Round 11i, P0-38: [page] was only turned on Adjust edges (same crop,
   /// look and sliders) since its result was finished: that result, turned,
   /// is this one. No second warp, clean-up or filter run.
+  _FinishJob? _runningTurnSource(ScanPage page) {
+    final flat = page.edits.copyWith(quarterTurns: 0);
+    for (final j in _jobs.values) {
+      if (j.pageId == page.id && !j.dropped && j.edits != page.edits && j.edits.copyWith(quarterTurns: 0) == flat) return j;
+    }
+    return null;
+  }
+
   ({ScanPage before, FinishedPage done, int turns})? _turnedFrom(ScanPage page) {
     final e = page.edits;
     for (var d = 1; d < 4; d++) {
@@ -155,12 +175,15 @@ class PageFinisher {
 
   _FinishJob _start(ScanPage page, String out, {required bool card, required JobPriority priority}) {
     final key = _files.resultKey(page.originalPath, page.edits);
-    // An older look of this page that hasn't started is not needed now.
+    // An older look of this page is not needed now (round 11n, P0-50: it
+    // stops even if it is running), unless it only differs by a turn.
+    final flat = page.edits.copyWith(quarterTurns: 0);
     for (final j in _jobs.values) {
-      if (j.pageId == page.id && j.key != key) {
+      if (j.pageId == page.id && j.key != key && j.edits.copyWith(quarterTurns: 0) != flat) {
         j
           ..dropped = true
-          ..cancel.cancel();
+          // Round 11n, P0-50: outdated: stops even if it is running.
+          ..cancel.abort();
         PerfLog.page(page.id, j.key, 'stale', detail: 'dropped, a newer look queued');
       }
     }
@@ -206,7 +229,7 @@ class PageFinisher {
     });
     // Nobody may be listening when a dropped job fails.
     future.ignore();
-    job = _FinishJob(page.id, key, priority, cancel, future);
+    job = _FinishJob(page.id, key, page.edits, priority, cancel, future);
     return _jobs[out] = job;
   }
 
@@ -234,16 +257,17 @@ class PageFinisher {
       if (j.pageId != pageId) continue;
       j
         ..dropped = true
-        ..cancel.cancel();
+        ..cancel.abort();
     }
     _bases.cancel(pageId);
   }
 }
 
 class _FinishJob {
-  _FinishJob(this.pageId, this.key, this.priority, this.cancel, this.future);
+  _FinishJob(this.pageId, this.key, this.edits, this.priority, this.cancel, this.future);
   final String pageId;
   final String key;
+  final PageEdits edits;
   final JobPriority priority;
   final CancelToken cancel;
   final Future<FinishedPage> future;

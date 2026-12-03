@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flash_dox/core/services/isolate_runner.dart';
+import 'package:flash_dox/core/services/job_abort.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/data/opencv/pipeline.dart' as pipe;
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,14 @@ int _slow(int ms) {
 }
 
 int _quick(int v) => v;
+
+int _steps(int n) {
+  for (var i = 0; i < n; i++) {
+    sleep(const Duration(milliseconds: 50));
+    JobAbort.check('step $i');
+  }
+  return n;
+}
 
 /// Round 11l, P0-46 / P0-45.
 void main() {
@@ -25,6 +34,23 @@ void main() {
     expect(sw.elapsedMilliseconds, lessThan(600), reason: 'not after the 800 ms job');
     await heavy;
     expect(order, ['thumb', 'heavy']);
+  });
+
+  test('round 11n, P0-50: an outdated running job stops at its next step; cancel alone lets it finish', () async {
+    final runner = IsolateRunner();
+    final token = CancelToken();
+    final sw = Stopwatch()..start();
+    final job = runner.run(_steps, 40, debugLabel: 'cleanBase', cancel: token);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    token.abort();
+    await expectLater(job, throwsA(isA<JobCancelled>()));
+    expect(sw.elapsedMilliseconds, lessThan(1200), reason: 'not the whole 2 s');
+    // Promotion (cancel) never stops a running job.
+    final keep = CancelToken();
+    final done = runner.run(_steps, 6, debugLabel: 'cleanBase', cancel: keep);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    keep.cancel();
+    expect(await done, 6);
   });
 
   test('filter sketches: every filter, same size, quick', () {

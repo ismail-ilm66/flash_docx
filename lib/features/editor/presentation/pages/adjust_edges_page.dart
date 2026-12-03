@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flash_dox/app/di/injection.dart';
 import 'package:flash_dox/app/router/routes.dart';
 import 'package:flash_dox/app/theme/app_tokens.dart';
@@ -80,8 +82,15 @@ class _AdjustView extends StatelessWidget {
         final bloc = context.read<PageEditorBloc>();
         final page = s.current;
         final base = s.basePreview;
-        // Round 11c, section 0: Done → page 1 with its corners on screen.
-        if (page != null && base != null) PerfLog.end('adjust_open', page: s.index + 1, output: '${s.pages.length} ready, ${s.pendingPages} coming');
+        // Round 11n, P0-51: a photo still being prepared is shown at once
+        // ("Finding edges…"); its corners come when detection ends.
+        final waitingPhoto = page == null ? s.args.pendingPhotos[s.args.pending.firstOrNull?.order] : null;
+        // Round 11c, section 0: Done → page 1 on screen (round 11n: or its
+        // photo while it is being prepared); then with its corners.
+        if ((page != null && base != null) || waitingPhoto != null) {
+          PerfLog.end('adjust_open', page: s.index + 1, output: waitingPhoto != null ? 'photo, finding edges' : '${s.pages.length} ready, ${s.pendingPages} coming');
+        }
+        if (page != null && base != null) PerfLog.end('adjust_corners', page: s.index + 1);
         // Round 11b, P0-18: pages still being prepared count too.
         final total = s.pages.length + s.pendingPages;
         final multi = total > 1;
@@ -147,6 +156,8 @@ class _AdjustView extends StatelessWidget {
                             child: page == null || base == null
                                 ? (s.status == EditorStatus.failed
                                       ? ErrorView(failure: s.failure)
+                                      : waitingPhoto != null
+                                      ? _FindingEdges(photo: waitingPhoto)
                                       : const Center(
                                           child: CircularProgressIndicator(),
                                         ))
@@ -345,6 +356,61 @@ class _PendingTile extends StatelessWidget {
       ),
       alignment: Alignment.center,
       child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: c.muted)),
+    );
+  }
+}
+
+/// Round 11n, P0-51: the photo just taken, while its page is prepared
+/// (work copy and corners), with a small "Finding edges…" chip.
+class _FindingEdges extends StatelessWidget {
+  const _FindingEdges({required this.photo});
+
+  final String photo;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        LayoutBuilder(
+          builder: (context, box) => Image.file(
+            File(photo),
+            fit: BoxFit.contain,
+            gaplessPlayback: true,
+            // Decoded at screen size by Flutter's image threads, never the
+            // full 8 MP on the UI.
+            cacheWidth: (box.maxWidth * MediaQuery.devicePixelRatioOf(context)).round(),
+          ),
+        ),
+        Align(
+          alignment: Alignment.topCenter,
+          child: Padding(
+            padding: const EdgeInsets.only(top: Space.x2),
+            child: DecoratedBox(
+              decoration: ShapeDecoration(color: Colors.black.withValues(alpha: 0.78), shape: const StadiumBorder()),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                child: MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: 1.3,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent)),
+                      const SizedBox(width: Space.x2),
+                      Text(
+                        context.l10n.adjustFindingEdges,
+                        maxLines: 1,
+                        style: context.text.labelMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

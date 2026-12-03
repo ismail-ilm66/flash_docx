@@ -6,6 +6,7 @@ import 'package:flash_dox/core/constants/sizes.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
+import 'package:flash_dox/core/services/job_abort.dart';
 import 'package:flash_dox/core/utils/exif_orientation.dart';
 import 'package:flash_dox/core/utils/step_timer.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -744,6 +745,7 @@ String cleanBaseInIsolate(CleanBaseMsg m) {
       pipe.disposeUnless(prev, clean);
       t.lap('save preview copy');
     }
+    JobAbort.check('save');
     final outlineOut = FileStore.fingerOutlineFor(m.previewOut);
     if (m.fingers && !File(outlineOut).existsSync()) {
       final sw = Stopwatch()..start();

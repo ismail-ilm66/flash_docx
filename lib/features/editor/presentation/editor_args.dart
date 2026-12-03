@@ -25,10 +25,16 @@ class EditorArgs {
     this.tool,
     this.blurryPages = const {},
     this.pending = const [],
+    this.pendingPhotos = const {},
   });
 
   /// Pages that join while Adjust edges is open (round 11b, P0-18).
   final List<PendingPage> pending;
+
+  /// Round 11n, P0-51: the photo of a page still being prepared, by its
+  /// order: Adjust edges shows it at once ("Finding edges…") instead of
+  /// waiting.
+  final Map<int, String> pendingPhotos;
 
   /// Shots that came out partly blurry (round 6, P1-1): Adjust edges offers
   /// a retake for these page ids.
@@ -61,5 +67,6 @@ class EditorArgs {
         tool: tool,
         blurryPages: blurryPages,
         pending: pending,
+        pendingPhotos: pendingPhotos,
       );
 }

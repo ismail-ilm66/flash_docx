@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/services/job_abort.dart';
 import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 
@@ -16,9 +18,13 @@ enum JobPriority { interactive, background }
 /// A queued job leaves the queue at once, failing with [JobCancelled].
 class CancelToken {
   bool _cancelled = false;
+  bool _aborted = false;
   final _onCancel = <void Function()>[];
+  final _onAbort = <void Function()>[];
   bool get isCancelled => _cancelled;
 
+  /// Leaves the queue if the job hasn't started; a running job finishes
+  /// (e.g. to queue it again at another priority).
   void cancel() {
     if (_cancelled) return;
     _cancelled = true;
@@ -26,6 +32,18 @@ class CancelToken {
       f();
     }
     _onCancel.clear();
+  }
+
+  /// Round 11n, P0-50: [cancel], and a running job stops at its next step
+  /// (it is outdated: a newer look of the page, or the page was deleted).
+  void abort() {
+    cancel();
+    if (_aborted) return;
+    _aborted = true;
+    for (final f in List.of(_onAbort)) {
+      f();
+    }
+    _onAbort.clear();
   }
 }
 
@@ -185,6 +203,18 @@ class IsolateRunner {
           continue;
         }
         final waited = next.queued.elapsedMilliseconds;
+        // Round 11n, P0-50: cancelling it while it runs drops a marker the
+        // worker checks between steps.
+        String? abortPath;
+        final token = next.cancel;
+        if (token != null) {
+          final marker = abortPath = '${Directory.systemTemp.path}/fd_abort_${_abortSeq++}';
+          token._onAbort.add(() {
+            try {
+              File(marker).writeAsStringSync('');
+            } catch (_) {}
+          });
+        }
         // Round 11h: the queue each time a job starts.
         PerfLog.tagged('QUEUE', {
           'len': _interactive.length + _background.length,
@@ -197,11 +227,26 @@ class IsolateRunner {
         try {
           final w = await _ensureWorker();
           final ran = Stopwatch()..start();
-          final result = await w.run<Object?>(next.job);
+          final result = await w.run<Object?>(next.job, abortPath: abortPath);
           _log(next, waited, ran.elapsedMilliseconds);
           next.completer.complete(result);
+        } on JobAborted catch (e) {
+          PerfLog.tagged('PAGE', {
+            'page': PerfLog.pageNumber(next.pageId) ?? '-',
+            'id': next.pageId == null ? null : PerfLog.shortId(next.pageId!),
+            'job': next.label,
+            'state': 'aborted',
+            'at': e.at,
+          });
+          next.completer.completeError(const JobCancelled());
         } catch (e, s) {
           next.completer.completeError(e, s);
+        } finally {
+          if (abortPath != null) {
+            try {
+              File(abortPath).deleteSync();
+            } catch (_) {}
+          }
         }
       }
     } finally {
@@ -240,6 +285,8 @@ class IsolateRunner {
     'finish': 'filter_full',
     'ingest': 'prepare_page',
   };
+
+  int _abortSeq = 0;
 
   /// The worker is up (started ahead by [warmUp], or by a job).
   bool get warm => _worker != null && !_worker!.dead;
@@ -300,9 +347,10 @@ class _Job<Q, R> {
 }
 
 class _Request {
-  _Request(this.id, this.job);
+  _Request(this.id, this.job, [this.abortPath]);
   final int id;
   final _Job<dynamic, dynamic> job;
+  final String? abortPath;
 }
 
 class _Response {
@@ -351,12 +399,12 @@ class _Worker {
     return worker;
   }
 
-  Future<R> run<R>(_Job<dynamic, R> job) {
+  Future<R> run<R>(_Job<dynamic, R> job, {String? abortPath}) {
     if (dead) return Future.error(StateError('worker is dead'));
     final id = _nextId++;
     final c = Completer<Object?>();
     _pending[id] = c;
-    _send.send(_Request(id, job));
+    _send.send(_Request(id, job, abortPath));
     return c.future.then((v) => v as R);
   }
 
@@ -397,9 +445,12 @@ Future<void> _workerMain((SendPort, void Function()?, String?, Map<String, bool>
   // `await for` keeps jobs strictly serial even if one is async.
   await for (final msg in inbox) {
     if (msg is! _Request) continue;
+    JobAbort.path = msg.abortPath;
     try {
       final result = await msg.job();
       replyTo.send(_Response(msg.id, result, null, null));
+    } on JobAborted catch (e) {
+      replyTo.send(_Response(msg.id, null, e, null));
     } catch (e, s) {
       // Send the error object if it can cross isolates, else its text.
       try {
@@ -407,6 +458,8 @@ Future<void> _workerMain((SendPort, void Function()?, String?, Map<String, bool>
       } catch (_) {
         replyTo.send(_Response(msg.id, null, StateError(e.toString()), s.toString()));
       }
+    } finally {
+      JobAbort.path = null;
     }
   }
 }

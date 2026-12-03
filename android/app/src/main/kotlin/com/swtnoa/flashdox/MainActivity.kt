@@ -94,6 +94,11 @@ class MainActivity : FlutterActivity() {
                     // Test build: the phone's log for this app (all its runs
                     // still in the log buffer, crashes included) and the last
                     // Java crash, for a phone that can't be connected to adb.
+                    // Round 11n, P1-30: whether asking for the camera will
+                    // show the system dialog (for the log).
+                    "cameraGranted" -> result.success(
+                        checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                    )
                     // Round 11m, P0-47: the CameraX warm-up (camerawesome patch).
                     "cameraWarmup" -> result.success(
                         mapOf(

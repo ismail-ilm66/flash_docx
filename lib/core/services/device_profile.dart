@@ -79,6 +79,18 @@ class DeviceProfile {
     }
   }
 
+  /// Round 11n, P1-30: the camera permission is already granted (Android;
+  /// null where it can't say).
+  static Future<bool?> cameraGranted() async {
+    try {
+      return await _channel.invokeMethod<bool>('cameraGranted');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   /// For tests.
   @visibleForTesting
   void debugSet({int? totalBytes, bool lowRam = false}) {

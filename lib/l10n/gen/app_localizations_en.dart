@@ -150,6 +150,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adjustDeletePage => 'Delete';
 
   @override
+  String get adjustFindingEdges => 'Finding edges…';
+
+  @override
   String get adjustNext => 'Next';
 
   @override

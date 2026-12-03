@@ -760,7 +760,8 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
       return true;
     }
     emit(state.copyWith(rendering: true));
-    _lookCancel?.cancel();
+    // Round 11n, P0-50: a look for an older choice stops even if running.
+    _lookCancel?.abort();
     final token = _lookCancel = CancelToken();
     try {
       final String out;

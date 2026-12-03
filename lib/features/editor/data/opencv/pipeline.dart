@@ -11,6 +11,7 @@ import 'dart:typed_data';
 
 import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/services/job_abort.dart';
 import 'package:flash_dox/core/utils/exif_orientation.dart';
 import 'package:flash_dox/core/utils/step_timer.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -2968,6 +2969,11 @@ double textPageStrength(cv.Mat gray) {
 /// background is worked out once for every filter.
 cv.Mat autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey}) {
   final merged = flattenPage(dn, cacheKey: cacheKey);
+  // Round 11n, P0-50: the slow half is done; an outdated job stops here.
+  if (JobAbort.requested) {
+    merged.dispose();
+    throw const JobAborted('filter (flatten)');
+  }
   // To float Lab (L 0..100).
   final unit = merged.convertTo(cv.MatType.CV_32FC3, alpha: 1 / 255);
   merged.dispose();
@@ -3723,10 +3729,19 @@ cv.Mat renderCleanBase(
   final sw = Stopwatch()..start();
   final img = readUprightForCrop(originalPath, edits.crop, longEdge);
   timer?.lap('decode ${img.cols}×${img.rows}');
+  // Round 11n, P0-50: an outdated job stops between steps.
+  if (JobAbort.requested) {
+    img.dispose();
+    throw const JobAborted('decode');
+  }
   final decoded = '${img.cols}x${img.rows}';
   final cropped = cropAndRotate(img, edits, maxLongEdge: longEdge);
   disposeUnless(img, cropped);
   timer?.lap('crop to ${cropped.cols}×${cropped.rows}');
+  if (JobAbort.requested) {
+    cropped.dispose();
+    throw const JobAborted('warp');
+  }
   // Round 11h, P0-36: how the photo was turned (its EXIF tag, the page's
   // quarter turns) and whether the corners were placed by hand, so a page
   // warped twice, or sideways, shows why.
@@ -3741,6 +3756,10 @@ cv.Mat renderCleanBase(
   final clean = cleanPage(cropped, card: card, quick: quick);
   cropped.dispose();
   timer?.lap('clean');
+  if (JobAbort.requested) {
+    clean.dispose();
+    throw const JobAborted('denoise');
+  }
   PerfLog.step('denoise', sw.elapsedMilliseconds, input: '${clean.cols}x${clean.rows}', isolate: 'worker');
   return clean;
 }
@@ -3762,9 +3781,17 @@ cv.Mat renderFromClean(
   final sized = maxLongEdge == null ? base : fitLongEdge(base, maxLongEdge);
   disposeUnless(base, sized);
   timer?.lap('load cleaned base ${sized.cols}×${sized.rows}');
+  if (JobAbort.requested) {
+    sized.dispose();
+    throw const JobAborted('load');
+  }
   final filtered = applyFilterFromClean(sized, edits.filter, cacheKey: '$basePath@${sized.cols}');
   sized.dispose();
   timer?.lap('filter ${edits.filter.name}');
+  if (JobAbort.requested) {
+    filtered.dispose();
+    throw const JobAborted('filter');
+  }
   return finishEdits(filtered, edits, timer: timer);
 }
 
@@ -4849,14 +4876,25 @@ IngestReport ingest({
   // P0-1: make the original upright once (EXIF, sensor, how it was held),
   // and no larger than 3000 px (round 6, P0-3).
   final sw = Stopwatch()..start();
+  // Round 11n, P1-29: each sub-step's time, logged as `prepare_steps`.
+  final stepSw = Stopwatch()..start();
+  final steps = <String>[];
+  void lap(String name) {
+    steps.add('$name=${stepSw.elapsedMilliseconds}');
+    stepSw.reset();
+  }
+
   // Round 11c: the tag only; the photo stays as the camera saved it.
   final orientation = tagUpright(src, capture);
+  lap('tag');
   final header = jpegSize(src);
   final (img, scale) = _decodeForPreview(src, previewLongEdge, header);
+  lap('decode');
   final preview = fitLongEdge(img, previewLongEdge);
   try {
     File(previewOut).parent.createSync(recursive: true);
     writeJpeg(preview, previewOut, quality: 85);
+    lap('save');
     // Round 11i, P1-21: the photo's size, and the size it was decoded at
     // (1/2, 1/4 or 1/8 straight from the JPEG, never in full).
     PerfLog.step(
@@ -4881,6 +4919,7 @@ IngestReport ingest({
             searchArea: searchArea,
             imported: capture == null,
           );
+    lap('detect');
     PerfLog.step(
       'detect',
       sw.elapsedMilliseconds,
@@ -4892,6 +4931,7 @@ IngestReport ingest({
       isolate: 'worker',
     );
     final stats = captureStats(preview);
+    lap('stats');
     double? cardSharpness;
     if (aspectHint != null) {
       final area = searchArea;
@@ -4906,6 +4946,7 @@ IngestReport ingest({
                   bl: Pt(area.left, area.bottom),
                 ));
       if (quad != null) cardSharpness = cardSharpnessOf(img, quad, aspectHint);
+      lap('card');
     }
     // Round 6, P1-1: a document shot whose page is sharp on one side and
     // smeared on the other (the phone moved). Camera shots only; cards'
@@ -4916,7 +4957,9 @@ IngestReport ingest({
       final page = warpToQuad(preview, found);
       blurryCells = blurryRegions(page);
       page.dispose();
+      lap('blur');
     }
+    PerfLog.step('prepare_steps', steps.fold(0, (a, s) => a + int.parse(s.split('=').last)), page: perfPage, output: steps.join(' '), isolate: 'worker');
     // EXIF may swap the header's width and height; the decoded image is
     // upright, so take the orientation from it.
     final long = header == null

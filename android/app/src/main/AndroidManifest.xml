@@ -24,7 +24,7 @@
 
     <application
         android:label="Flash Dox"
-        android:name="${applicationName}"
+        android:name=".FlashDoxApplication"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"

@@ -352,6 +352,12 @@ abstract class AppLocalizations {
   /// **'Delete'**
   String get adjustDeletePage;
 
+  /// No description provided for @adjustFindingEdges.
+  ///
+  /// In en, this message translates to:
+  /// **'Finding edges…'**
+  String get adjustFindingEdges;
+
   /// No description provided for @adjustNext.
   ///
   /// In en, this message translates to:

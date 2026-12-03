@@ -489,6 +489,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// camerawesome preview ([_preview]); [_onCameraState] finishes the
   /// set-up once it runs.
   Future<void> _openCamera() async {
+    // Round 11n, P1-30: a slow `perm_ok` with the system dialog shown is
+    // the user, not the app.
+    if (await DeviceProfile.cameraGranted() == false) PerfLog.since('camera_tap', 'perm_request');
     try {
       final granted = await aw.CamerawesomePlugin.checkAndRequestPermissions(
         false,
@@ -729,6 +732,10 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Round 11n, P1-30: the app going away while the camera opens.
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.resumed) {
+      PerfLog.since('camera_tap', 'app_${state.name}');
+    }
     // Round 10, P0-2: released when the app is really in the background
     // (paused), not on every brief "inactive" (the notification shade, a
     // system dialog), which restarted the camera.
@@ -1304,6 +1311,10 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       tool: widget.args.tool,
       blurryPages: s.blurryPages,
       pending: s.pending,
+      pendingPhotos: {
+        for (final (i, c) in s.captures.indexed)
+          if (c.page == null) i: c.path,
+      },
     );
     context.pushReplacement(Routes.adjust, extra: args);
   }
@@ -1389,6 +1400,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                   onGallery: widget.args.retake ? null : _importFromSheet,
                   onFinish: () async {
                     PerfLog.begin('adjust_open');
+                    PerfLog.begin('adjust_corners');
                     // P0-15.6: the camera and the live outline stop at once;
                     // round 11i, P1-22: released before Adjust edges opens.
                     final bloc = context.read<ScanSessionBloc>();
