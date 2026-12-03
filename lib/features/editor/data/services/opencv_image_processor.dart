@@ -50,6 +50,7 @@ class OpenCvImageProcessor implements ImageProcessor {
     CaptureMeta? capture,
     Quad? live,
     Object? perfPage,
+    JobPriority priority = JobPriority.interactive,
   }) async {
     // The guide and the live outline were mapped into the portrait
     // capture; turn them the way the phone was held (the sensor part brings
@@ -64,7 +65,8 @@ class OpenCvImageProcessor implements ImageProcessor {
       IngestMsg(sourcePath, previewOut, snapAspectRatio, guide, capture, perfPage, (capture?.liveLocked ?? false) ? live : null),
       debugLabel: 'ingest',
       // Round 11c, B2: a new photo is prepared before any warm-up work.
-      priority: JobPriority.interactive,
+      // Round 11j: an import's later pictures go on the background lane.
+      priority: priority,
     );
     debugPrint(r.orientation);
     debugPrint('[ingest] ${r.log}');
@@ -321,8 +323,8 @@ class OpenCvImageProcessor implements ImageProcessor {
   }) => _runner.run(footerInIsolate, (src, footerPng, outputPath, jpegQuality), debugLabel: 'footer');
 
   @override
-  Future<void> importOriginal(String sourcePath, {required String outputPath, Object? perfPage}) =>
-      _runner.run(importInIsolate, (sourcePath, outputPath, perfPage), debugLabel: 'import', priority: JobPriority.interactive);
+  Future<void> importOriginal(String sourcePath, {required String outputPath, Object? perfPage, JobPriority priority = JobPriority.interactive}) =>
+      _runner.run(importInIsolate, (sourcePath, outputPath, perfPage), debugLabel: 'import', priority: priority);
 
   @override
   Future<void> turnImages(

@@ -597,8 +597,9 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
       pendingPages: left,
       blurryPages: e.blurry ? {...state.blurryPages, page.id} : null,
     ));
-    // Its base preview (made by ingest), then the strip thumbnails.
-    add(EditorStarted(state.args));
+    // Its base preview (made by ingest), then the strip thumbnails (not
+    // while saving: Done is waiting for this page).
+    if (state.status != EditorStatus.saving) add(EditorStarted(state.args));
   }
 
   void _onPageDeleted(EditorPageDeleted e, Emitter<PageEditorState> emit) {
@@ -990,6 +991,12 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   ) async {
     if (state.pages.isEmpty) return;
     emit(state.copyWith(status: EditorStatus.saving, clearFailure: true));
+    // Round 11j follow-up: Next no longer waits for imported pages still
+    // being prepared; Done does, so every page is saved.
+    if (state.pendingPages > 0) {
+      await stream.firstWhere((s) => s.pendingPages == 0);
+      if (isClosed) return;
+    }
     final args = state.args;
     var pages = [
       for (final (i, pg) in state.pages.indexed) pg.copyWith(order: i),

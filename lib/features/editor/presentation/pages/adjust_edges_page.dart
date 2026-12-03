@@ -115,8 +115,10 @@ class _AdjustView extends StatelessWidget {
               actions: [
                 TopBarTextAction(
                   label: l.adjustNext,
-                  // Enhance gets every page: Next waits for the last ones.
-                  onPressed: page == null || s.pendingPages > 0
+                  // Round 11j follow-up: Next works as soon as this page is
+                  // there; pages still being prepared (imports) join Enhance
+                  // as they're ready, and Done waits for them.
+                  onPressed: page == null
                       ? null
                       : () {
                           bloc.prepareEnhance();

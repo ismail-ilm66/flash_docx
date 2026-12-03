@@ -667,7 +667,7 @@ void main() {
     router.go(Routes.adjust, extra: args);
     await settle(tester);
     expect(find.text(l.pageOfTotal(1, 2)), findsOneWidget);
-    expect(tester.widget<TopBarTextAction>(find.widgetWithText(TopBarTextAction, l.adjustNext)).onPressed, isNull, reason: 'Enhance gets every page');
+    expect(tester.widget<TopBarTextAction>(find.widgetWithText(TopBarTextAction, l.adjustNext)).onPressed, isNotNull, reason: 'round 11j: Next works; the page joins Enhance when ready');
     expectNothingCutOff(tester, 'Adjust edges, a page on its way');
     await close(tester);
   });

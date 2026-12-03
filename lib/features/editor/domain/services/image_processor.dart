@@ -34,6 +34,7 @@ abstract interface class ImageProcessor {
     CaptureMeta? capture,
     Quad? live,
     Object? perfPage,
+    JobPriority priority = JobPriority.interactive,
   });
 
   /// Enhance preview (filter only; sliders are applied live in the UI).
@@ -211,7 +212,7 @@ abstract interface class ImageProcessor {
   /// Round 11j, P0-40: an imported picture ([sourcePath], JPEG, PNG or
   /// WebP) written as the page's original at [outputPath]: upright, at most
   /// 3264 px, a JPEG; decoded reduced on the worker, never on the UI.
-  Future<void> importOriginal(String sourcePath, {required String outputPath, Object? perfPage});
+  Future<void> importOriginal(String sourcePath, {required String outputPath, Object? perfPage, JobPriority priority = JobPriority.interactive});
 
   /// Round 11i, P0-38: each `source → target` JPEG turned [turns] quarter
   /// turns clockwise, at [jpegQuality]: a page that was only turned reuses

@@ -856,6 +856,34 @@ void main() {
       expect(drafts.saved, hasLength(1));
     });
 
+    test('round 11j: Done waits for pages still being prepared, and saves them all', () async {
+      final drafts = FakeDrafts();
+      final create = _Create();
+      final render = _Render();
+      List<ScanPage>? saved;
+      when(() => create(mode: any(named: 'mode'), pages: any(named: 'pages'), title: any(named: 'title'))).thenAnswer((inv) async {
+        saved = inv.namedArguments[#pages] as List<ScanPage>;
+        return Right(ScanDocument(id: 'd', title: 'D', mode: ScanMode.document, pages: saved!, createdAt: DateTime(2026), updatedAt: DateTime(2026)));
+      });
+      when(() => render.ensureCachesFor(any())).thenAnswer((_) async {});
+      final second = Completer<({ScanPage page, bool blurry})?>();
+      final bloc = editor(
+        drafts,
+        EditorArgs(pages: [page], mode: ScanMode.document, pending: [(order: 1, page: second.future)]),
+        create: create,
+        render: render,
+      );
+      await settle();
+      bloc.add(const EditorSaveRequested());
+      await settle();
+      expect(bloc.state.status, EditorStatus.saving, reason: 'waiting for page 2');
+      second.complete((page: page.copyWith(id: 'p2'), blurry: false));
+      await settle();
+      expect(bloc.state.status, EditorStatus.saved);
+      expect(saved?.map((p) => p.id), [page.id, 'p2']);
+      await bloc.close();
+    });
+
     test('Discard deletes it', () async {
       final drafts = FakeDrafts();
       final bloc = editor(drafts, EditorArgs(pages: [page], mode: ScanMode.document));

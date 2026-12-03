@@ -18,6 +18,9 @@ class ImportPipeline {
   /// One future per picture (null: it couldn't be read). [firstOrder]: the
   /// first picture's place in the scan.
   List<Future<ScanPage?>> start(List<String> paths, {required ScanMode mode, bool copySource = true, int firstOrder = 0}) {
+    // Test build: the import is timed like a scan (from here to the PDF),
+    // unless it joins a scan already being timed.
+    if (!PerfLog.runActive) PerfLog.runStart('import of ${paths.length} picture${paths.length == 1 ? '' : 's'}');
     final jobs = _prepare.oneByOne(paths, mode: mode, copySource: copySource, firstOrder: firstOrder);
     for (final (j, job) in jobs.indexed) {
       job.then((page) {

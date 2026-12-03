@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/image_format_service.dart';
+import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -43,6 +44,7 @@ class PreparePages {
     List<String>? ids,
     bool copySource = true,
     void Function(int index, AutoEditsResult result)? onPrepared,
+    JobPriority priority = JobPriority.interactive,
   }) async {
     final rules = ScanModeRules.of(mode);
     final filter = _defaultFilter;
@@ -67,7 +69,7 @@ class PreparePages {
             converted = await _formats.toJpeg(src, _files.newCapturePath('heic_$id'));
           }
           try {
-            await _processor.importOriginal(converted ?? src, outputPath: original, perfPage: perfPage);
+            await _processor.importOriginal(converted ?? src, outputPath: original, perfPage: perfPage, priority: priority);
           } finally {
             if (converted != null) File(converted).delete().ignore();
           }
@@ -101,6 +103,7 @@ class PreparePages {
           capture: captures != null && i < captures.length ? captures[i] : null,
           live: lives != null && i < lives.length ? lives[i] : null,
           perfPage: perfPage,
+          priority: priority,
         );
         final work = File(workTmp);
         if (work.existsSync()) work.renameSync(_files.basePreviewPath(id, original));
@@ -146,7 +149,16 @@ class PreparePages {
           final i = firstOrder + j;
           final done = Completer<ScanPage?>();
           chain = chain.then((_) async {
-            final r = await call([src], mode: mode, copySource: copySource, perfPages: [i + 1]);
+            // Round 11j, P0-40: the first picture now; the rest on the
+            // background lane, after the pages before them are finished, so
+            // Enhance finds the pages ready in order.
+            final r = await call(
+              [src],
+              mode: mode,
+              copySource: copySource,
+              perfPages: [i + 1],
+              priority: j == 0 ? JobPriority.interactive : JobPriority.background,
+            );
             done.complete(r.fold((_) => null, (pages) => pages.single.copyWith(order: i)));
           });
           return done.future;

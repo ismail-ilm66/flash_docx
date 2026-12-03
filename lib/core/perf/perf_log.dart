@@ -174,6 +174,9 @@ abstract final class PerfLog {
   }
 
   static DateTime? _runStart;
+
+  /// A run is being timed (a scan since its first shot, or an import).
+  static bool get runActive => _runStart != null;
   static int _runOffset = 0;
   static String? _pendingRun;
 
