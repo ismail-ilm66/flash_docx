@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flash_dox/core/constants/sizes.dart';
@@ -7,6 +8,7 @@ import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
+import 'package:flash_dox/features/editor/data/services/page_finisher.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:injectable/injectable.dart';
 
@@ -117,13 +119,35 @@ class CleanBaseService {
     required bool card,
     required JobPriority priority,
   }) async {
+    final preview = previewPath(page, card: card);
     try {
       await _processor.turnImages(
-        {from.base: out, from.preview: previewPath(page, card: card)},
+        {
+          from.base: out,
+          from.preview: preview,
+          // Round 11m, P0-49: the fingers found with it, turned too.
+          if (File(FileStore.fingerMaskFor(from.preview)).existsSync())
+            FileStore.fingerMaskFor(from.preview): FileStore.fingerMaskFor(preview),
+        },
         turns: from.turns,
         jpegQuality: Limits.cleanBaseJpegQuality,
         priority: priority,
       );
+      final outline = PageFinisher.readOutline(FileStore.fingerOutlineFor(from.preview));
+      if (outline != null) {
+        // A quarter turn clockwise takes (x, y) to (1 − y, x).
+        Pt turn(Pt p) {
+          var q = p;
+          for (var i = 0; i < from.turns; i++) {
+            q = Pt(1 - q.y, q.x);
+          }
+          return q;
+        }
+
+        File(FileStore.fingerOutlineFor(preview)).writeAsStringSync(jsonEncode([
+          for (final o in outline) [for (final p in o.map(turn)) [p.x, p.y]],
+        ]));
+      }
       return true;
     } on Object {
       return false;

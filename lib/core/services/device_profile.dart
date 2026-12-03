@@ -65,6 +65,20 @@ class DeviceProfile {
     }
   }
 
+  /// Round 11m, P0-47: how long CameraX's background warm-up took (ms; -1
+  /// while it runs) and how many cameras it set up. Null off Android.
+  static Future<({int readyMs, int cameras})?> cameraWarmup() async {
+    try {
+      final m = await _channel.invokeMapMethod<String, Object?>('cameraWarmup');
+      if (m == null) return null;
+      return (readyMs: (m['readyMs'] as num?)?.toInt() ?? -1, cameras: (m['cameras'] as num?)?.toInt() ?? -1);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   /// For tests.
   @visibleForTesting
   void debugSet({int? totalBytes, bool lowRam = false}) {

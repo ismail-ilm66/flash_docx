@@ -164,11 +164,11 @@ class FileStore {
     'fingers_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey)}.png',
   );
 
-  /// Round 11l, P0-45: the finger outline found with a page's finished run
-  /// (JSON, `[]` for none), next to its mask: Enhance reads it instead of
-  /// looking again.
-  String fingerOutlinePath(String pageId, String originalPath, PageEdits edits) =>
-      '${fingerMaskTempPath(pageId, originalPath, edits)}.json';
+  /// Round 11m, P0-49: the finger mask and outline (JSON, `[]` for none)
+  /// found in the job that makes a page's cleaned base, next to its 1200 px
+  /// copy ([cleanPreviewPath]): Enhance only reads them.
+  static String fingerMaskFor(String cleanPreviewPath) => '$cleanPreviewPath.fingers.png';
+  static String fingerOutlineFor(String cleanPreviewPath) => '$cleanPreviewPath.fingers.json';
 
   /// Keeps a finger mask the page now uses (Remove was tapped): it must
   /// outlive the capture temp folder. Returns its new path.

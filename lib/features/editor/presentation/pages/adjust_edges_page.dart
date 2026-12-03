@@ -123,6 +123,7 @@ class _AdjustView extends StatelessWidget {
                       : () {
                           bloc.prepareEnhance();
                           PerfLog.begin('enhance_open');
+                          PerfLog.begin('enhance_ready');
                           context.push(Routes.enhance, extra: bloc);
                         },
                 ),

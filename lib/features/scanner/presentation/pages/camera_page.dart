@@ -526,6 +526,18 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     });
   }
 
+  static bool _cameraxLogged = false;
+
+  /// Round 11m, P0-47: `camerax_ready ms=… cameras=N` (the background
+  /// warm-up at app start), once per app run.
+  static Future<void> _logCameraxReady() async {
+    if (_cameraxLogged || !PerfLog.enabled) return;
+    final w = await DeviceProfile.cameraWarmup();
+    if (w == null || w.readyMs < 0) return;
+    _cameraxLogged = true;
+    PerfLog.step('camerax_ready', w.readyMs, output: 'cameras=${w.cameras}, background thread at app start', isolate: 'main');
+  }
+
   /// The next analysis frame is this opening's first (logged once).
   bool _firstStreamFrame = true;
 
@@ -537,6 +549,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         if (identical(_cam, photo)) return;
         _cam = photo;
         PerfLog.since('camera_tap', 'cam_init_end');
+        unawaited(_logCameraxReady());
         ScanWarmer.cameraOpen = true;
         WidgetsBinding.instance.addPostFrameCallback((_) async {
           if (!mounted || !identical(_cam, photo)) return;

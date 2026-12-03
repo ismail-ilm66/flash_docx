@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/data/opencv/pipeline.dart' as pipe;
 import 'package:flash_dox/features/editor/data/services/opencv_image_processor.dart';
@@ -116,6 +118,18 @@ void main() {
     final c = cv.imread(card);
     expect((c.cols, c.rows), (1011, 638));
     c.dispose();
+  });
+
+  test('round 11m, P0-49: the base job also looks for fingers and writes the outline', () {
+    final base = p.join(tmp.path, 'f_base.jpg');
+    final prev = p.join(tmp.path, 'f_prev.jpg');
+    cleanBaseInIsolate(CleanBaseMsg(photo, edits, 1600, base, prev, fingers: true));
+    final outline = File(FileStore.fingerOutlineFor(prev));
+    expect(outline.existsSync(), isTrue);
+    expect(jsonDecode(outline.readAsStringSync()), isA<List<dynamic>>());
+    final card = p.join(tmp.path, 'c_prev.jpg');
+    cleanBaseInIsolate(CleanBaseMsg(photo, edits, 1600, p.join(tmp.path, 'c_base.jpg'), card));
+    expect(File(FileStore.fingerOutlineFor(card)).existsSync(), isFalse, reason: 'cards: no finger search');
   });
 
   test('round 11i, P0-39: the filter strip comes from the cleaned preview, 240 px, every filter', () {

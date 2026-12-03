@@ -483,13 +483,16 @@ void main() {
         ),
       ).thenAnswer((_) => Completer<String>().future);
       clearInteractions(proc);
-      bloc
-        ..add(EditorCropChanged(Quad.full(inset: 0.2)))
-        ..add(const EditorCornerDragEnded());
+      bloc.add(EditorCropChanged(Quad.full(inset: 0.2)));
       await settle();
       // Moving the corners renders nothing (a render can't be stopped once
       // started).
       verifyNever(() => proc.renderQuick(any(), any(), outputPath: any(named: 'outputPath'), priority: any(named: 'priority')));
+      // Round 11m, P0-48: once the drag ends, only the new crop's 600 px
+      // placeholder (light worker), so Enhance can show it at once.
+      bloc.add(const EditorCornerDragEnded());
+      await settle();
+      verify(() => proc.renderQuick(any(), any(), outputPath: any(named: 'outputPath'), priority: any(named: 'priority'))).called(1);
       await enhance(bloc);
       final cur = bloc.state.current!;
       expect(bloc.state.shownPreview, isNull, reason: "not the old crop's look");

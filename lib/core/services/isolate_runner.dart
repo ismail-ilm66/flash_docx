@@ -106,10 +106,13 @@ class IsolateRunner {
 
   /// Round 11l, P0-46: the jobs the light worker does: thumbnails, the
   /// filter strip, turning finished pages, PDF assembly from finished JPEGs,
-  /// exact-size copies and the footer stamp. Never a warp, filter, detect or
-  /// finger search, and one small image at a time, so its memory stays
-  /// small; the heavy worker still runs one job at a time.
-  static const lightJobs = {'thumb', 'strip', 'turn', 'pdfPages', 'pdfPhotos', 'pdfSheet', 'exactSize', 'footer'};
+  /// exact-size copies and the footer stamp; round 11m, P0-48: the 600 px
+  /// crop-only placeholder too (a plain 4-corner warp of the 1000 px work
+  /// copy, ~50 ms), so Enhance's first image never waits behind a filter
+  /// run. No filter, detect or finger search, and one small image at a
+  /// time, so its memory stays small; the heavy worker still runs one job
+  /// at a time.
+  static const lightJobs = {'thumb', 'strip', 'turn', 'quick', 'pdfPages', 'pdfPhotos', 'pdfSheet', 'exactSize', 'footer'};
 
   final _light = <_Pending>[];
   bool _lightBusy = false;

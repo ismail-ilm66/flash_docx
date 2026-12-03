@@ -94,6 +94,13 @@ class MainActivity : FlutterActivity() {
                     // Test build: the phone's log for this app (all its runs
                     // still in the log buffer, crashes included) and the last
                     // Java crash, for a phone that can't be connected to adb.
+                    // Round 11m, P0-47: the CameraX warm-up (camerawesome patch).
+                    "cameraWarmup" -> result.success(
+                        mapOf(
+                            "readyMs" to com.apparence.camerawesome.cameraX.FlashDoxCameraWarmup.readyMs,
+                            "cameras" to com.apparence.camerawesome.cameraX.FlashDoxCameraWarmup.cameras,
+                        )
+                    )
                     "crashLog" -> Thread {
                         val text = crashLog()
                         runOnUiThread { result.success(text) }

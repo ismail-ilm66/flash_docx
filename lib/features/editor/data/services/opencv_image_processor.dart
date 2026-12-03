@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flash_dox/core/constants/sizes.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/utils/exif_orientation.dart';
 import 'package:flash_dox/core/utils/step_timer.dart';
@@ -106,7 +108,18 @@ class OpenCvImageProcessor implements ImageProcessor {
     CancelToken? cancel,
   }) => _runner.run(
     cleanBaseInIsolate,
-    CleanBaseMsg(originalPath, edits, longEdge, outputPath, previewPath, card: card, quick: quick),
+    CleanBaseMsg(
+      originalPath,
+      edits,
+      longEdge,
+      outputPath,
+      previewPath,
+      card: card,
+      quick: quick,
+      // Round 11m, P0-49: a document page's fingers are looked for in this
+      // same job, on the 1200 px copy it writes.
+      fingers: !card && edits.isDocumentPage && !edits.fingersRemoved,
+    ),
     debugLabel: 'cleanBase',
     priority: priority,
     cancel: cancel,
@@ -692,7 +705,7 @@ String lookInIsolate(LookMsg m) {
 }
 
 class CleanBaseMsg {
-  const CleanBaseMsg(this.path, this.edits, this.longEdge, this.out, this.previewOut, {this.card = false, this.quick = false});
+  const CleanBaseMsg(this.path, this.edits, this.longEdge, this.out, this.previewOut, {this.card = false, this.quick = false, this.fingers = false});
   final String path;
   final PageEdits edits;
   final int longEdge;
@@ -700,7 +713,12 @@ class CleanBaseMsg {
   final String previewOut;
   final bool card;
   final bool quick;
+
+  /// Also look for fingers (written next to [previewOut], see
+  /// `FileStore.fingerMaskFor` / `FileStore.fingerOutlineFor`).
+  final bool fingers;
 }
+
 
 /// Writes a JPEG q95 under a temp name, then renames, so a half-written
 /// base is never read. Round 11c (A4): no longer PNG, which took seconds
@@ -725,6 +743,21 @@ String cleanBaseInIsolate(CleanBaseMsg m) {
       _writeBaseAtomic(prev, m.previewOut);
       pipe.disposeUnless(prev, clean);
       t.lap('save preview copy');
+    }
+    final outlineOut = FileStore.fingerOutlineFor(m.previewOut);
+    if (m.fingers && !File(outlineOut).existsSync()) {
+      final sw = Stopwatch()..start();
+      final outline = pipe.findFingersOnPage(
+        m.path,
+        m.edits,
+        workPath: m.previewOut,
+        previewLongEdge: RenderPx.previewLongEdge,
+        maskOut: FileStore.fingerMaskFor(m.previewOut),
+      );
+      File(outlineOut).writeAsStringSync(jsonEncode([
+        for (final o in outline ?? const <List<Pt>>[]) [for (final p in o) [p.x, p.y]],
+      ]));
+      PerfLog.step('fingers_in_base', sw.elapsedMilliseconds, output: 'found=${outline?.length ?? 0}', isolate: 'worker');
     }
     t.report();
     return m.out;

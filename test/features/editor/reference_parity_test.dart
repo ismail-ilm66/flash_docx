@@ -151,7 +151,10 @@ void main() {
           expect(got[i].x, closeTo((e[0] as num).toDouble(), 0.01), reason: '$k x');
           expect(got[i].y, closeTo((e[1] as num).toDouble(), 0.01), reason: '$k y');
         }
-        expect(r.strategy, meta['map']);
+        // Round 11l, P1-28: the maps are built at 500 px (not the
+        // reference's 800), so the same map may win by another route
+        // (hull / lines); the corners above must still match.
+        expect(r.strategy.split('/').first, (meta['map'] as String).split('/').first);
       });
 
       test('round 11: finger check and "page fills the photo" match', () {

@@ -595,7 +595,19 @@ DetectionReport _detect(cv.Mat bgr, double? target, {bool imported = false, bool
   labSmall.dispose();
 
   lap('prep');
-  final maps = _candidateMaps(small);
+  // Round 11l, P1-28: the candidate maps (their big openings took ~2 s on
+  // the test phone at 800 px) are built at 500 px with kernels scaled to
+  // match, then scaled back up: contours, scoring and the corners stay at
+  // the detection size.
+  final mapScale = math.min(1.0, kMapLongEdge / math.max(wi, hi));
+  final mapSrc = mapScale < 1
+      ? cv.resize(small, ((wi * mapScale).round(), (hi * mapScale).round()), interpolation: cv.INTER_AREA)
+      : small;
+  final maps = [
+    for (final (name, m) in _candidateMaps(mapSrc, scale: mapScale))
+      (name, mapScale < 1 ? _upNearest(m, wi, hi) : m),
+  ];
+  if (!identical(mapSrc, small)) mapSrc.dispose();
   small.dispose();
   lap('maps');
   final found = <_Candidate>[];
@@ -1109,7 +1121,25 @@ cv.Mat _dilate(cv.Mat src, cv.Mat kernel) =>
 @visibleForTesting
 List<(String, cv.Mat)> candidateMaps(cv.Mat small) => _candidateMaps(small);
 
-List<(String, cv.Mat)> _candidateMaps(cv.Mat small) {
+/// Long edge the candidate maps are built at (round 11l, P1-28).
+const int kMapLongEdge = 500;
+
+/// [m] (a binary map) at [w] × [h], nearest-neighbour; [m] is freed.
+cv.Mat _upNearest(cv.Mat m, int w, int h) {
+  final up = cv.resize(m, (w, h), interpolation: cv.INTER_NEAREST);
+  m.dispose();
+  return up;
+}
+
+/// [scale]: the maps' size against the detection size (kernels in pixels
+/// are scaled by it, so the maps mean the same at 500 px as at 800).
+List<(String, cv.Mat)> _candidateMaps(cv.Mat small, {double scale = 1}) {
+  (int, int) ks(int n) {
+    final v = math.max(3, (n * scale).round());
+    final odd = v.isOdd ? v : v + 1;
+    return (odd, odd);
+  }
+
   final gray = cv.cvtColor(small, cv.COLOR_BGR2GRAY);
   final lab = cv.cvtColor(small, cv.COLOR_BGR2Lab);
   final hsv = cv.cvtColor(small, cv.COLOR_BGR2HSV);
@@ -1121,7 +1151,7 @@ List<(String, cv.Mat)> _candidateMaps(cv.Mat small) {
   final lo = math.max(10.0, 0.66 * m).toInt();
   final hi = math.min(255.0, math.max(40.0, 1.33 * m)).toInt();
   final edges = cv.canny(blur, lo.toDouble(), hi.toDouble());
-  final k = cv.getStructuringElement(cv.MORPH_RECT, (5, 5));
+  final k = cv.getStructuringElement(cv.MORPH_RECT, ks(5));
   final closed = _morph(edges, cv.MORPH_CLOSE, k, iterations: 2);
   final dil = _dilate(closed, k);
   // D) Smooth regions: on busy backgrounds (patterned cloth, wood grain) the
@@ -1129,7 +1159,7 @@ List<(String, cv.Mat)> _candidateMaps(cv.Mat small) {
   // thin gaps in the pattern vanish and the page stays one blob; dilate to
   // give back the rim the edge dilation ate.
   final inverted = cv.bitwiseNOT(dil);
-  final k3 = cv.getStructuringElement(cv.MORPH_RECT, (15, 15));
+  final k3 = cv.getStructuringElement(cv.MORPH_RECT, ks(15));
   final smoothOpen = _morph(inverted, cv.MORPH_OPEN, k3);
   final smooth = _dilate(smoothOpen, k);
   maps.add(('smooth', smooth));
@@ -1138,14 +1168,14 @@ List<(String, cv.Mat)> _candidateMaps(cv.Mat small) {
     dil,
     cv.Rect(0, 0, dil.cols, dil.rows),
     cv.Scalar.all(255),
-    thickness: 2,
+    thickness: math.max(1, (2 * scale).round()),
   );
   maps.add(('edges', dil));
   for (final x in [blur, edges, closed, inverted, k3, smoothOpen]) {
     x.dispose();
   }
 
-  final k2 = cv.getStructuringElement(cv.MORPH_RECT, (9, 9));
+  final k2 = cv.getStructuringElement(cv.MORPH_RECT, ks(9));
   cv.Mat regions(cv.Mat channel, int type) {
     final b = cv.gaussianBlur(channel, (7, 7), 0);
     final (_, th) = cv.threshold(b, 0, 255, type | cv.THRESH_OTSU);

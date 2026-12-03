@@ -363,6 +363,9 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     }
     PerfLog.step('adjust_edit', 0, page: state.index + 1, output: 'id=${PerfLog.shortId(cur.id)} corners moved ${(moved * 100).toStringAsFixed(1)}%');
     _rewarmSoon(state.current!);
+    // Round 11m, P0-48: the new crop's placeholder now (light worker), so
+    // Enhance can show it at once.
+    add(const EditorPreviewRequested());
   }
 
   final Map<String, Timer> _rewarmTimers = {};
@@ -878,14 +881,16 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     final key = PageEditorState.fingerKey(page);
     if (state.fingers.containsKey(key) || !_fingersInFlight.add(key)) return;
     try {
-      final mask = _files.fingerMaskTempPath(page.id, page.originalPath, page.edits);
-      // Round 11l, P0-45: found with the page's finished run; only a page
-      // made another way (Original filter, an older scan) is looked at here.
-      final known = PageFinisher.readOutline(_files.fingerOutlinePath(page.id, page.originalPath, page.edits));
+      // Round 11m, P0-49: found in the job that made the page's cleaned
+      // base; only a page made another way (Original filter, an older
+      // scan) is looked at here.
+      final clean = _bases.previewPath(page, card: _card);
+      final known = PageFinisher.readOutline(FileStore.fingerOutlineFor(clean));
       if (known != null) {
-        emit(state.copyWith(fingers: {...state.fingers, key: known.isEmpty ? null : (maskPath: mask, outline: known)}));
+        emit(state.copyWith(fingers: {...state.fingers, key: known.isEmpty ? null : (maskPath: FileStore.fingerMaskFor(clean), outline: known)}));
         return;
       }
+      final mask = _files.fingerMaskTempPath(page.id, page.originalPath, page.edits);
       // Round 11d, P0-24: on the page's 1200 px copy made while shooting
       // when there's no work image yet (no decode of the camera photo).
       final work = _files.workPath(page.id, page.originalPath, page.edits);

@@ -97,33 +97,8 @@ class CameraAwesomeX : CameraInterface, FlutterPlugin, ActivityAware {
         0.0
     )
 
-    @SuppressLint("UnsafeOptInUsageError")
-    fun configureCameraXLogs() {
-        try {
-            ProcessCameraProvider.configureInstance(
-                CameraXConfig.Builder.fromConfig(Camera2Config.defaultConfig())
-                    .setMinimumLoggingLevel(Log.ERROR)
-                    // Flash Dox patch (round 11l, P0-44): only the main back
-                    // and front cameras are set up (not the wide, macro and
-                    // depth ones), which shortens CameraX's cold start.
-                    .setAvailableCamerasLimiter(mainCameras)
-                    .build()
-            )
-        } catch (e: IllegalStateException) {
-            // Ignore if trying to configure CameraX more than once
-        }
-    }
-
-    /** Flash Dox patch: the first back and the first front camera. */
-    @SuppressLint("UnsafeOptInUsageError")
-    private val mainCameras: CameraSelector = CameraSelector.Builder()
-        .addCameraFilter { infos ->
-            listOfNotNull(
-                infos.firstOrNull { it.lensFacing == CameraSelector.LENS_FACING_BACK },
-                infos.firstOrNull { it.lensFacing == CameraSelector.LENS_FACING_FRONT },
-            ).ifEmpty { infos }
-        }
-        .build()
+    /** Flash Dox patch (round 11m): see [FlashDoxCameraWarmup.configure]. */
+    fun configureCameraXLogs() = FlashDoxCameraWarmup.configure()
 
     private fun getCameraProvider(): ProcessCameraProvider {
         configureCameraXLogs()
@@ -853,10 +828,10 @@ class CameraAwesomeX : CameraInterface, FlutterPlugin, ActivityAware {
         EventChannel(binding.binaryMessenger, "camerawesome/physical_button").setStreamHandler(
             physicalButtonHandler
         )
-        // Flash Dox patch (round 11l, P0-44): CameraX starts now, in the
-        // background (no get()), so the first camera open finds it ready.
-        configureCameraXLogs()
-        ProcessCameraProvider.getInstance(binding.applicationContext)
+        // Flash Dox patch (round 11l, P0-44 / 11m, P0-47): CameraX starts
+        // now, on a background thread, so the first camera open finds it
+        // ready and the main thread is never held.
+        FlashDoxCameraWarmup.start(binding.applicationContext)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPluginBinding) {

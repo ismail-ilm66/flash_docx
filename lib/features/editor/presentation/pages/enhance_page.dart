@@ -141,8 +141,12 @@ class _EnhanceViewState extends State<_EnhanceView> {
       builder: (context, s) {
         final bloc = context.read<PageEditorBloc>();
         final page = s.current;
-        // Round 11c, section 0: Next → the page's filtered image.
-        if (page != null && s.exactPreviewFor(page) != null) PerfLog.end('enhance_open', page: s.index + 1);
+        // Round 11m, P0-48: Next → the page on screen (its finished image,
+        // or its crop under "Enhancing…"), then → its filtered image.
+        if (page != null && (s.previewFor(page) ?? s.quickFor(page)) != null) {
+          PerfLog.end('enhance_open', page: s.index + 1, output: s.previewFor(page) != null ? 'finished' : 'crop, enhancing');
+        }
+        if (page != null && s.exactPreviewFor(page) != null) PerfLog.end('enhance_ready', page: s.index + 1);
         final edits = s.edits;
         final multi = s.pages.length > 1;
         final saving = s.status == EditorStatus.saving;
