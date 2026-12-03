@@ -78,7 +78,11 @@ abstract final class PerfLog {
   /// Round 11h: `[FD-PAGE] page=N key=… state=…`, one line each time a
   /// page's result changes state (queued, base, finished, exported, stale).
   static void page(String pageId, String key, String state, {String? detail}) =>
-      tagged('PAGE', {'page': pageNumber(pageId) ?? pageId, 'source': _pageSources[pageId], 'key': key, 'state': state, 'detail': detail});
+      tagged('PAGE', {'page': pageNumber(pageId) ?? '-', 'id': shortId(pageId), 'source': _pageSources[pageId], 'key': key, 'state': state, 'detail': detail});
+
+  /// Round 11l, P1-27: a page's id as logged (stable when pages are
+  /// deleted or moved, unlike `page=N`).
+  static String shortId(String id) => id.length <= 8 ? id : id.substring(0, 8);
 
   /// Round 11h: `[FD-MEM] page=N rssMB=…` (the app's resident memory now
   /// and the peak so far).

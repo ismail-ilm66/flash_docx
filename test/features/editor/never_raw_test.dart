@@ -111,6 +111,7 @@ void main() {
         any(),
         outputs: any(named: 'outputs'),
         rawPath: any(named: 'rawPath'),
+        finishedThumb: any(named: 'finishedThumb'),
         priority: any(named: 'priority'),
         cancel: any(named: 'cancel'),
       ),

@@ -80,6 +80,11 @@ class IsolateRunner {
         }
       }
     }
+    // Round 11l, P0-46: small jobs go to the light worker, never behind a
+    // long filter run.
+    if (lightJobs.contains(debugLabel)) {
+      return _runLight(_Pending(_Job<Q, R>(fn, arg), cancel, debugLabel!, _light.length, pageId: pageId, priority: priority));
+    }
     final ahead = _interactive.length + (priority == JobPriority.background ? _background.length : 0) + (_busy ? 1 : 0);
     final pending = _Pending(_Job<Q, R>(fn, arg), cancel, debugLabel ?? 'job', ahead, mergeKey: mergeKey, pageId: pageId, priority: priority);
     final queue = priority == JobPriority.interactive ? _interactive : _background;
@@ -98,6 +103,73 @@ class IsolateRunner {
 
   /// Jobs waiting (not the one running), for tests and the log.
   int get waiting => _interactive.length + _background.length;
+
+  /// Round 11l, P0-46: the jobs the light worker does: thumbnails, the
+  /// filter strip, turning finished pages, PDF assembly from finished JPEGs,
+  /// exact-size copies and the footer stamp. Never a warp, filter, detect or
+  /// finger search, and one small image at a time, so its memory stays
+  /// small; the heavy worker still runs one job at a time.
+  static const lightJobs = {'thumb', 'strip', 'turn', 'pdfPages', 'pdfPhotos', 'pdfSheet', 'exactSize', 'footer'};
+
+  final _light = <_Pending>[];
+  bool _lightBusy = false;
+  _Worker? _lightWorker;
+  Future<_Worker>? _lightStarting;
+
+  Future<R> _runLight<R>(_Pending pending) {
+    if (pending.cancel?.isCancelled ?? false) return Future.error(const JobCancelled());
+    pending.cancel?._onCancel.add(() {
+      if (_light.remove(pending)) pending.completer.completeError(const JobCancelled());
+    });
+    // The user's jobs first, in order; then the background ones.
+    final at = pending.priority == JobPriority.interactive ? _light.indexWhere((p) => p.priority != JobPriority.interactive) : -1;
+    if (at < 0) {
+      _light.add(pending);
+    } else {
+      _light.insert(at, pending);
+    }
+    unawaited(_pumpLight());
+    return pending.completer.future.then((v) => v as R);
+  }
+
+  Future<void> _pumpLight() async {
+    if (_lightBusy) return;
+    _lightBusy = true;
+    try {
+      while (_light.isNotEmpty) {
+        final next = _light.removeAt(0);
+        if (next.cancel?.isCancelled ?? false) {
+          next.completer.completeError(const JobCancelled());
+          continue;
+        }
+        final waited = next.queued.elapsedMilliseconds;
+        try {
+          final w = await _ensureLightWorker();
+          final ran = Stopwatch()..start();
+          final result = await w.run<Object?>(next.job);
+          _log(next, waited, ran.elapsedMilliseconds, lane: 'light');
+          next.completer.complete(result);
+        } catch (e, s) {
+          next.completer.completeError(e, s);
+        }
+      }
+    } finally {
+      _lightBusy = false;
+    }
+  }
+
+  Future<_Worker> _ensureLightWorker() {
+    final w = _lightWorker;
+    if (w != null && !w.dead) return Future.value(w);
+    return _lightStarting ??= _Worker.spawn(workerInit, name: 'flashdox-light').then((w) {
+      _lightWorker = w;
+      _lightStarting = null;
+      return w;
+    }, onError: (Object e, StackTrace s) {
+      _lightStarting = null;
+      Error.throwWithStackTrace(e, s);
+    });
+  }
 
   Future<void> _pump() async {
     if (_busy) return;
@@ -136,14 +208,14 @@ class IsolateRunner {
 
   /// `[queue] look waited 2400 ms (1 ahead), ran 310 ms`: time spent behind
   /// other jobs vs on the worker. Dev and profile builds only.
-  void _log(_Pending job, int waited, int ran) {
+  void _log(_Pending job, int waited, int ran, {String? lane}) {
     // Round 11c, section 0: every worker job in the [FD-PERF] log, by the
     // step it is in the scan flow.
     PerfLog.step(
       _steps[job.label] ?? 'job_${job.label}',
       ran,
       page: PerfLog.pageNumber(job.pageId),
-      output: 'waited ${waited}ms ${job.priority == JobPriority.interactive ? 'now' : 'later'}'
+      output: 'waited ${waited}ms ${lane ?? (job.priority == JobPriority.interactive ? 'now' : 'later')}'
           '${PerfLog.pageSource(job.pageId) == null ? '' : ' source=${PerfLog.pageSource(job.pageId)}'}',
       isolate: 'worker',
     );
@@ -176,7 +248,8 @@ class IsolateRunner {
     final sw = Stopwatch()..start();
     try {
       await _ensureWorker();
-      PerfLog.step('worker_ready', sw.elapsedMilliseconds, output: 'spawn + OpenCV, at app start', isolate: 'main');
+      await _ensureLightWorker();
+      PerfLog.step('worker_ready', sw.elapsedMilliseconds, output: 'heavy + light, spawn + OpenCV, at app start', isolate: 'main');
     } on Object catch (e) {
       debugPrint('[queue] warm-up: $e');
     }
@@ -248,7 +321,7 @@ class _Worker {
   int _nextId = 0;
   bool dead = false;
 
-  static Future<_Worker> spawn(void Function()? init) async {
+  static Future<_Worker> spawn(void Function()? init, {String name = 'flashdox-worker'}) async {
     final responses = ReceivePort();
     final exit = ReceivePort();
     final handshake = Completer<SendPort>();
@@ -264,7 +337,7 @@ class _Worker {
       _workerMain,
       // Round 11c: the perf log file and the test switches go along.
       (responses.sendPort, init, PerfLog.path, DebugSwitches.toMap()),
-      debugName: 'flashdox-worker',
+      debugName: name,
       onExit: exit.sendPort,
       onError: exit.sendPort,
       errorsAreFatal: false,

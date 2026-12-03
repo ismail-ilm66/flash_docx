@@ -102,12 +102,28 @@ class CameraAwesomeX : CameraInterface, FlutterPlugin, ActivityAware {
         try {
             ProcessCameraProvider.configureInstance(
                 CameraXConfig.Builder.fromConfig(Camera2Config.defaultConfig())
-                    .setMinimumLoggingLevel(Log.ERROR).build()
+                    .setMinimumLoggingLevel(Log.ERROR)
+                    // Flash Dox patch (round 11l, P0-44): only the main back
+                    // and front cameras are set up (not the wide, macro and
+                    // depth ones), which shortens CameraX's cold start.
+                    .setAvailableCamerasLimiter(mainCameras)
+                    .build()
             )
         } catch (e: IllegalStateException) {
             // Ignore if trying to configure CameraX more than once
         }
     }
+
+    /** Flash Dox patch: the first back and the first front camera. */
+    @SuppressLint("UnsafeOptInUsageError")
+    private val mainCameras: CameraSelector = CameraSelector.Builder()
+        .addCameraFilter { infos ->
+            listOfNotNull(
+                infos.firstOrNull { it.lensFacing == CameraSelector.LENS_FACING_BACK },
+                infos.firstOrNull { it.lensFacing == CameraSelector.LENS_FACING_FRONT },
+            ).ifEmpty { infos }
+        }
+        .build()
 
     private fun getCameraProvider(): ProcessCameraProvider {
         configureCameraXLogs()
@@ -132,6 +148,28 @@ class CameraAwesomeX : CameraInterface, FlutterPlugin, ActivityAware {
         videoOptions: VideoOptions?,
         callback: (Result<Boolean>) -> Unit
     ) {
+        // Flash Dox patch (round 11l, P0-44): CameraX's first start after the
+        // app opens took ~6 s on a slow phone, and `getCameraProvider()`
+        // waited for it with a blocking get() on Android's main thread, so
+        // the whole app froze. Wait for it without blocking; the set-up then
+        // runs as before (CameraX was started at app start, see
+        // onAttachedToEngine, so this is usually ready already).
+        val act = activity ?: return callback(Result.failure(Exception("No activity")))
+        configureCameraXLogs()
+        val provider = ProcessCameraProvider.getInstance(act)
+        if (!provider.isDone) {
+            provider.addListener({
+                if (activity == null) {
+                    callback(Result.failure(Exception("No activity")))
+                } else {
+                    setupCamera(
+                        sensors, aspectRatio, zoom, mirrorFrontCamera, enablePhysicalButton, flashMode,
+                        captureMode, enableImageStream, exifPreferences, videoOptions, callback,
+                    )
+                }
+            }, ContextCompat.getMainExecutor(act))
+            return
+        }
         if (enablePhysicalButton) {
             val serviceIntent = Intent(activity!!, PlayerService::class.java)
             serviceIntent.putExtra(
@@ -815,6 +853,10 @@ class CameraAwesomeX : CameraInterface, FlutterPlugin, ActivityAware {
         EventChannel(binding.binaryMessenger, "camerawesome/physical_button").setStreamHandler(
             physicalButtonHandler
         )
+        // Flash Dox patch (round 11l, P0-44): CameraX starts now, in the
+        // background (no get()), so the first camera open finds it ready.
+        configureCameraXLogs()
+        ProcessCameraProvider.getInstance(binding.applicationContext)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPluginBinding) {

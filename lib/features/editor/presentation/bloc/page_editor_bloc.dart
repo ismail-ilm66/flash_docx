@@ -361,7 +361,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
       _updateCurrent(emit, (_) => from, preview: false);
       return;
     }
-    PerfLog.step('adjust_edit', 0, page: state.index + 1, output: 'corners moved ${(moved * 100).toStringAsFixed(1)}%');
+    PerfLog.step('adjust_edit', 0, page: state.index + 1, output: 'id=${PerfLog.shortId(cur.id)} corners moved ${(moved * 100).toStringAsFixed(1)}%');
     _rewarmSoon(state.current!);
   }
 
@@ -429,9 +429,8 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
       return;
     }
     try {
-      // The big image first: the strip queues behind the look being made.
-      final look = _lookDone;
-      if (look != null && !look.isCompleted) await look.future;
+      // Round 11l, P0-46: on the light worker, so it doesn't wait for the
+      // big image.
       if (!outputs.values.every((p) => File(p).existsSync())) {
         await _renderStrip(cur, outputs, priority: JobPriority.interactive);
       }
@@ -449,16 +448,21 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     }
   }
 
-  /// Round 11i, P0-39: [p]'s six filter thumbnails from its cleaned 1200 px
-  /// copy (made with the page's one finished run; for an Original page,
-  /// made for this). Made once per crop: a page change finds them on disk.
+  /// Round 11l, P0-45: [p]'s six filter thumbnails, on the light worker
+  /// and never waiting for heavy work: sketches of each filter from its
+  /// cleaned copy (else its crop), its own filter from its finished
+  /// thumbnail. Made once per crop: a page change finds them on disk.
   Future<void> _renderStrip(ScanPage p, Map<FilterType, String> outputs, {required JobPriority priority}) async {
-    final preview = _bases.previewPath(p, card: _card);
-    if (!File(preview).existsSync()) await _bases.ensure(p, card: _card, priority: priority);
-    final raw = state.quickFor(p);
+    final clean = _bases.previewPath(p, card: _card);
+    var raw = state.quickFor(p);
+    if (raw == null || !File(raw).existsSync()) {
+      raw = await _previews.quick(p, priority: priority);
+    }
+    final thumb = _finisher.thumbPath(p);
     await _processor.renderFilterStrip(
-      preview,
-      rawPath: raw != null && File(raw).existsSync() ? raw : null,
+      File(clean).existsSync() ? clean : raw,
+      rawPath: raw,
+      finishedThumb: File(thumb).existsSync() ? (p.edits.filter, thumb) : null,
       outputs: outputs,
       priority: priority,
     );
@@ -477,7 +481,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     if (cur == null) return;
     // Round 11i, P0-38: logged, so a run shows why a page was redone; the
     // finished result is turned, not made again.
-    PerfLog.step('adjust_edit', 0, page: state.index + 1, output: 'turned to ${cur.edits.normalizedTurns}');
+    PerfLog.step('adjust_edit', 0, page: state.index + 1, output: 'id=${PerfLog.shortId(cur.id)} turned to ${cur.edits.normalizedTurns}');
     if (!_onEnhance) _rewarmSoon(cur);
   }
 
@@ -504,9 +508,16 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   }
 
   void _onFilter(EditorFilterChanged e, Emitter<PageEditorState> emit) {
+    final cur = state.current;
+    if (cur != null) _lookChanged.add(cur.id);
     _updateCurrent(emit, (ed) => ed.copyWith(filter: e.filter));
     _spreadLook(emit);
   }
+
+  /// Pages whose filter the user changed on Enhance: their next image is a
+  /// quick 1200 px run on the cleaned copy (the full run follows). Any other
+  /// page waits for its one finished run (round 11l, P0-45).
+  final Set<String> _lookChanged = {};
 
   /// With "All N pages" on, the current page's look goes to every page.
   void _spreadLook(Emitter<PageEditorState> emit) {
@@ -521,6 +532,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
             ? pg
             : pg.withEdits(pg.edits.applyLook(cur.edits)),
     ];
+    _lookChanged.addAll(pages.map((p) => p.id));
     emit(state.copyWith(pages: pages));
   }
 
@@ -547,6 +559,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   void _onLookReset(EditorLookReset e, Emitter<PageEditorState> emit) {
     PageEdits reset(PageEdits ed) =>
         ed.copyWith(filter: state.defaultFilter, brightness: 0, contrast: 0);
+    _lookChanged.addAll(state.applyAll ? state.pages.map((p) => p.id) : [if (state.current != null) state.current!.id]);
     if (state.applyAll) {
       final pages = [
         for (final pg in state.pages)
@@ -604,8 +617,10 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
 
   void _onPageDeleted(EditorPageDeleted e, Emitter<PageEditorState> emit) {
     if (state.pages.isEmpty) return;
+    final gone = state.pages[state.index];
+    PerfLog.step('adjust_edit', 0, page: state.index + 1, output: 'id=${PerfLog.shortId(gone.id)} deleted');
     // Its cleaned base isn't needed any more if it hasn't started.
-    _finisher.cancel(state.pages[state.index].id);
+    _finisher.cancel(gone.id);
     final pages = [...state.pages]..removeAt(state.index);
     emit(
       state.copyWith(
@@ -680,9 +695,6 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   CancelToken? _lookCancel;
   CancelToken? _prefetchCancel;
 
-  /// Completes when the current page's look render ends (or fails).
-  Completer<void>? _lookDone;
-
   /// Enhance is on screen (set by its first preview request, cleared when
   /// it closes). On Adjust edges nothing heavy runs (round 6, P0-2): the
   /// crop may still change, and a started render can't be stopped.
@@ -712,12 +724,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     }
     final key = PageEditorState._previewKey(cur);
     if (!state.enhancePreviews.containsKey(key)) {
-      final done = _lookDone = Completer<void>();
-      try {
-        if (!await _showCurrent(cur, key, emit)) return;
-      } finally {
-        if (!done.isCompleted) done.complete();
-      }
+      if (!await _showCurrent(cur, key, emit)) return;
     }
     add(EditorFingersRequested(cur.id));
     await _prefetchNeighbours(emit);
@@ -760,7 +767,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
         sw.lap('look (queue + worker)');
       } else {
         final preview = _bases.previewPath(cur, card: _card);
-        if (File(preview).existsSync()) {
+        if (File(preview).existsSync() && _lookChanged.contains(cur.id)) {
           out = await _renderLookFromClean(cur, cancel: token);
           sw.lap('look from cleaned base (queue + worker)');
         } else {
@@ -872,6 +879,13 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     if (state.fingers.containsKey(key) || !_fingersInFlight.add(key)) return;
     try {
       final mask = _files.fingerMaskTempPath(page.id, page.originalPath, page.edits);
+      // Round 11l, P0-45: found with the page's finished run; only a page
+      // made another way (Original filter, an older scan) is looked at here.
+      final known = PageFinisher.readOutline(_files.fingerOutlinePath(page.id, page.originalPath, page.edits));
+      if (known != null) {
+        emit(state.copyWith(fingers: {...state.fingers, key: known.isEmpty ? null : (maskPath: mask, outline: known)}));
+        return;
+      }
       // Round 11d, P0-24: on the page's 1200 px copy made while shooting
       // when there's no work image yet (no decode of the camera photo).
       final work = _files.workPath(page.id, page.originalPath, page.edits);

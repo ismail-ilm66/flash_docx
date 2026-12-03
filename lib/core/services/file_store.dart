@@ -164,6 +164,12 @@ class FileStore {
     'fingers_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey)}.png',
   );
 
+  /// Round 11l, P0-45: the finger outline found with a page's finished run
+  /// (JSON, `[]` for none), next to its mask: Enhance reads it instead of
+  /// looking again.
+  String fingerOutlinePath(String pageId, String originalPath, PageEdits edits) =>
+      '${fingerMaskTempPath(pageId, originalPath, edits)}.json';
+
   /// Keeps a finger mask the page now uses (Remove was tapped): it must
   /// outlive the capture temp folder. Returns its new path.
   Future<String> keepFingerMask(String pageId, String tempPath) async {

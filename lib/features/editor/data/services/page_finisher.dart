@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flash_dox/core/constants/sizes.dart';
@@ -197,6 +198,7 @@ class PageFinisher {
       );
       PerfLog.page(page.id, key, 'finished', detail: s.size.name);
       PerfLog.memory(PerfLog.pageNumber(page.id), at: 'finished');
+      await _findFingers(page, card: card, priority: priority);
       return (export: out, thumb: thumb, look: look);
     }
 
@@ -207,6 +209,46 @@ class PageFinisher {
     future.ignore();
     job = _FinishJob(page.id, key, priority, cancel, future);
     return _jobs[out] = job;
+  }
+
+  /// Round 11l, P0-45: the finger search is part of a document page's
+  /// pipeline (on its cleaned 1200 px copy, once per crop), so Enhance only
+  /// reads the result. Never fails the page.
+  Future<void> _findFingers(ScanPage page, {required bool card, required JobPriority priority}) async {
+    final e = page.edits;
+    if (card || !e.isDocumentPage || e.fingersRemoved) return;
+    final out = _files.fingerOutlinePath(page.id, page.originalPath, e);
+    if (File(out).existsSync()) return;
+    try {
+      final outline = await _processor.findFingers(
+        page.originalPath,
+        e,
+        workPath: _bases.previewPath(page, card: card),
+        maskOut: _files.fingerMaskTempPath(page.id, page.originalPath, e),
+        priority: priority,
+      );
+      await File(out).writeAsString(jsonEncode([
+        for (final o in outline ?? const <List<Pt>>[]) [for (final p in o) [p.x, p.y]],
+      ]));
+      PerfLog.page(page.id, '-', 'fingers', detail: 'found=${outline?.length ?? 0}');
+    } on Object catch (err) {
+      debugPrint('[finish] fingers ${page.id}: $err');
+    }
+  }
+
+  /// Reads a finger outline file (FileStore.fingerOutlinePath): null if not looked for yet, an
+  /// empty list if none were found.
+  static List<List<Pt>>? readOutline(String path) {
+    final f = File(path);
+    if (!f.existsSync()) return null;
+    try {
+      return [
+        for (final o in jsonDecode(f.readAsStringSync()) as List)
+          [for (final p in o as List) Pt(((p as List)[0] as num).toDouble(), (p[1] as num).toDouble())],
+      ];
+    } on Object {
+      return null;
+    }
   }
 
   /// The cleaned base the default size is made from.

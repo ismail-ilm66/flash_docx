@@ -525,13 +525,27 @@ DetectionReport detectDocument(
   );
 }
 
+/// Round 11l, P1-26: where the last [detectDocument] in this isolate spent
+/// its time (`fills=… prep=… maps=… hough=N/… contours=N/… score=N/…`), for
+/// the `detect` log line.
+String detectTrace = '';
+
 DetectionReport _detect(cv.Mat bgr, double? target, {bool imported = false, bool fillsFrame = true}) {
   final hFull = bgr.rows;
   final wFull = bgr.cols;
+  final lapSw = Stopwatch()..start();
+  final trace = <String>[];
+  void lap(String name) {
+    trace.add('$name=${lapSw.elapsedMilliseconds}ms');
+    lapSw.reset();
+    detectTrace = trace.join(' ');
+  }
   // Round 11, P0-5: a page that already fills the photo (an import cropped
   // before, or a page shot close up). Detection would only find lines
   // inside it (a header box, a table) and crop wrongly.
-  if (target == null && fillsFrame && pageFillsFrame(bgr, imported: imported)) {
+  final fills = target == null && fillsFrame && pageFillsFrame(bgr, imported: imported);
+  lap('fills');
+  if (fills) {
     final full = Quad.full();
     return DetectionReport(
       quad: full,
@@ -580,8 +594,10 @@ DetectionReport _detect(cv.Mat bgr, double? target, {bool imported = false, bool
   final labData = Uint8List.fromList(labSmall.data);
   labSmall.dispose();
 
+  lap('prep');
   final maps = _candidateMaps(small);
   small.dispose();
+  lap('maps');
   final found = <_Candidate>[];
   final qm = cv.Mat.zeros(hi, wi, cv.MatType.CV_8UC1);
   final both = cv.Mat.zeros(hi, wi, cv.MatType.CV_8UC1);
@@ -621,10 +637,13 @@ DetectionReport _detect(cv.Mat bgr, double? target, {bool imported = false, bool
   }
   paper.dispose();
   grayBlur.dispose();
+  lap('hough=${found.length}');
+  var contourCount = 0;
 
   for (final (name, map) in maps) {
     final retr = name == 'edges' ? cv.RETR_LIST : cv.RETR_EXTERNAL;
     final (contours, hierarchy) = cv.findContours(map, retr, cv.CHAIN_APPROX_SIMPLE);
+    contourCount += contours.length;
     for (var i = 0; i < contours.length; i++) {
       final c = contours[i];
       final area = cv.contourArea(c);
@@ -670,6 +689,7 @@ DetectionReport _detect(cv.Mat bgr, double? target, {bool imported = false, bool
   }
   qm.dispose();
   both.dispose();
+  lap('contours=$contourCount/${found.length}');
 
   // Edge support is the expensive part: only the 16 best candidates.
   final order = List.generate(found.length, (i) => i)
@@ -689,6 +709,7 @@ DetectionReport _detect(cv.Mat bgr, double? target, {bool imported = false, bool
     if (f.src.startsWith('hough')) score *= 0.3 + 0.7 * _sideContrast(f.q, labData, wi, hi);
     scored.add((q: f.q, score: score, src: f.src));
   }
+  lap('score=${scored.length}');
 
   if (scored.isEmpty) {
     return DetectionReport(
@@ -1321,9 +1342,13 @@ Quad fallbackQuad({Quad? guide}) => guide ?? Quad.full(inset: 0.05);
 /// of the short side, max gap 10 px) → segments on the same line merged.
 /// Corners are intersections of near-perpendicular lines that lie near both
 /// segments, plus the corners of the top five detected quads.
+///
+/// [ranked]: the page candidates ingest already found on this image (round
+/// 11l, P1-25: detecting them again took 2–4.6 s on the test phone).
 ({List<(Pt, Pt)> lines, List<Pt> corners}) snapCandidates(
   cv.Mat bgr, {
   double? aspectHint,
+  List<Quad>? ranked,
 }) {
   final s = math.min(1.0, kDetectLongEdge / math.max(bgr.rows, bgr.cols));
   final small = s < 1
@@ -1396,8 +1421,8 @@ Quad fallbackQuad({Quad? guide}) => guide ?? Quad.full(inset: 0.05);
   small.dispose();
 
   // Corners of the best detection candidates (already normalised).
-  final det = detectDocument(bgr, aspectHint: aspectHint, fillsFrame: false);
-  final out = <Pt>[for (final q in det.ranked) ...q.points];
+  final known = ranked ?? detectDocument(bgr, aspectHint: aspectHint, fillsFrame: false).ranked;
+  final out = <Pt>[for (final q in known) ...q.points];
   for (final c in corners) {
     final n = Pt(c.x / w, c.y / h).clamp01();
     if (out.every(
@@ -2243,7 +2268,11 @@ cv.Mat rotateQuarterTurns(cv.Mat src, int quarterTurns) {
 /// [src] belongs to the caller and is never disposed here. The result is
 /// either [src] itself (nothing to do) or a new Mat the caller owns; use
 /// `disposeUnless(src, result)` afterwards.
-cv.Mat cropAndRotate(cv.Mat src, PageEdits edits, {int? maxLongEdge}) {
+///
+/// [curved] false: the plain 4-corner warp even for a Document page (round
+/// 11l, P1-24: the 600 px crop-only placeholders; the bent-page warp made
+/// them take 0.5–1.15 s on the test phone).
+cv.Mat cropAndRotate(cv.Mat src, PageEdits edits, {int? maxLongEdge, bool curved = true}) {
   var cur = src;
   // Replaces the working image, freeing the previous one exactly once and
   // never freeing the caller's src.
@@ -2272,7 +2301,7 @@ cv.Mat cropAndRotate(cv.Mat src, PageEdits edits, {int? maxLongEdge}) {
     // cards are stiff and keep the plain warp.
     step(
       // Round 11c, C2: the test switch can turn bent-page flattening off.
-      edits.isDocumentPage && DebugSwitches.bentPages
+      curved && edits.isDocumentPage && DebugSwitches.bentPages
           ? warpCurved(cur, crop, cornersFixed: edits.cornersFixed)
           : warpToQuad(cur, crop, aspect: edits.outputAspect),
     );
@@ -3352,6 +3381,54 @@ cv.Mat applyFilterFromClean(cv.Mat clean, FilterType filter, {String? cacheKey})
   FilterType.bwPrint => bwPrintFrom(clean, cacheKey: cacheKey),
 };
 
+/// Round 11l, P0-45: what [filter] roughly does to a page, for Enhance's
+/// 240 px filter thumbnails: the paper evened out by a blurred copy, then
+/// more colour, grey, or black and white. A few milliseconds, where the
+/// real filters (made for whole pages) took seconds even at 240 px on the
+/// test phone; the page itself always gets the real filter.
+cv.Mat filterSketch(cv.Mat bgr, FilterType filter) {
+  if (filter == FilterType.original) return bgr.clone();
+  // Paper to white: divide by the page's own blurred light.
+  final light = cv.gaussianBlur(bgr, (0, 0), math.max(bgr.cols, bgr.rows) / 12);
+  final f = bgr.convertTo(cv.MatType.CV_32FC3);
+  final l = light.convertTo(cv.MatType.CV_32FC3, beta: 1);
+  final ratio = cv.divide(f, l);
+  final even = ratio.convertTo(cv.MatType.CV_8UC3, alpha: 245);
+  for (final m in [light, f, l, ratio]) {
+    m.dispose();
+  }
+  switch (filter) {
+    case FilterType.auto || FilterType.idColor:
+      return even;
+    case FilterType.colorBoost:
+      final hsv = cv.cvtColor(even, cv.COLOR_BGR2HSV);
+      final ch = cv.split(hsv);
+      final s = ch[1].convertTo(cv.MatType.CV_8UC1, alpha: 1.5);
+      final merged = cv.merge(cv.VecMat.fromList([ch[0], s, ch[2]]));
+      final out = cv.cvtColor(merged, cv.COLOR_HSV2BGR);
+      for (final m in [even, hsv, ...ch, s, merged]) {
+        m.dispose();
+      }
+      return out;
+    case FilterType.grayscale:
+      final g = cv.cvtColor(even, cv.COLOR_BGR2GRAY);
+      final out = cv.cvtColor(g, cv.COLOR_GRAY2BGR);
+      even.dispose();
+      g.dispose();
+      return out;
+    case FilterType.bwPrint:
+      final g = cv.cvtColor(even, cv.COLOR_BGR2GRAY);
+      final (_, bw) = cv.threshold(g, 0, 255, cv.THRESH_BINARY | cv.THRESH_OTSU);
+      final out = cv.cvtColor(bw, cv.COLOR_GRAY2BGR);
+      for (final m in [even, g, bw]) {
+        m.dispose();
+      }
+      return out;
+    case FilterType.original:
+      return even;
+  }
+}
+
 /// Applies the brightness / contrast sliders as `a·x + b`, clamped to 0..255.
 /// Same mapping as the live preview matrix.
 cv.Mat brightnessContrast(cv.Mat bgr, PageEdits edits) {
@@ -3440,7 +3517,8 @@ cv.Mat renderEdits(String path, PageEdits edits, {int? maxLongEdge, bool preview
   // A passport photo never needs more than [photoFinishLongEdge]: crop
   // straight to it rather than at the camera's full resolution.
   final cap = edits.photoWidthMm == null ? maxLongEdge : math.min(maxLongEdge ?? photoFinishLongEdge, photoFinishLongEdge);
-  final cropped = cropAndRotate(img, edits, maxLongEdge: cap);
+  // The crop-only placeholder (previewDecode) uses the plain warp.
+  final cropped = cropAndRotate(img, edits, maxLongEdge: cap, curved: !previewDecode);
   disposeUnless(img, cropped);
   timer?.lap('crop to ${cropped.cols}×${cropped.rows}');
   final filtered = applyFilter(cropped, edits.filter);
@@ -4778,7 +4856,9 @@ IngestReport ingest({
       sw.elapsedMilliseconds,
       page: perfPage,
       input: '${math.min(kDetectLongEdge, math.max(preview.cols, preview.rows))} px',
-      output: detection.quad == null ? 'none' : (refined != null ? '4pts live' : '4pts'),
+      // Round 11l, P1-26: the branch that won and where the time went.
+      output: '${detection.quad == null ? 'none' : (refined != null ? '4pts live' : '4pts')} '
+          'branch=${detection.strategy}${refined == null ? ' $detectTrace' : ''}',
       isolate: 'worker',
     );
     final stats = captureStats(preview);

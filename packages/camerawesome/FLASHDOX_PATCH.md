@@ -30,5 +30,13 @@ example and tests. One change, Android only:
     (and rebinds) right after the preview starts.
   - `PreparingCameraState._startPhotoMode` has no fixed 500 ms delay.
 
+- Round 11l, P0-44 (6 s freeze on the first camera open after app start):
+  - `onAttachedToEngine` starts CameraX (`ProcessCameraProvider.getInstance`,
+    no `get()`) when the app starts.
+  - `setupCamera` waits for the provider with a listener instead of a
+    blocking `get()` on the main thread.
+  - `configureCameraXLogs` limits CameraX to the first back and front
+    camera (`setAvailableCamerasLimiter`); the front one stays for selfies.
+
 To update: copy the new version the same way and re-apply the change (search
 for "Flash Dox patch").

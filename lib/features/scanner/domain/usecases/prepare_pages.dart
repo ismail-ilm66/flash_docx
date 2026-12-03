@@ -106,7 +106,11 @@ class PreparePages {
           priority: priority,
         );
         final work = File(workTmp);
-        if (work.existsSync()) work.renameSync(_files.basePreviewPath(id, original));
+        if (work.existsSync()) {
+          final base = _files.basePreviewPath(id, original);
+          work.renameSync(base);
+          _processor.noteCandidates(base, auto.candidates);
+        }
         if (auto.orientation != null) CaptureOrientationLog.record(id, auto.orientation!);
         var edits = auto.edits;
         // Round 11, P1-6: "Auto crop" off: a Document camera shot starts on

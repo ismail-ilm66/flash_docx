@@ -398,12 +398,13 @@ class OpenCvImageProcessor implements ImageProcessor {
     String cleanPreviewPath, {
     required Map<FilterType, String> outputs,
     String? rawPath,
+    (FilterType, String)? finishedThumb,
     JobPriority priority = JobPriority.interactive,
     CancelToken? cancel,
   }) {
     return _runner.run(
       stripInIsolate,
-      StripMsg(cleanPreviewPath, rawPath, outputs),
+      StripMsg(cleanPreviewPath, rawPath, outputs, finishedThumb),
       debugLabel: 'strip',
       priority: priority,
       cancel: cancel,
@@ -495,6 +496,14 @@ class OpenCvImageProcessor implements ImageProcessor {
     );
   }
 
+  /// Round 11l, P1-25: page candidates ingest found, by work copy.
+  final _candidates = <String, List<Quad>>{};
+
+  @override
+  void noteCandidates(String previewPath, List<Quad> ranked) {
+    if (ranked.isNotEmpty) _candidates[previewPath] = ranked;
+  }
+
   @override
   Future<SnapCandidates> snapCandidates(
     String previewPath, {
@@ -502,7 +511,7 @@ class OpenCvImageProcessor implements ImageProcessor {
   }) async {
     final r = await _runner.run(
       snapInIsolate,
-      DetectMsg(previewPath, aspectHint),
+      DetectMsg(previewPath, aspectHint, _candidates[previewPath]),
       debugLabel: 'snap',
     );
     return SnapCandidates(lines: r.lines, corners: r.corners);
@@ -531,9 +540,12 @@ void initOpenCvWorker() {
 }
 
 class DetectMsg {
-  const DetectMsg(this.path, this.snapAspect);
+  const DetectMsg(this.path, this.snapAspect, [this.ranked]);
   final String path;
   final double? snapAspect;
+
+  /// Page candidates already found on [path] (round 11l, P1-25).
+  final List<Quad>? ranked;
 }
 
 class DetectResult {
@@ -878,7 +890,7 @@ DetectResult detectInIsolate(DetectMsg m) {
 ({List<(Pt, Pt)> lines, List<Pt> corners}) snapInIsolate(DetectMsg m) {
   final img = pipe.readUpright(m.path);
   try {
-    return pipe.snapCandidates(img, aspectHint: m.snapAspect);
+    return pipe.snapCandidates(img, aspectHint: m.snapAspect, ranked: m.ranked);
   } finally {
     img.dispose();
   }
@@ -1171,16 +1183,22 @@ ShrinkOutcome shrinkInIsolate(ShrinkMsg m) {
 }
 
 class StripMsg {
-  const StripMsg(this.cleanPreview, this.raw, this.outputs);
+  const StripMsg(this.cleanPreview, this.raw, this.outputs, [this.finished]);
+
+  /// The page's cleaned copy if made, else its crop-only placeholder.
   final String cleanPreview;
   final String? raw;
   final Map<FilterType, String> outputs;
+
+  /// The page's own filter, finished (its 240 px thumbnail), used as is.
+  final (FilterType, String)? finished;
 }
 
-/// Round 11i, P0-39: the six thumbnails from a 240 px copy of the page's
-/// cleaned preview (already warped, turned and cleaned): each filter's own
-/// steps only. Written under a temp name and renamed, so a half-written
-/// thumbnail is never shown.
+/// Round 11l, P0-45: the six thumbnails from a 240 px copy of the page
+/// (light worker): the page's own filter is its finished thumbnail, the
+/// others a quick sketch of each filter ([pipe.filterSketch]), a few ms.
+/// Written under a temp name and renamed, so a half-written thumbnail is
+/// never shown.
 void stripInIsolate(StripMsg m) {
   cv.Mat at240(String path) {
     final img = pipe.readUprightAtMost(path, RenderPx.thumbLongEdge);
@@ -1193,9 +1211,13 @@ void stripInIsolate(StripMsg m) {
   final raw = m.raw == null ? null : at240(m.raw!);
   try {
     for (final MapEntry(key: f, value: out) in m.outputs.entries) {
-      final r = f == FilterType.original
-          ? (raw ?? small).clone()
-          : pipe.applyFilterFromClean(small, f, cacheKey: '${m.cleanPreview}@strip');
+      final own = m.finished;
+      if (own != null && own.$1 == f && File(own.$2).existsSync()) {
+        File(out).parent.createSync(recursive: true);
+        File(own.$2).copySync(out);
+        continue;
+      }
+      final r = f == FilterType.original ? (raw ?? small).clone() : pipe.filterSketch(small, f);
       File(out).parent.createSync(recursive: true);
       final tmp = '$out.part.jpg';
       pipe.writeJpeg(r, tmp, quality: 80);

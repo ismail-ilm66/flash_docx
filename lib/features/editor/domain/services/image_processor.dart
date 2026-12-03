@@ -265,15 +265,16 @@ abstract interface class ImageProcessor {
   /// ink is found.
   Future<String> signatureFromPhoto(String photo, {required String outputPath, CaptureMeta? capture});
 
-  /// All six filter thumbnails for one page in one job (240 px). Round
-  /// 11i, P0-39: from the page's cleaned 1200 px copy ([cleanPreviewPath]):
-  /// no warp and no second clean-up, only each filter's own steps; the
-  /// Original thumbnail from [rawPath] (the crop-only placeholder) when
-  /// given.
+  /// All six filter thumbnails for one page in one job (240 px, the light
+  /// worker). Round 11l, P0-45: from [cleanPreviewPath] (the page's cleaned
+  /// copy, else its crop-only placeholder), a quick sketch of each filter;
+  /// [finishedThumb] (the page's filter and its finished thumbnail) is used
+  /// as it is; the Original one from [rawPath] when given.
   Future<void> renderFilterStrip(
     String cleanPreviewPath, {
     required Map<FilterType, String> outputs,
     String? rawPath,
+    (FilterType, String)? finishedThumb,
     JobPriority priority = JobPriority.interactive,
     CancelToken? cancel,
   });
@@ -325,6 +326,10 @@ abstract interface class ImageProcessor {
     required int dpi,
     required String outputPath,
   });
+
+  /// Round 11l, P1-25: the page candidates ingest found on the work copy at
+  /// [previewPath], so [snapCandidates] doesn't look for them again.
+  void noteCandidates(String previewPath, List<Quad> ranked);
 
   /// Candidate lines and corners for magnetic crop handles (P1-3), from the
   /// editor's base preview.
