@@ -29,10 +29,14 @@ abstract final class PerfLog {
     _isolate = isolate;
   }
 
+  /// The last step logged in this isolate (for the `FD-UI` lines).
+  static String lastStep = '-';
+
   /// One step: [ms] milliseconds; [page] (1-based) when it's about one
   /// page; [input] / [output] sizes or results.
   static void step(String step, int ms, {Object? page, String? input, String? output, String? isolate}) {
     if (!enabled) return;
+    lastStep = step;
     final line = StringBuffer('[FD-PERF]');
     if (page != null) line.write(' page=$page');
     line.write(' step=$step ms=$ms');

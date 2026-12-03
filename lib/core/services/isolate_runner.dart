@@ -166,6 +166,9 @@ class IsolateRunner {
     'ingest': 'prepare_page',
   };
 
+  /// The worker is up (started ahead by [warmUp], or by a job).
+  bool get warm => _worker != null && !_worker!.dead;
+
   /// Round 11i, P1-22: the worker (and OpenCV in it) started ahead, at low
   /// priority once Home is shown, not when the camera opens and competes
   /// with it.

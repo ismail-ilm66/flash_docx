@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flash_dox/app/app.dart';
 import 'package:flash_dox/app/di/injection.dart';
 import 'package:flash_dox/app/flavor.dart';
+import 'package:flash_dox/core/perf/ui_watch.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -35,6 +36,8 @@ Future<void> bootstrap(Flavor flavor) async {
 
   await configureDependencies();
 
+  // Round 11k, P0-43: freezes in the [FD-PERF] log (test build).
+  UiWatch.install();
   runApp(const FlashDoxApp());
 }
 

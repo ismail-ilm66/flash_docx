@@ -14,6 +14,7 @@ import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/device_profile.dart';
 import 'package:flash_dox/core/services/file_store.dart';
+import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/services/storage_service.dart';
 import 'package:flash_dox/core/utils/id.dart';
@@ -220,6 +221,47 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// 4:3 (round 11c).
   double get _photoAspect => PreviewGeometry.defaultPhotoAspect;
 
+  /// The route's fade-in, while the camera waits for it (round 11k).
+  Animation<double>? _routeIn;
+  bool _startScheduled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_startScheduled) return;
+    _startScheduled = true;
+    final anim = ModalRoute.of(context)?.animation;
+    if (anim == null || anim.status == AnimationStatus.completed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _startAfterOpen());
+      return;
+    }
+    _routeIn = anim..addStatusListener(_onRouteIn);
+  }
+
+  void _onRouteIn(AnimationStatus s) {
+    if (s != AnimationStatus.completed) return;
+    _routeIn?.removeStatusListener(_onRouteIn);
+    _routeIn = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _startAfterOpen());
+  }
+
+  /// Round 11k, P0-42: the screen is fully shown (dark preview area,
+  /// "Starting camera…", the bars; Back and ✕ work): now the camera. The
+  /// camera's set-up blocks Android's main thread for a while on a slow
+  /// phone, which froze the fade-in half way when it ran during it.
+  void _startAfterOpen() {
+    if (!mounted || _leaving) return;
+    PerfLog.since('camera_tap', 'route_shown');
+    PerfLog.since(
+      'camera_tap',
+      'isolates_ready',
+      output: 'worker=${getIt<IsolateRunner>().warm ? 'yes' : 'no'} live=${LivePageDetector.shared.ready ? 'yes' : 'no'}',
+    );
+    unawaited(_openCamera());
+    unawaited(_checkStorage());
+    unawaited(_loadShutterSound());
+  }
+
   @override
   void initState() {
     super.initState();
@@ -230,9 +272,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     // Round 11i, P1-22: camera-opening steps are timed from the Scan tap
     // (Home starts the clock; other ways in start it here).
     if (!PerfLog.hasClock('camera_tap')) PerfLog.clock('camera_tap');
-    unawaited(_openCamera());
-    unawaited(_checkStorage());
-    unawaited(_loadShutterSound());
+    // Round 11k, P0-42: the camera starts once this screen has faded in
+    // (didChangeDependencies), not during the transition.
     _gyro = gyroscopeEventStream(samplingPeriod: SensorInterval.uiInterval)
         .listen(
           (e) {
@@ -282,7 +323,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   Future<void> _startOutline() async {
     final cam = _cam;
     if (!_outlineWanted || cam == null || _streaming || _leaving) return;
-    final live = _live ??= LivePageDetector();
+    // Round 11k, P0-42: the app's one detector (started after Home), not a
+    // new isolate per camera open.
+    final live = _live ??= LivePageDetector.shared;
     await live.start();
     PerfLog.since('camera_tap', 'isolate_ready', output: 'live outline');
     _liveSub ??= live.quads.listen(_onOutline);
@@ -696,6 +739,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _routeIn?.removeStatusListener(_onRouteIn);
     PerfLog.stopClock('camera_tap');
     ScanWarmer.cameraOpen = false;
     WidgetsBinding.instance.removeObserver(this);
@@ -706,7 +750,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     unawaited(_gyro?.cancel());
     unawaited(_accel?.cancel());
     unawaited(_liveSub?.cancel());
-    unawaited(_live?.dispose());
+    // Round 11k: the shared detector stays up for the next open.
+    _live?.release();
     _shutterPlayer.dispose();
     _sensorConfig?.dispose();
     super.dispose();
@@ -919,7 +964,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     }
     unawaited(_liveSub?.cancel());
     _liveSub = null;
-    unawaited(_live?.dispose());
+    _live?.release();
     _live = null;
     _tracker = null;
     _cam = null;

@@ -16,6 +16,15 @@ class LivePageDetector {
   /// The reference `LIVE_SIZE`.
   static const int liveSize = 320;
 
+  /// Round 11k, P0-42: one detector for the app's life, started once after
+  /// Home is shown (the isolate and OpenCV in it), never per camera open.
+  static final LivePageDetector shared = LivePageDetector();
+
+  /// The isolate is up and OpenCV is loaded in it.
+  bool get ready => _send != null;
+
+  Future<void>? _starting;
+
   final _quads = StreamController<Quad?>.broadcast();
   Isolate? _isolate;
   SendPort? _send;
@@ -30,7 +39,13 @@ class LivePageDetector {
   /// Upright size of the last frame sent (width, height).
   (int, int) frameSize = (180, 320);
 
-  Future<void> start() async {
+  /// Starts the isolate (once; later calls join it).
+  Future<void> start() => _starting ??= _start();
+
+  /// A camera stopped using it: a frame still in flight no longer counts.
+  void release() => _busy = false;
+
+  Future<void> _start() async {
     if (_isolate != null || _closed) return;
     final recv = _recv = ReceivePort();
     final ready = Completer<SendPort>();
@@ -80,6 +95,8 @@ class LivePageDetector {
 }
 
 void _main(SendPort reply) {
+  // Round 11k: OpenCV is loaded here, before the first frame comes.
+  cv.Mat.zeros(1, 1, cv.MatType.CV_8UC1).dispose();
   final port = ReceivePort();
   reply.send(port.sendPort);
   port.listen((msg) {

@@ -6,6 +6,7 @@ import 'package:flash_dox/app/theme/app_theme.dart';
 import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/constants/app_info.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
+import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/device_profile.dart';
 import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
@@ -15,6 +16,7 @@ import 'package:flash_dox/features/editor/data/services/page_render_service.dart
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/rewards/domain/reward_gate.dart';
 import 'package:flash_dox/features/scanner/data/draft_service.dart';
+import 'package:flash_dox/features/scanner/data/live_page_detector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:go_router/go_router.dart';
@@ -107,9 +109,13 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
     context.go(Routes.home);
     // Round 11i, P1-22: the image worker and OpenCV start now, once Home is
     // up, not with the camera.
-    Future<void>.delayed(const Duration(milliseconds: 800), () {
+    // Round 11k, P0-42: and the live outline's isolate, once for the app.
+    Future<void>.delayed(const Duration(milliseconds: 800), () async {
       getIt<ImageProcessor>(); // sets the worker's start-up (OpenCV threads)
-      return getIt<IsolateRunner>().warmUp();
+      await getIt<IsolateRunner>().warmUp();
+      final sw = Stopwatch()..start();
+      await LivePageDetector.shared.start();
+      PerfLog.step('live_ready', sw.elapsedMilliseconds, output: 'spawn + OpenCV, at app start', isolate: 'main');
     }).ignore();
     // Round 10, P0-3: display images missing from older documents are made
     // in the background, once Home has settled.
