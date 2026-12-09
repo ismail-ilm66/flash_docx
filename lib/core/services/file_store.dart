@@ -441,10 +441,11 @@ class FileStore {
   }
 
   /// Bumped when the look of a rendered page changes (round 8: the border
-  /// clean-up; 9, round 11: shadow vs object rule, bent pages). On the
+  /// clean-up; 9, round 11: shadow vs object rule, bent pages; 10, round
+  /// 11f / reference round 12: shadows, specks, coloured borders). On the
   /// first launch after, the documents' cached page
   /// images are dropped and rebuild on demand ([clearCaches]).
-  static const int renderVersion = 9;
+  static const int renderVersion = 10;
 
   /// Export temp + processed/thumb caches. They rebuild on demand.
   Future<void> clearCaches() async {

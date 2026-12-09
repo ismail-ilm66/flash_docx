@@ -2760,12 +2760,28 @@ cv.Mat flattenPage(cv.Mat dn, {String? cacheKey}) {
   for (final x in fc) {
     x.dispose();
   }
-  final bg = paperBackground(f, cacheKey: cacheKey);
+  final (bg, shadowEdges) = paperBackground(f, cacheKey: cacheKey);
   final floor = cv.Mat.fromScalar(bg.rows, bg.cols, bg.type, cv.Scalar.all(30));
   final bgc = cv.max(bg, floor);
-  final flat = cv.divide(f, bgc, scale: 245);
+  var flat = cv.divide(f, bgc, scale: 245);
   for (final x in [bg, floor, bgc]) {
     x.dispose();
+  }
+  // Round 12: hard shadow edges, on text pages only.
+  if (shadowEdges != null) {
+    final f0 = flat.convertTo(cv.MatType.CV_8UC3, beta: _trunc);
+    final g0 = cv.cvtColor(f0, cv.COLOR_BGR2GRAY);
+    f0.dispose();
+    final doc0 = textPageStrength(g0);
+    g0.dispose();
+    if (doc0 > 0.5) {
+      final repaired = repairShadowEdges(f, flat, shadowEdges);
+      if (!identical(repaired, flat)) {
+        flat.dispose();
+        flat = repaired;
+      }
+    }
+    shadowEdges.dispose();
   }
   // "Text page or photo-heavy page", decided on the shadow-free image.
   final flat8 = flat.convertTo(cv.MatType.CV_8UC3, beta: _trunc);
@@ -2787,24 +2803,96 @@ cv.Mat flattenPage(cv.Mat dn, {String? cacheKey}) {
 /// uniform inside) and is divided out; an object (a photo, a black box) has
 /// a crisp outline and is protected by filling the background there from
 /// the paper around it.
-cv.Mat paperBackground(cv.Mat f, {String? cacheKey}) {
+///
+/// Round 12: also the outline bands of big, hard shadows at 500 px (the
+/// reference's `_LAST_SHADOW_EDGES`), or null; the caller owns both Mats.
+(cv.Mat, cv.Mat?) paperBackground(cv.Mat f, {String? cacheKey}) {
   final h = f.rows;
   final w = f.cols;
   final cached = cacheKey == null ? null : _paperBgCache.remove(cacheKey);
   if (cached != null) {
     _paperBgCache[cacheKey!] = cached; // most recent last
-    return cv.resize(cached, (w, h), interpolation: cv.INTER_CUBIC);
+    return (cv.resize(cached.bg, (w, h), interpolation: cv.INTER_CUBIC), cached.edges?.clone());
   }
   final small = _paperBackgroundSmall(f);
-  final out = cv.resize(small, (w, h), interpolation: cv.INTER_CUBIC);
+  final out = cv.resize(small.bg, (w, h), interpolation: cv.INTER_CUBIC);
   if (cacheKey == null) {
-    small.dispose();
-  } else {
-    _paperBgCache[cacheKey] = small;
-    while (_paperBgCache.length > 6) {
-      _paperBgCache.remove(_paperBgCache.keys.first)!.dispose();
-    }
+    small.bg.dispose();
+    return (out, small.edges);
   }
+  _paperBgCache[cacheKey] = small;
+  while (_paperBgCache.length > 6) {
+    final old = _paperBgCache.remove(_paperBgCache.keys.first)!;
+    old.bg.dispose();
+    old.edges?.dispose();
+  }
+  return (out, small.edges?.clone());
+}
+
+/// Round 12: an edge rim left out when sorting dark areas, the "smooth
+/// inside" shadow test, and which hard shadows get their edge repaired.
+const double kRimFrac = 0.03;
+const double kShadowDetailMax = 0.05;
+const double kRepairMinArea = 0.02;
+
+/// Reference `_repair_shadow_edges` (round 12): the 500 px background is
+/// softer than a HARD shadow edge (phone held close under a ceiling light),
+/// so a grey line was left along it after dividing. Along those edges only,
+/// the paper is measured again at 1000 px from the original light (close +
+/// median: removes text, keeps the shadow's step where it is) and divided by
+/// that there, blended in softly. Returns [flat] itself when there is no
+/// band; else a new Mat.
+cv.Mat repairShadowEdges(cv.Mat f, cv.Mat flat, cv.Mat edgesSmall) {
+  final h = flat.rows;
+  final w = flat.cols;
+  final s = 1000.0 / math.max(h, w);
+  final sw = math.max(1, (w * s).toInt());
+  final sh = math.max(1, (h * s).toInt());
+  final bandUp = cv.resize(edgesSmall, (sw, sh), interpolation: cv.INTER_NEAREST);
+  final ell = cv.getStructuringElement(cv.MORPH_ELLIPSE, (15, 15));
+  final band = _dilate(bandUp, ell);
+  bandUp.dispose();
+  ell.dispose();
+  if (cv.countNonZero(band) == 0) {
+    band.dispose();
+    return flat;
+  }
+  final f8 = f.convertTo(cv.MatType.CV_8UC3, beta: _trunc);
+  final small = cv.resize(f8, (sw, sh), interpolation: cv.INTER_AREA);
+  f8.dispose();
+  final k7 = cv.getStructuringElement(cv.MORPH_RECT, (7, 7));
+  final closed = _morph(small, cv.MORPH_CLOSE, k7);
+  k7.dispose();
+  small.dispose();
+  final fine8 = cv.medianBlur(closed, 5);
+  closed.dispose();
+  final fineSmall = fine8.convertTo(cv.MatType.CV_32FC3);
+  fine8.dispose();
+  final fine = cv.resize(fineSmall, (w, h), interpolation: cv.INTER_LINEAR);
+  fineSmall.dispose();
+  final bandF = band.convertTo(cv.MatType.CV_32FC1, alpha: 1 / 255);
+  band.dispose();
+  final wSmall = cv.gaussianBlur(bandF, (0, 0), 3);
+  bandF.dispose();
+  final w1 = cv.resize(wSmall, (w, h), interpolation: cv.INTER_LINEAR);
+  wSmall.dispose();
+  final wgt = cv.merge(cv.VecMat.fromList([w1, w1, w1]));
+  w1.dispose();
+  // sharp = f / max(fine, 30) * 245
+  final floor = cv.Mat.fromScalar(h, w, fine.type, cv.Scalar.all(30));
+  final fineC = cv.max(fine, floor);
+  fine.dispose();
+  floor.dispose();
+  final sharp = cv.divide(f, fineC, scale: 245);
+  fineC.dispose();
+  // out = wgt · sharp + (1 − wgt) · flat
+  final diff = cv.subtract(sharp, flat);
+  sharp.dispose();
+  final part = cv.multiply(wgt, diff);
+  wgt.dispose();
+  diff.dispose();
+  final out = cv.add(flat, part);
+  part.dispose();
   return out;
 }
 
@@ -2812,9 +2900,9 @@ cv.Mat paperBackground(cv.Mat f, {String? cacheKey}) {
 /// again and again (one per cleaned page and size): Auto, Colour boost,
 /// Grayscale and B&W print all start from the same one, and its object
 /// fill (inpaint) takes ~0.3 s on a packaging photo. Lives in the worker.
-final Map<String, cv.Mat> _paperBgCache = {};
+final Map<String, ({cv.Mat bg, cv.Mat? edges})> _paperBgCache = {};
 
-cv.Mat _paperBackgroundSmall(cv.Mat f) {
+({cv.Mat bg, cv.Mat? edges}) _paperBackgroundSmall(cv.Mat f) {
   final h = f.rows;
   final w = f.cols;
   final s = 500.0 / math.max(h, w);
@@ -2844,7 +2932,31 @@ cv.Mat _paperBackgroundSmall(cv.Mat f) {
   final yv = Uint8List.fromList(y8.data);
   // dark = Y < 0.85 P (Y is whole numbers).
   final (_, dark) = cv.threshold(y8, (0.85 * p).ceil() - 1.0, 1, cv.THRESH_BINARY_INV);
+  // Round 12: a thin rim along the page edge is left out when sorting dark
+  // areas: with the crop a little outside the paper, the table / bedsheet
+  // strip along the edge joined the phone's shadow into one area that looked
+  // like a printed object, and the whole shadow was kept (bug 29 Nov). The
+  // rim is cleaned later by cleanPageBorder.
+  final rim = (kRimFrac * math.min(sh, sw)).round();
+  if (rim > 0) {
+    for (final r in [cv.Rect(0, 0, sw, rim), cv.Rect(0, sh - rim, sw, rim), cv.Rect(0, 0, rim, sh), cv.Rect(sw - rim, 0, rim, sh)]) {
+      final roi = dark.region(r);
+      roi.setTo(cv.Scalar.all(0));
+      roi.dispose();
+    }
+  }
+  // Detail inside an area with its slow light gradient taken out: a shadow
+  // is smooth even when it darkens strongly towards a corner (cvar then
+  // fails), a photo is not.
+  final yBlur = cv.gaussianBlur(_floatOf(y8), (0, 0), 6);
+  final yFull = _floatOf(y8);
+  final detailM = cv.absDiff(yFull, yBlur);
+  final detailV = _floats(detailM);
+  for (final x in [yBlur, yFull, detailM]) {
+    x.dispose();
+  }
   y8.dispose();
+  final shadowEdges = cv.Mat.zeros(sh, sw, cv.MatType.CV_8UC1);
   final labels = cv.Mat.empty();
   final stats = cv.Mat.empty();
   final centroids = cv.Mat.empty();
@@ -2904,6 +3016,10 @@ cv.Mat _paperBackgroundSmall(cv.Mat f) {
       }
     }
     final cvar = math.sqrt(sq / cnt) / math.max(1.0, mean);
+    var detailSum = 0.0;
+    for (var j = 0; j < useInner.length; j++) {
+      if (useInner[j] != 0) detailSum += detailV[full(j)];
+    }
     // How crisp its outline is, relative to its contrast to the paper.
     final inside = <int>[];
     final edge = <double>[];
@@ -2916,11 +3032,17 @@ cv.Mat _paperBackgroundSmall(cv.Mat f) {
     final median = inside.length.isOdd ? inside[mid].toDouble() : (inside[mid - 1] + inside[mid]) / 2;
     final contrast = math.max(1.0, p - median);
     final edgeSharp = edge.isEmpty ? 0.0 : _exactPercentile(Float32List.fromList(edge), 90) / contrast;
-    final isShadow = cvar < 0.10 || edgeSharp < 0.20;
+    final detail = detailSum / cnt / contrast;
+    final isShadow = cvar < 0.10 || edgeSharp < 0.20 || detail < kShadowDetailMax;
     if (!isShadow) {
       final hr = hole.region(rect);
       hr.setTo(cv.Scalar.all(255), mask: m);
       hr.dispose();
+    } else if (edgeSharp >= 0.20 && st[i * 5 + 4] >= kRepairMinArea * sw * sh) {
+      // Round 12: a big HARD shadow: its edge is repaired.
+      final er = shadowEdges.region(rect);
+      er.setTo(cv.Scalar.all(255), mask: band);
+      er.dispose();
     }
     for (final x in [m, inner, dil5, ero5, band]) {
       x.dispose();
@@ -2940,13 +3062,22 @@ cv.Mat _paperBackgroundSmall(cv.Mat f) {
     bg.dispose();
     bg = filled;
   }
+  // Round 12: never next to a protected object.
+  shadowEdges.setTo(cv.Scalar.all(0), mask: holes);
   holes.dispose();
   final bgF = bg.convertTo(cv.MatType.CV_32FC3);
   bg.dispose();
   final blurred = cv.gaussianBlur(bgF, (0, 0), 2.5); // float + blur: no steps
   bgF.dispose();
-  return blurred;
+  if (cv.countNonZero(shadowEdges) == 0) {
+    shadowEdges.dispose();
+    return (bg: blurred, edges: null);
+  }
+  return (bg: blurred, edges: shadowEdges);
 }
+
+/// [y8] as float (a new Mat).
+cv.Mat _floatOf(cv.Mat y8) => y8.convertTo(cv.MatType.CV_32FC1);
 
 /// Reference `_text_page_strength`: 1.0 for a text page (paper + dark ink,
 /// few mid-tones), 0.0 for a photo-heavy page; fades between.
@@ -3047,7 +3178,9 @@ cv.Mat despeckleL(cv.Mat l, double strength, cv.Mat chroma) {
   final cr = _floats(chroma);
   // 1) Faint grain.
   final ink = _below(l, 60);
-  final r = math.max(2, (0.0025 * math.max(h, w)).toInt());
+  // Round 12: 0.0025 → 0.004 of the page: faint i-dots next to the stem
+  // are never lightened.
+  final r = math.max(2, (0.004 * math.max(h, w)).toInt());
   final k = cv.getStructuringElement(cv.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1));
   final near = _dilate(ink, k);
   ink.dispose();
@@ -3066,7 +3199,6 @@ cv.Mat despeckleL(cv.Mat l, double strength, cv.Mat chroma) {
   final stats = cv.Mat.empty();
   final centroids = cv.Mat.empty();
   final count = cv.connectedComponentsWithStats(notWhite, labels, stats, centroids, 8, cv.MatType.CV_32S, -1);
-  notWhite.dispose();
   centroids.dispose();
   if (count > 1) {
     final lab = Int32List.fromList(labels.data.buffer.asInt32List(labels.data.offsetInBytes, n));
@@ -3079,15 +3211,49 @@ cv.Mat despeckleL(cv.Mat l, double strength, cv.Mat chroma) {
     final st = _statsOf(stats, count);
     final speck = List<bool>.generate(count, (c) => c > 0 && st[c * 5 + 4] <= amax && mins[c] > 40);
     if (speck.contains(true)) {
+      // Round 12: a speck must also be ALONE. Faint print (dim light, a
+      // hard shadow pulling the levels) made i-dots, colons, full stops and
+      // thin letters light grey and small, and they were erased. Anything
+      // with other marks within ~0.6 % of the page is text: kept.
+      final rr = math.max(3, (kSpeckNear * math.max(h, w)).toInt());
+      final kn = cv.getStructuringElement(cv.MORPH_ELLIPSE, (2 * rr + 1, 2 * rr + 1));
+      final nearM = _dilate(notWhite, kn);
+      kn.dispose();
+      final blobLabels = cv.Mat.empty();
+      final nb = cv.connectedComponents(nearM, blobLabels, 8, cv.MatType.CV_32S, -1);
+      nearM.dispose();
+      final blob = Int32List.fromList(blobLabels.data.buffer.asInt32List(blobLabels.data.offsetInBytes, n));
+      blobLabels.dispose();
+      final nw = notWhite.data;
+      final blobArea = Float64List(nb);
+      for (var i = 0; i < n; i++) {
+        if (nw[i] != 0) blobArea[blob[i]] += 1;
+      }
+      // The blob each component sits in (one pixel per component).
+      final compBlob = Float64List(count);
+      for (var i = 0; i < n; i++) {
+        if (nw[i] != 0) compBlob[lab[i]] = blobArea[blob[i]];
+      }
+      for (var c = 1; c < count; c++) {
+        if (speck[c] && compBlob[c] > kSpeckAlone * st[c * 5 + 4]) speck[c] = false;
+      }
+    }
+    if (speck.contains(true)) {
       for (var i = 0; i < n; i++) {
         if (speck[lab[i]] && cr[i] < 12) lv[i] = lv[i] + strength * (100 - lv[i]);
       }
     }
   }
+  notWhite.dispose();
   labels.dispose();
   stats.dispose();
   return _matOf(lv, h, w);
 }
+
+/// Round 12: other marks this close (of the page size) make a speck text;
+/// its neighbourhood may hold at most this many times its own area.
+const double kSpeckNear = 0.006;
+const double kSpeckAlone = 1.5;
 
 /// 8-bit mask (1 where the float [m] is below [t]).
 cv.Mat _below(cv.Mat m, double t) {
@@ -3284,21 +3450,38 @@ double _percentileOf(Float32List values, double p) {
   if (hi - lo < 1e-6) return lo;
   const bins = 4096;
   final width = (hi - lo) / bins;
+  int binOf(double v) => math.min(bins - 1, ((v - lo) / width).floor());
   final hist = Int32List(bins);
   for (final v in values) {
-    hist[math.min(bins - 1, ((v - lo) / width).floor())]++;
+    hist[binOf(v)]++;
   }
-  final target = p / 100 * (values.length - 1);
-  var acc = 0;
-  for (var i = 0; i < bins; i++) {
-    final next = acc + hist[i];
-    if (next > target) {
-      // Spread the bin's values evenly across it.
-      return lo + width * (i + (target - acc + 0.5) / hist[i]);
+  // Round 12 port: exact, like NumPy's percentile (linear between the two
+  // neighbouring order statistics). The histogram only finds the bin that
+  // holds each one; just that bin's values are sorted. Spreading a bin's
+  // values evenly (as before) was off by a level of L where the 1st
+  // percentile fell in a sparse dark tail.
+  double kth(int k) {
+    var acc = 0;
+    for (var i = 0; i < bins; i++) {
+      if (acc + hist[i] > k) {
+        final inBin = Float32List(hist[i]);
+        var j = 0;
+        for (final v in values) {
+          if (binOf(v) == i) inBin[j++] = v;
+        }
+        inBin.sort();
+        return inBin[k - acc];
+      }
+      acc += hist[i];
     }
-    acc = next;
+    return hi;
   }
-  return hi;
+
+  final pos = p / 100 * (values.length - 1);
+  final k0 = pos.floor();
+  final v0 = kth(k0);
+  if (pos == k0 || k0 + 1 >= values.length) return v0;
+  return v0 + (kth(k0 + 1) - v0) * (pos - k0);
 }
 
 /// "ID colour" (default in ID / passport): no background whitening — a card
@@ -3563,6 +3746,10 @@ cv.Mat renderEdits(String path, PageEdits edits, {int? maxLongEdge, bool preview
   return finishEdits(filtered, edits, timer: timer);
 }
 
+/// Round 12: |a − 128| + |b − 128| above this (8-bit Lab) is a coloured
+/// off-page strip.
+const double kBorderChroma = 24;
+
 /// Reference `clean_page_border` (round 8, P0-7): table left in the crop of
 /// a curled or wavy page prints as dark lines along its sides. Dark areas
 /// (< 80 % of the paper) that touch the image edge and stay within [band]
@@ -3584,6 +3771,22 @@ cv.Mat cleanPageBorder(cv.Mat bgr, {double band = 0.05}) {
     final b2 = math.min(2 * b, math.min(h ~/ 2, w ~/ 2));
     final mask = Uint8List(h * w);
     var any = false;
+    // Round 12: off-page strips are not always dark (a flowered bedsheet, a
+    // coloured table): strongly coloured counts too, |a − 128| + |b − 128|
+    // > 24 on 8-bit Lab. The depth rule is unchanged.
+    final lab8 = cv.cvtColor(bgr, cv.COLOR_BGR2Lab);
+    final labCh = cv.split(lab8);
+    lab8.dispose();
+    final mid = cv.Mat.fromScalar(h, w, cv.MatType.CV_8UC1, cv.Scalar.all(128));
+    final da = cv.absDiff(labCh[1], mid);
+    final db = cv.absDiff(labCh[2], mid);
+    labCh.dispose();
+    mid.dispose();
+    final sumAb = cv.add(da, db); // saturates at 255, far above the limit
+    da.dispose();
+    db.dispose();
+    final (_, coloured) = cv.threshold(sumAb, kBorderChroma, 1, cv.THRESH_BINARY);
+    sumAb.dispose();
     final strips = [
       cv.Rect(0, 0, w, b2),
       cv.Rect(0, h - b2, w, b2),
@@ -3593,8 +3796,12 @@ cv.Mat cleanPageBorder(cv.Mat bgr, {double band = 0.05}) {
     for (final r in strips) {
       if (r.width <= 0 || r.height <= 0) continue;
       final g = gray.region(r);
-      final dark = _below(g, 0.80 * p);
+      final darkOnly = _below(g, 0.80 * p);
       g.dispose();
+      final c = coloured.region(r);
+      final dark = cv.bitwiseOR(darkOnly, c);
+      c.dispose();
+      darkOnly.dispose();
       final labels = cv.Mat.empty();
       final stats = cv.Mat.empty();
       final centroids = cv.Mat.empty();
@@ -3635,6 +3842,7 @@ cv.Mat cleanPageBorder(cv.Mat bgr, {double band = 0.05}) {
         labels.dispose();
       }
     }
+    coloured.dispose();
     if (!any) return bgr.clone();
     // Include the soft rim.
     final m = cv.Mat.fromList(h, w, cv.MatType.CV_8UC1, mask);

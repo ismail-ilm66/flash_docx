@@ -1010,6 +1010,9 @@ def _background(gray_or_ch: np.ndarray) -> np.ndarray:
 DET_DEBUG = False
 BG_SIZE, BG_KERNEL, BG_SIGMA = 500.0, 7, 2.5
 BG_DEBUG = False
+RIM_FRAC = 0.03          # round 12: edge rim left out of the shadow/object test
+SHADOW_DETAIL_MAX = 0.05 # round 12: smooth inside -> shadow
+REPAIR_MIN_AREA = 0.02   # round 12: edge repair only for hard shadows of >= 2% of the page
 
 
 def _pct(a: np.ndarray, q, step: int = 4):
@@ -1054,8 +1057,20 @@ def _paper_background(f: np.ndarray) -> np.ndarray:
     # shadow was missed, and the edges of objects were counted as ink.
     gm = cv.magnitude(cv.Sobel(Y, cv.CV_32F, 1, 0), cv.Sobel(Y, cv.CV_32F, 0, 1)) / 8.0
     dark = (Y < 0.85 * P).astype(np.uint8)
+    # Round 12: ignore a thin rim along the page edge when sorting dark areas. When the crop
+    # sits a little outside the paper, the table/bedsheet strip along the edge JOINED the
+    # phone shadow into one area; that area then looked textured and sharp-edged, was taken
+    # for a printed object and the whole shadow was kept (bug 29 Nov, pages 13 and 16).
+    # The rim itself is cleaned later by clean_page_border.
+    rim = int(round(RIM_FRAC * min(sh, sw)))
+    if rim > 0:
+        dark[:rim, :] = 0; dark[-rim:, :] = 0; dark[:, :rim] = 0; dark[:, -rim:] = 0
+    # Detail inside an area, with its slow light gradient taken out: a shadow is smooth
+    # even when it darkens strongly towards a corner (cvar then fails), a photo is not.
+    detail_map = np.abs(Y - cv.GaussianBlur(Y, (0, 0), 6))
     n, lab, st, _ = cv.connectedComponentsWithStats(dark, connectivity=8)
     hole = np.zeros_like(dark)
+    shadow_edges = np.zeros_like(dark)
     min_area = 0.004 * dark.size
     k5 = np.ones((5, 5), np.uint8)
     for i in range(1, n):
@@ -1071,17 +1086,50 @@ def _paper_background(f: np.ndarray) -> np.ndarray:
         band = (cv.dilate(mu8, k5) - cv.erode(mu8, k5)).astype(bool)
         contrast = max(1.0, P - float(np.median(Y[m])))
         edge_sharp = float(np.percentile(gm[band], 90)) / contrast if band.any() else 0.0
-        is_shadow = cvar < 0.10 or edge_sharp < 0.20
+        detail = float(np.mean(detail_map[inner])) / contrast
+        is_shadow = cvar < 0.10 or edge_sharp < 0.20 or detail < SHADOW_DETAIL_MAX
         if BG_DEBUG:
-            print(f"    dark area {st[i, cv.CC_STAT_AREA] / dark.size:.1%}: cvar={cvar:.3f} edge={edge_sharp:.3f} -> {'shadow' if is_shadow else 'object'}")
+            print(f"    dark area {st[i, cv.CC_STAT_AREA] / dark.size:.1%}: cvar={cvar:.3f} edge={edge_sharp:.3f} detail={detail:.3f} -> {'shadow' if is_shadow else 'object'}")
         if not is_shadow:
             hole[m] = 255                                   # protect the whole object
+        elif edge_sharp >= 0.20 and st[i, cv.CC_STAT_AREA] >= REPAIR_MIN_AREA * dark.size:
+            shadow_edges[band] = 255                        # round 12: big HARD shadow -> edge repair
     hole = cv.morphologyEx(hole, cv.MORPH_OPEN, k)          # drop thin shadow-edge bands
     hole = cv.dilate(hole, k)
     if 0 < cv.countNonZero(hole) < 0.6 * hole.size:
         bg = cv.inpaint(bg, hole, 15, cv.INPAINT_TELEA)
     bg = cv.GaussianBlur(bg.astype(np.float32), (0, 0), BG_SIGMA)   # float + blur -> no steps
+    global _LAST_SHADOW_EDGES
+    shadow_edges[hole > 0] = 0                              # never next to a protected object
+    _LAST_SHADOW_EDGES = shadow_edges if shadow_edges.any() else None
     return cv.resize(bg, (w, h), interpolation=cv.INTER_CUBIC)
+
+
+_LAST_SHADOW_EDGES = None   # Dart: return it from paperBackground() as a second value
+
+
+def _repair_shadow_edges(f: np.ndarray, flat: np.ndarray, edges_small: np.ndarray | None) -> np.ndarray:
+    """Round 12. The 500 px background is softer than a HARD shadow edge (phone held close
+    under a ceiling light), so after dividing a grey line was left along the edge.
+    Along shadow edges only, measure the paper again at 1000 px from the ORIGINAL light
+    (close + median: removes text but keeps the step of the shadow exactly where it is)
+    and divide by that there. Soft blend into the normal result, no seam."""
+    if edges_small is None:
+        return flat
+    h, w = flat.shape[:2]
+    s = 1000.0 / max(h, w)
+    sw, sh = max(1, int(w * s)), max(1, int(h * s))
+    band = cv.resize(edges_small, (sw, sh), interpolation=cv.INTER_NEAREST)
+    band = cv.dilate(band, cv.getStructuringElement(cv.MORPH_ELLIPSE, (15, 15)))
+    if not band.any():
+        return flat
+    small = cv.resize(np.clip(f, 0, 255).astype(np.uint8), (sw, sh), interpolation=cv.INTER_AREA)
+    fine = cv.medianBlur(cv.morphologyEx(small, cv.MORPH_CLOSE, np.ones((7, 7), np.uint8)), 5)
+    fine = cv.resize(fine.astype(np.float32), (w, h), interpolation=cv.INTER_LINEAR)
+    wgt = cv.GaussianBlur(band.astype(np.float32) / 255.0, (0, 0), 3)
+    wgt = cv.resize(wgt, (w, h), interpolation=cv.INTER_LINEAR)[:, :, None]
+    sharp = f / np.maximum(fine, 30.0) * 245.0
+    return wgt * sharp + (1.0 - wgt) * flat
 
 
 def _text_page_strength(gray: np.ndarray) -> float:
@@ -1106,6 +1154,10 @@ def flatten_page(bgr: np.ndarray, denoised: bool = False) -> np.ndarray:
     # (shadows gone, like CamScanner); photo-heavy pages keep 25% of the original light.
     bg = _paper_background(f)
     flat = f / np.maximum(bg, 30.0) * 245.0
+    if _LAST_SHADOW_EDGES is not None:                               # round 12: hard shadow edges,
+        doc0 = _text_page_strength(cv.cvtColor(np.clip(flat, 0, 255).astype(np.uint8), cv.COLOR_BGR2GRAY))
+        if doc0 > 0.5:                                               # text pages only
+            flat = _repair_shadow_edges(f, flat, _LAST_SHADOW_EDGES)
     # Decide "text page or photo-heavy page" on the shadow-free image. (Round 9: deciding
     # on the original let shadows count as mid-tones, so shadowed text pages were treated
     # as photos and kept 25% of the shadow.)
@@ -1136,6 +1188,9 @@ def filter_auto_color(bgr: np.ndarray, chroma: float = 1.10, denoised: bool = Fa
     return (out + 0.5).astype(np.uint8)                               # the ONLY rounding
 
 
+BORDER_CHROMA = 24   # round 12: |a|+|b| above this = coloured off-page strip
+
+
 def clean_page_border(bgr: np.ndarray, band: float = 0.05) -> np.ndarray:
     """Remove the dark slivers of table/background left along the page edges.
 
@@ -1153,6 +1208,8 @@ def clean_page_border(bgr: np.ndarray, band: float = 0.05) -> np.ndarray:
     ~5x faster."""
     h, w = bgr.shape[:2]
     gray = cv.cvtColor(bgr, cv.COLOR_BGR2GRAY)
+    lab8 = cv.cvtColor(bgr, cv.COLOR_BGR2LAB).astype(np.int16)
+    chroma = np.abs(lab8[:, :, 1] - 128) + np.abs(lab8[:, :, 2] - 128)
     P = float(_pct(gray, 90))                          # paper brightness
     b = max(2, int(round(band * min(h, w))))
     b2 = min(2 * b, h // 2, w // 2)
@@ -1161,12 +1218,15 @@ def clean_page_border(bgr: np.ndarray, band: float = 0.05) -> np.ndarray:
     # its deepest pixel's distance from the nearest image edge, as before round 11c, but
     # measured only inside the strip. With the owner's bounding-box depth, a thin frame of
     # table all around the page (the crop just outside the paper) joins the strip's ends
-    # and reads as a full strip deep, so it was no longer removed.
+    # and reads as a full strip deep, so it was no longer removed. (Round 12 keeps the
+    # depth rule; only the coloured-strip test is new.)
     strips = [(slice(0, b2), slice(0, w)), (slice(h - b2, h), slice(0, w)),
               (slice(0, h), slice(0, b2)), (slice(0, h), slice(w - b2, w))]
     for ys, xs in strips:
         g = gray[ys, xs]
-        dark = (g < 0.80 * P).astype(np.uint8)
+        # Round 12: off-page strips are not always dark (flowered bedsheet, coloured
+        # table): strongly coloured counts too. Document mode only, depth rule unchanged.
+        dark = ((g < 0.80 * P) | (chroma[ys, xs] > BORDER_CHROMA)).astype(np.uint8)
         n, lab, st, _ = cv.connectedComponentsWithStats(dark, connectivity=8)
         if n <= 1:
             continue
@@ -1230,7 +1290,9 @@ def _whiten_paper(L: np.ndarray, a: np.ndarray, b: np.ndarray):
 
 
 SPECK_MAX_AREA = 2.5e-5    # of the page (about 30 px on a 1300 x 2000 page)
-SPECK_MIN_L = 40.0         # a speck is light grey: none of its pixels darker than this (Lab L 0..100)
+SPECK_MIN_L = 40.0
+SPECK_NEAR = 0.006         # round 12: other marks this close (of page size) -> it is text, keep
+SPECK_ALONE = 1.5          # round 12: blob may hold at most 1.5x the speck's own area         # a speck is light grey: none of its pixels darker than this (Lab L 0..100)
 
 
 def _despeckle_L(L: np.ndarray, strength: float, chroma: np.ndarray | None = None) -> np.ndarray:
@@ -1246,7 +1308,7 @@ def _despeckle_L(L: np.ndarray, strength: float, chroma: np.ndarray | None = Non
     # 1) faint grain: light grey (L > 75) and not next to ink (no pixel darker than 60
     #    within ~0.25% of the page) -> paper. Anti-aliased text edges are next to ink: kept.
     ink = (L < 60.0).astype(np.uint8)
-    r = max(2, int(0.0025 * max(h, w)))
+    r = max(2, int(0.004 * max(h, w)))   # round 12: 0.0025 -> 0.004, keeps faint i-dots
     near_ink = cv.dilate(ink, cv.getStructuringElement(cv.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))) > 0
     neutral = np.ones_like(L, bool) if chroma is None else (chroma < 12.0)
     grain = (L > 75.0) & (L < 100.0) & ~near_ink & neutral
@@ -1264,6 +1326,21 @@ def _despeckle_L(L: np.ndarray, strength: float, chroma: np.ndarray | None = Non
     mins = np.full(n, 100.0, np.float32)
     np.minimum.at(mins, lbl.ravel(), L.ravel().astype(np.float32))
     speck = small & (mins > SPECK_MIN_L)
+    if not speck.any():
+        return L
+    # Round 12: a speck must also be ALONE. Faint print (dim light, a hard shadow pulling
+    # the levels) made i-dots, colons, full stops and even thin letters ('t', '1') light
+    # grey and small, and they were erased ("dıstınct", "raw da a", "8 of 41").
+    # Anything with other marks within ~0.6% of the page is part of text: kept.
+    rr = max(3, int(SPECK_NEAR * max(h, w)))
+    near = cv.dilate(notwhite, cv.getStructuringElement(cv.MORPH_ELLIPSE, (2 * rr + 1, 2 * rr + 1)))
+    nb, blbl = cv.connectedComponents(near, connectivity=8)
+    blob_area = np.bincount(blbl.ravel(), weights=notwhite.ravel().astype(np.float32), minlength=nb)
+    # area of the neighbourhood blob each component sits in (sample one pixel per component)
+    ys, xs = np.nonzero(notwhite)
+    comp_blob = np.zeros(n, np.float32)
+    comp_blob[lbl[ys, xs]] = blob_area[blbl[ys, xs]]
+    speck &= comp_blob <= SPECK_ALONE * st[:, cv.CC_STAT_AREA]
     if not speck.any():
         return L
     m = speck[lbl] & neutral
