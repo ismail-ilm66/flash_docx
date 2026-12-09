@@ -55,6 +55,7 @@ class PdfLibrary {
     PdfSource source = PdfSource.imported,
     DocFolder? folder,
     bool move = false,
+    int? pages,
   }) async {
     final PdfInfo info;
     try {
@@ -65,7 +66,7 @@ class PdfLibrary {
     final r = await _add(
       filePath: path,
       title: title,
-      info: PdfFileInfo(path: path, pageCount: info.pages, fileSize: info.size, locked: info.locked, source: source),
+      info: PdfFileInfo(path: path, pageCount: info.pages > 0 ? info.pages : (pages ?? 0), fileSize: info.size, locked: info.locked, source: source),
       folder: folder,
       move: move,
     );

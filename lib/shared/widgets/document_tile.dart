@@ -69,16 +69,19 @@ class DocumentTile extends StatelessWidget {
                 borderRadius: Radii.smR,
               ),
               alignment: Alignment.center,
-              child: SizedBox(
-                width: isCard ? 42 : 36,
-                height: isCard ? 27 : 48,
-                child: PageImage(
-                  path: pdfThumb ?? cover?.listImagePath,
-                  cacheKey: pdfThumb ?? cover?.thumbPath ?? cover?.processedPath,
-                  cacheWidth: 120,
-                  radius: isCard ? 4 : 3,
-                ),
-              ),
+              // A locked PDF has no thumbnail (its pages need the password).
+              child: d.pdf?.locked ?? false
+                  ? AppIcon(AppIcons.lock, size: 22, color: c.muted)
+                  : SizedBox(
+                      width: isCard ? 42 : 36,
+                      height: isCard ? 27 : 48,
+                      child: PageImage(
+                        path: pdfThumb ?? cover?.listImagePath,
+                        cacheKey: pdfThumb ?? cover?.thumbPath ?? cover?.processedPath,
+                        cacheWidth: 120,
+                        radius: isCard ? 4 : 3,
+                      ),
+                    ),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -173,7 +176,8 @@ String documentMeta(BuildContext context, ScanDocument d) {
       PdfSource.split => l.pdfMetaSplit,
       _ => l.pdfMetaPdf,
     };
-    return [kind, l.pagesCount(pdf.pageCount), if (pdf.locked) l.pdfMetaLocked].join(' · ');
+    // A file locked when it came in can't be counted without its password.
+    return [kind, if (pdf.pageCount > 0) l.pagesCount(pdf.pageCount), if (pdf.locked) l.pdfMetaLocked].join(' · ');
   }
   if (d.mode != ScanMode.document) {
     final n = d.pages.length;

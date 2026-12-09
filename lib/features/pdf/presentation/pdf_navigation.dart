@@ -165,8 +165,9 @@ Future<ScanDocument?> saveToolResult(
   bool open = true,
   bool replace = false,
   String? snack,
+  int? pages,
 }) async {
-  final r = await getIt<PdfLibrary>().save(out, title: title, source: source, folder: folder, move: true);
+  final r = await getIt<PdfLibrary>().save(out, title: title, source: source, folder: folder, move: true, pages: pages);
   if (!context.mounted) return null;
   return r.fold(
     (f) {
@@ -367,7 +368,8 @@ Future<void> _addPassword(BuildContext context, PdfInput input) async {
   final job = getIt<PdfEngine>().lock(input.path, newPassword: pw, out: out, password: input.password, inPages: input.pages);
   final r = await runPdfJob(context, job, label: (c, _, _) => c.l10n.pdfProgressWorking);
   if (r.value == null || !context.mounted) return;
-  await saveToolResult(context, out, title: title, source: PdfSource.locked, folder: input.document?.folder);
+  // A locked file can't be counted without its password; this one is known.
+  await saveToolResult(context, out, title: title, source: PdfSource.locked, folder: input.document?.folder, pages: input.pages);
 }
 
 /// U2-14: needs the current password; saves an unlocked copy. A file
