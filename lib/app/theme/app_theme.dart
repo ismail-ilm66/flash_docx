@@ -76,6 +76,8 @@ abstract final class AppTheme {
         ),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: Radii.mdR),
+        // Update 2: actions (Undo, Save to gallery) readable on the dark snack.
+        actionTextColor: c.accent,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,

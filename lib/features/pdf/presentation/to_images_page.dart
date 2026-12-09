@@ -128,6 +128,7 @@ class _ToImagesPageState extends State<ToImagesPage> {
             SnackBar(
               content: Text(l.toImagesDone(images.length)),
               duration: const Duration(seconds: 6),
+              persist: false, // Flutter keeps snacks with an action open otherwise.
               action: SnackBarAction(
                 label: l.toImagesSaveGallery,
                 onPressed: () async {

@@ -390,6 +390,7 @@ class _SignDocumentPageState extends State<SignDocumentPage> {
             l.signSignedPages(doc.pages.where((p) => _overlays[p.id]!.any((o) => o.kind == OverlayKind.signature)).length),
           ),
           duration: const Duration(seconds: 5),
+          persist: false, // Flutter keeps snacks with an action open otherwise.
           action: SnackBarAction(
             label: l.commonUndo,
             onPressed: () {

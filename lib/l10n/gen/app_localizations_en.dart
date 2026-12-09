@@ -2188,7 +2188,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String mergeButton(int count) {
-    return 'Merge $count files';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files',
+      one: '1 file',
+    );
+    return 'Merge $_temp0';
   }
 
   @override

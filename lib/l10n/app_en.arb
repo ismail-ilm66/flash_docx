@@ -1146,7 +1146,7 @@
   "mergeAddPdf": "Add PDF",
   "mergeAddPhotos": "Add photos",
   "mergeFileName": "New file name",
-  "mergeButton": "Merge {count} files",
+  "mergeButton": "Merge {count, plural, =1{1 file} other{{count} files}}",
   "@mergeButton": {
     "placeholders": {"count": {"type": "int"}}
   },

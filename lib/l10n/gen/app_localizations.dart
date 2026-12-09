@@ -3859,7 +3859,7 @@ abstract class AppLocalizations {
   /// No description provided for @mergeButton.
   ///
   /// In en, this message translates to:
-  /// **'Merge {count} files'**
+  /// **'Merge {count, plural, =1{1 file} other{{count} files}}'**
   String mergeButton(int count);
 
   /// No description provided for @mergeTooFew.

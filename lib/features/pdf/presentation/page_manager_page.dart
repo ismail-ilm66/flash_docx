@@ -115,6 +115,7 @@ class _PageManagerPageState extends State<PageManagerPage> {
         SnackBar(
           content: Text(l.pmDeleted(sel.length)),
           duration: const Duration(seconds: 5),
+          persist: false, // Flutter keeps snacks with an action open otherwise.
           action: SnackBarAction(
             label: l.commonUndo,
             onPressed: () {
