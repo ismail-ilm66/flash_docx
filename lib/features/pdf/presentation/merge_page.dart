@@ -218,7 +218,7 @@ class _MergePageState extends State<MergePage> {
                     ),
                   ),
                 PrimaryButton(
-                  label: l.mergeButton(_items.length),
+                  label: _items.isEmpty ? l.mergeTitle : l.mergeButton(_items.length),
                   icon: AppIcons.merge,
                   loading: _merging,
                   onPressed: canMerge ? _merge : null,
