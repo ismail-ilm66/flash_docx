@@ -202,6 +202,14 @@ class _SignDocumentPageState extends State<SignDocumentPage> {
     unawaited(_ensureBase(pages[i]));
   }
 
+  /// "Sign all pages": a signature is placed and some page has none.
+  bool get _canSignAll {
+    final pages = _doc?.pages ?? const <ScanPage>[];
+    if (pages.length < 2) return false;
+    bool signed(ScanPage p) => (_overlays[p.id] ?? const []).any((o) => o.kind == OverlayKind.signature);
+    return pages.any(signed) && !pages.every(signed);
+  }
+
   bool get _changed {
     for (final pg in _doc?.pages ?? const <ScanPage>[]) {
       final now = _overlays[pg.id] ?? const [];
@@ -216,6 +224,8 @@ class _SignDocumentPageState extends State<SignDocumentPage> {
   void _update(PageOverlay o) {
     final page = _page!;
     setState(() => _overlays[page.id] = [for (final x in _overlays[page.id]!) x.id == o.id ? o : x]);
+    // Update 2, U2-17: the next stamp of this kind goes here too.
+    unawaited(_store.rememberPlacement(o));
   }
 
   void _remove(String id) {
@@ -227,22 +237,17 @@ class _SignDocumentPageState extends State<SignDocumentPage> {
   }
 
   /// Adds an overlay [widthFraction] of the page wide, keeping the PNG's
-  /// shape, at ([left], [bottom]) in page fractions.
+  /// shape, at ([left], [bottom]) in page fractions. Update 2, U2-17: where
+  /// the last stamp of this kind was placed (centre, width, turn), when
+  /// there is one.
   Future<void> _add(OverlayKind kind, String path, {required double widthFraction, required double left, required double bottom}) async {
     final page = _page!;
-    final aspect = _aspect[page.id] ?? 0.707;
-    final png = await _pngSize(path);
-    final w = widthFraction;
-    final h = (w * aspect) * png.height / png.width;
-    final o = PageOverlay(
-      id: newId(),
-      kind: kind,
-      imagePath: path,
-      left: left.clamp(0, 1 - w),
-      top: (1 - bottom - h).clamp(0, math.max(0, 1 - h)),
-      width: w,
-      height: math.min(h, 1),
-      ink: kind == OverlayKind.date && _ink == InkColor.original ? InkColor.black : _ink,
+    final o = _placed(
+      kind,
+      path,
+      await _pngSize(path),
+      _aspect[page.id] ?? 0.707,
+      fallback: (width: widthFraction, left: left, bottom: bottom),
     );
     _created.add(path);
     if (!mounted) return;
@@ -250,6 +255,101 @@ class _SignDocumentPageState extends State<SignDocumentPage> {
       _overlays[page.id] = [..._overlays[page.id]!, o];
       _selected = o.id;
     });
+    unawaited(_store.rememberPlacement(o));
+  }
+
+  /// A new overlay of [kind] for a page of [pageAspect] (width / height):
+  /// at the last placement, else at [fallback]. Its height comes from the
+  /// image's shape and the page's, never an old height fraction (it would
+  /// stretch on a landscape or Letter page); the box stays inside the page.
+  PageOverlay _placed(
+    OverlayKind kind,
+    String path,
+    Size png,
+    double pageAspect, {
+    required ({double width, double left, double bottom}) fallback,
+  }) {
+    final last = _store.placementFor(kind);
+    final w = (last?.width ?? fallback.width).clamp(0.05, 1.0);
+    final h = math.min((w * pageAspect) * png.height / png.width, 1.0);
+    final left = last == null ? fallback.left : last.cx - w / 2;
+    final top = last == null ? 1 - fallback.bottom - h : last.cy - h / 2;
+    return PageOverlay(
+      id: newId(),
+      kind: kind,
+      imagePath: path,
+      left: left.clamp(0, 1 - w),
+      top: top.clamp(0, math.max(0, 1 - h)),
+      width: w,
+      height: h,
+      rotation: last?.rotation ?? 0,
+      ink: kind == OverlayKind.date && _ink == InkColor.original ? InkColor.black : _ink,
+    );
+  }
+
+  /// Update 2, U2-17: the signature, at its current placement, on every
+  /// page that has none yet. Undo for 5 s.
+  Future<void> _signAll() async {
+    final doc = _doc;
+    final page = _page;
+    if (doc == null || page == null) return;
+    final sel = _overlays[page.id]?.where((o) => o.id == _selected && o.kind == OverlayKind.signature).firstOrNull;
+    final source = sel ?? _overlays.values.expand((l) => l).where((o) => o.kind == OverlayKind.signature).lastOrNull;
+    if (source == null) return;
+    await _store.rememberPlacement(source);
+    final png = await _pngSize(source.imagePath);
+    final before = {for (final e in _overlays.entries) e.key: [...e.value]};
+    var signed = 0;
+    for (final pg in doc.sortedPages) {
+      if (_overlays[pg.id]!.any((o) => o.kind == OverlayKind.signature)) continue;
+      final aspect = await _aspectOf(pg);
+      if (!mounted) return;
+      final o = _placed(OverlayKind.signature, source.imagePath, png, aspect, fallback: (width: 0.38, left: 0.08, bottom: 0.1))
+          .copyWith(ink: source.ink);
+      _overlays[pg.id] = [..._overlays[pg.id]!, o];
+      signed++;
+    }
+    if (!mounted) return;
+    setState(() {});
+    if (signed == 0) return;
+    final l = context.l10n;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            l.signSignedPages(doc.pages.where((p) => _overlays[p.id]!.any((o) => o.kind == OverlayKind.signature)).length),
+          ),
+          duration: const Duration(seconds: 5),
+          action: SnackBarAction(
+            label: l.commonUndo,
+            onPressed: () {
+              if (!mounted) return;
+              setState(() {
+                _overlays
+                  ..clear()
+                  ..addAll(before);
+                _selected = null;
+              });
+            },
+          ),
+        ),
+      );
+  }
+
+  /// [page]'s shape (width / height): known once its picture is drawn, else
+  /// read from its saved display image, else drawn now.
+  Future<double> _aspectOf(ScanPage page) async {
+    final known = _aspect[page.id];
+    if (known != null) return known;
+    for (final path in [page.thumbPath, page.processedPath]) {
+      if (path != null && File(path).existsSync()) {
+        final s = await _pngSize(path);
+        return _aspect[page.id] = s.width / s.height;
+      }
+    }
+    await _ensureBase(page);
+    return _aspect[page.id] ?? 0.707;
   }
 
   Future<void> _addSignature() async {
@@ -491,6 +591,16 @@ class _SignDocumentPageState extends State<SignDocumentPage> {
                             ],
                           ),
                           const SizedBox(height: Space.x3),
+                          // Update 2, U2-17: once a signature is placed.
+                          if (_canSignAll) ...[
+                            SecondaryButton(
+                              label: l.signAllPages,
+                              icon: AppIcons.pages,
+                              dense: true,
+                              onPressed: _saving ? null : () => unawaited(_signAll()),
+                            ),
+                            const SizedBox(height: Space.x2),
+                          ],
                           Row(
                             children: [
                               Expanded(

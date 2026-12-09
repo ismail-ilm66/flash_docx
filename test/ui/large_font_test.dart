@@ -757,6 +757,17 @@ void main() {
     await turn.up();
     await tester.pump();
     expect(tester.widget<OverlayBox>(find.byType(OverlayBox)).overlay.rotation, 90, reason: 'snapped');
+    // Update 2, U2-17: the placement is remembered (centre, width, turn),
+    // and "Sign all pages" shows on a document of several pages.
+    final placed = tester.widget<OverlayBox>(find.byType(OverlayBox)).overlay;
+    final kept = getIt<SignatureStore>().placementFor(OverlayKind.signature)!;
+    expect(kept.cx, closeTo(placed.left + placed.width / 2, 1e-4));
+    expect(kept.width, closeTo(placed.width, 1e-4));
+    expect(kept.rotation, 90);
+    if (doc.pages.length > 1) {
+      expect(find.text(l.signAllPages), findsOneWidget);
+      expectNothingCutOff(tester, 'Sign document, Sign all pages');
+    }
 
     await tester.tap(find.text(l.signAddDate));
     await realUntil(tester, () => find.byType(OverlayBox).evaluate().length == 2);

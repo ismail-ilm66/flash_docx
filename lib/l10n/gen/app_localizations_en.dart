@@ -1516,6 +1516,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get signChange => 'Change';
 
   @override
+  String get signAllPages => 'Sign all pages';
+
+  @override
+  String signSignedPages(int count) {
+    return 'Signed $count pages';
+  }
+
+  @override
   String get signAddDate => 'Add date';
 
   @override

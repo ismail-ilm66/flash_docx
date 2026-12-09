@@ -2668,6 +2668,18 @@ abstract class AppLocalizations {
   /// **'Change'**
   String get signChange;
 
+  /// No description provided for @signAllPages.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign all pages'**
+  String get signAllPages;
+
+  /// No description provided for @signSignedPages.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed {count} pages'**
+  String signSignedPages(int count);
+
   /// No description provided for @signAddDate.
   ///
   /// In en, this message translates to:

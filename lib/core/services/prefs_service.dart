@@ -94,6 +94,11 @@ class PrefsService {
   String? get signatureInk => _prefs.getString(_signatureInk);
   Future<void> setSignatureInk(String v) => _prefs.setString(_signatureInk, v);
 
+  /// Update 2, U2-17: where a signature (or date stamp, [kind]) was last
+  /// placed, as "cx,cy,width,rotation" (page fractions, degrees).
+  String? stampPlacement(String kind) => _prefs.getString('stamp_placement_$kind');
+  Future<void> setStampPlacement(String kind, String v) => _prefs.setString('stamp_placement_$kind', v);
+
   /// The passport photo background last chosen (round 10, P1-7).
   String? get photoBackground => _prefs.getString(_photoBackground);
   Future<void> setPhotoBackground(String v) => _prefs.setString(_photoBackground, v);

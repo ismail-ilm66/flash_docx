@@ -845,6 +845,13 @@
   "signHint": "Drag to move · drag the corner to resize",
   "signInk": "Ink",
   "signChange": "Change",
+  "signAllPages": "Sign all pages",
+  "signSignedPages": "Signed {count} pages",
+  "@signSignedPages": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
   "signAddDate": "Add date",
   "signAddSignature": "Add signature",
   "signRemove": "Remove",

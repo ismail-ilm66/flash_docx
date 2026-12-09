@@ -27,6 +27,21 @@ class SignatureStore {
 
   InkColor get defaultInk => InkColor.values.where((i) => i.name == _prefs.signatureInk).firstOrNull ?? InkColor.blue;
 
+  /// Update 2, U2-17: where a stamp of [kind] was last placed or left: its
+  /// centre and width as fractions of the page, and its turn. Kept after
+  /// the app closes and used for the next page and the next document.
+  /// Null the first time.
+  ({double cx, double cy, double width, double rotation})? placementFor(OverlayKind kind) {
+    final v = _prefs.stampPlacement(kind.name)?.split(',').map(double.tryParse).toList();
+    if (v == null || v.length != 4 || v.contains(null)) return null;
+    return (cx: v[0]!, cy: v[1]!, width: v[2]!, rotation: v[3]!);
+  }
+
+  Future<void> rememberPlacement(PageOverlay o) => _prefs.setStampPlacement(
+        o.kind.name,
+        [o.left + o.width / 2, o.top + o.height / 2, o.width, o.rotation].map((v) => v.toStringAsFixed(5)).join(','),
+      );
+
   Future<void> save(Uint8List png, {required InkColor ink}) async {
     final f = File(path);
     await f.parent.create(recursive: true);
