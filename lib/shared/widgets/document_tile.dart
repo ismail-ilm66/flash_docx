@@ -7,6 +7,7 @@ import 'package:flash_dox/shared/widgets/app_icon.dart';
 import 'package:flash_dox/shared/widgets/app_icons.dart';
 import 'package:flash_dox/shared/widgets/page_thumb.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 
 /// Home / search row: thumb, title, one meta line ("Other · 4 pages ·
 /// 1.6 MB · Today", round 11), ⋮. [compact] (the "Pick a document" sheet)
@@ -41,6 +42,9 @@ class DocumentTile extends StatelessWidget {
     final d = document;
     final cover = d.cover;
     final isCard = d.mode == ScanMode.idCard || d.mode == ScanMode.passport;
+    // Update 2, U2-18: a PDF file shows its first page, drawn when it was
+    // added (next to the file).
+    final pdfThumb = d.pdf == null ? null : p.join(p.dirname(d.pdf!.path), 'thumb.jpg');
     // Round 11: the date joins the meta line.
     final meta = '${documentMeta(context, d)} · ${_when(context, d.updatedAt)}';
     final ticked = selecting && selected;
@@ -69,8 +73,8 @@ class DocumentTile extends StatelessWidget {
                 width: isCard ? 42 : 36,
                 height: isCard ? 27 : 48,
                 child: PageImage(
-                  path: cover?.listImagePath,
-                  cacheKey: cover?.thumbPath ?? cover?.processedPath,
+                  path: pdfThumb ?? cover?.listImagePath,
+                  cacheKey: pdfThumb ?? cover?.thumbPath ?? cover?.processedPath,
                   cacheWidth: 120,
                   radius: isCard ? 4 : 3,
                 ),
@@ -161,6 +165,16 @@ String folderLabel(BuildContext context, DocFolder f) {
 String documentMeta(BuildContext context, ScanDocument d) {
   final l = context.l10n;
   final folder = folderLabel(context, d.folder);
+  // Update 2, U2-18: "Imported PDF · 12 pages · Locked".
+  if (d.pdf case final pdf?) {
+    final kind = switch (pdf.source) {
+      PdfSource.imported => l.pdfMetaImported,
+      PdfSource.merged => l.pdfMetaMerged,
+      PdfSource.split => l.pdfMetaSplit,
+      _ => l.pdfMetaPdf,
+    };
+    return [kind, l.pagesCount(pdf.pageCount), if (pdf.locked) l.pdfMetaLocked].join(' · ');
+  }
   if (d.mode != ScanMode.document) {
     final n = d.pages.length;
     // Round 10, P1-8: passport photos are kept as a "Photo sheet".

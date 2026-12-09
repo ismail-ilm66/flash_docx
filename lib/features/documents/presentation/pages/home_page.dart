@@ -21,6 +21,7 @@ import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/export/domain/usecases/export_document.dart';
 import 'package:flash_dox/features/export/presentation/bloc/export_bloc.dart';
 import 'package:flash_dox/features/export/presentation/share_sheet.dart';
+import 'package:flash_dox/features/pdf/presentation/pdf_navigation.dart';
 import 'package:flash_dox/features/photo/presentation/photo_crop_page.dart';
 import 'package:flash_dox/features/reduce/presentation/reduce_size_page.dart';
 import 'package:flash_dox/features/scanner/data/draft_service.dart';
@@ -198,12 +199,25 @@ class _HomeViewState extends State<_HomeView> {
         : null;
   }
 
-  /// Home › Tools: Passport photo, Sign document, Reduce size, Extract text.
+  static const _passportBadge = 'badge_passport_photo';
+
+  /// Home › Tools (Update 2, U2-18): Passport photo (NEW), Merge PDFs,
+  /// Reduce size, Extract text; "All tools ›" opens the PDF tools hub.
   List<HomeTool> _tools(BuildContext context) {
     final l = context.l10n;
+    final prefs = getIt<PrefsService>();
     return [
-      HomeTool(icon: AppIcons.portrait, label: l.toolPassportPhoto, onTap: () => startPassportPhoto(context)),
-      HomeTool(icon: AppIcons.signature, label: l.toolSign, onTap: () => _runTool(context, ToolTarget.sign)),
+      HomeTool(
+        icon: AppIcons.portrait,
+        label: l.toolPassportPhoto,
+        badge: prefs.showNewBadge(_passportBadge, DateTime.now()) ? l.badgeNew : null,
+        onTap: () {
+          unawaited(prefs.setFlag(_passportBadge));
+          setState(() {});
+          startPassportPhoto(context);
+        },
+      ),
+      HomeTool(icon: AppIcons.merge, label: l.toolMergePdfs, onTap: () => openPdfTool(context, PdfTool.merge, null)),
       HomeTool(icon: AppIcons.shrink, label: l.toolReduceSize, onTap: () => startReduceSize(context)),
       HomeTool(icon: AppIcons.text, label: l.toolExtractText, onTap: () => _runTool(context, ToolTarget.extractText)),
     ];
@@ -248,7 +262,11 @@ class _HomeViewState extends State<_HomeView> {
       case DocumentMenuAction.moveToFolder:
         await moveToFolderFlow(context, doc, (f) => cubit.moveTo(doc.id, f));
       case DocumentMenuAction.share:
-        await showShareSheet(context, doc);
+        if (doc.pdf case final pdf?) {
+          await sharePdfFile(context, pdf.path, doc.title);
+        } else {
+          await showShareSheet(context, doc);
+        }
       case DocumentMenuAction.delete:
         await deleteDocumentFlow(context, doc, () => cubit.delete(doc.id));
     }
@@ -361,7 +379,7 @@ class _HomeViewState extends State<_HomeView> {
                     ],
                   ),
                   const SizedBox(height: Space.x5),
-                  ToolsRow(tools: _tools(context)),
+                  ToolsRow(tools: _tools(context), onAll: () => openPdfToolsHub(context)),
                 ],
               ),
             ),

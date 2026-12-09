@@ -6,12 +6,15 @@ import 'package:flash_dox/app/router/routes.dart';
 import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
+import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
+import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/core/services/shortcut_service.dart';
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/documents/domain/usecases/watch_documents.dart';
+import 'package:flash_dox/features/documents/presentation/tools/tool_target.dart';
 import 'package:flash_dox/features/documents/presentation/widgets/reorder_sheet.dart';
 import 'package:flash_dox/features/export/domain/entities/export_options.dart';
 import 'package:flash_dox/features/export/domain/usecases/export_document.dart';
@@ -26,6 +29,7 @@ import 'package:flash_dox/features/pdf/presentation/password_sheets.dart';
 import 'package:flash_dox/features/pdf/presentation/pdf_job_sheet.dart';
 import 'package:flash_dox/features/pdf/presentation/pdf_text_page.dart';
 import 'package:flash_dox/features/pdf/presentation/pdf_viewer_page.dart';
+import 'package:flash_dox/features/reduce/presentation/reduce_size_page.dart';
 import 'package:flash_dox/features/scanner/data/import_pipeline.dart';
 import 'package:flash_dox/features/scanner/data/import_service.dart';
 import 'package:flash_dox/features/signature/presentation/pages/sign_document_page.dart';
@@ -461,4 +465,31 @@ Future<void> _toText(BuildContext context, PdfInput input) async {
   final text = r.value;
   if (text == null || !context.mounted) return;
   await context.push(Routes.pdfText, extra: PdfTextArgs(title: input.name, text: text));
+}
+
+/// Update 2: the PDF at [path] to the share sheet (or WhatsApp), as
+/// "[name].pdf" (a copy in the export folder, so the name is the one the
+/// other app shows).
+Future<void> sharePdfFile(BuildContext context, String path, String name, {bool whatsApp = false}) async {
+  final out = File(getIt<FileStore>().exportPath('pdf_${newId()}/${PdfLibrary.safeName(name)}.pdf'));
+  await out.parent.create(recursive: true);
+  final f = await File(path).copy(out.path);
+  final share = getIt<ShareService>();
+  final r = whatsApp ? await share.sendToWhatsApp([f]) : await share.shareFiles([f], subject: name);
+  if (!whatsApp) unawaited(f.parent.delete(recursive: true).then((_) {}, onError: (_) {}));
+  if (r.isLeft() && whatsApp && context.mounted) context.showSnack(context.l10n.pdfErrDamaged, error: true);
+}
+
+/// Update 2: a Home tool (Sign, Reduce size's Max file size, Extract
+/// text) on a PDF file from the library.
+Future<void> openPdfDocumentTool(BuildContext context, ToolTarget tool, ScanDocument doc) async {
+  final input = PdfInput.saved(doc);
+  switch (tool) {
+    case ToolTarget.sign:
+      await openPdfTool(context, PdfTool.sign, input);
+    case ToolTarget.extractText:
+      await openPdfTool(context, PdfTool.toText, input);
+    case ToolTarget.shrink:
+      await context.push(Routes.reduce, extra: ReducePdf(doc.pdf!.path));
+  }
 }

@@ -108,7 +108,7 @@ class _ReducePicker extends StatelessWidget {
                     DocumentTile(
                       document: d,
                       compact: true,
-                      onTap: () => Navigator.of(context).pop(ReduceDocument(d)),
+                      onTap: () => Navigator.of(context).pop(d.pdf == null ? ReduceDocument(d) : ReducePdf(d.pdf!.path)),
                     ),
                 ],
               );

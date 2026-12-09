@@ -592,6 +592,15 @@ class ExportDocument {
       final used = <String>{};
       for (final doc in docs) {
         final options = optionsFor(doc);
+        // Update 2: a PDF file goes as it is.
+        if (doc.pdf case final pdf?) {
+          var unique = '${p.basenameWithoutExtension(finalNames(doc, options, 1).first)}.pdf';
+          for (var n = 2; !used.add(unique); n++) {
+            unique = '${p.basenameWithoutExtension(unique)} ($n).pdf';
+          }
+          files.add(await File(pdf.path).copy(p.join(dir.path, unique)));
+          continue;
+        }
         final r = await prepare(doc, options);
         final prepared = r.fold((f) => throw _ShareManyFailed(f), (p) => p.files);
         staged.addAll(prepared.map((f) => f.path));
@@ -607,7 +616,7 @@ class ExportDocument {
       final result = await _share.shareFiles(files);
       if (result.isRight()) {
         for (final doc in docs) {
-          await _repo.logActivity(doc.id, optionsFor(doc).isImage ? ActivityType.sharedImages : ActivityType.sharedPdf);
+          await _repo.logActivity(doc.id, doc.pdf == null && optionsFor(doc).isImage ? ActivityType.sharedImages : ActivityType.sharedPdf);
         }
       }
       return result;

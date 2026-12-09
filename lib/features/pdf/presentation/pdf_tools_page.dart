@@ -23,24 +23,23 @@ class PdfToolsPage extends StatelessWidget {
           builder: (context, box) {
             // Three across, two at the largest font or a narrow screen.
             final cols = box.maxWidth < 330 || MediaQuery.textScalerOf(context).scale(1) > 1.4 ? 2 : 3;
-            final w = (box.maxWidth - (cols - 1) * Space.x3) / cols;
             Widget tile((PdfTool, AppIcons, String) t) =>
                 QuickActionTile(icon: t.$2, label: t.$3, maxLines: 2, onTap: () => openPdfTool(context, t.$1, input));
+            // Every tile keeps room for a two-line label, so the tiles in a
+            // row match without measuring them.
             return Column(
               children: [
                 for (var r = 0; r < tools.length; r += cols)
                   Padding(
                     padding: EdgeInsets.only(top: r == 0 ? 0 : Space.x3),
-                    child: IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (var i = r; i < r + cols; i++) ...[
-                            if (i > r) const SizedBox(width: Space.x3),
-                            SizedBox(width: w, child: i < tools.length ? tile(tools[i]) : null),
-                          ],
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (var i = r; i < r + cols; i++) ...[
+                          if (i > r) const SizedBox(width: Space.x3),
+                          Expanded(child: i < tools.length ? tile(tools[i]) : const SizedBox.shrink()),
                         ],
-                      ),
+                      ],
                     ),
                   ),
               ],

@@ -5,18 +5,24 @@ import 'package:flutter/material.dart';
 
 /// One Home › Tools entry.
 class HomeTool {
-  const HomeTool({required this.icon, required this.label, required this.onTap});
+  const HomeTool({required this.icon, required this.label, required this.onTap, this.badge});
 
   final AppIcons icon;
   final String label;
   final VoidCallback onTap;
+
+  /// Update 2, U2-18: "NEW", on the tile's corner.
+  final String? badge;
 }
 
 /// Home › Tools (round 4, feature 1): a 2-column grid of compact tiles.
 class ToolsRow extends StatelessWidget {
-  const ToolsRow({required this.tools, super.key});
+  const ToolsRow({required this.tools, super.key, this.onAll});
 
   final List<HomeTool> tools;
+
+  /// Update 2, U2-18: "All tools ›" on the title's line.
+  final VoidCallback? onAll;
 
   @override
   Widget build(BuildContext context) {
@@ -26,8 +32,18 @@ class ToolsRow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(context.l10n.homeTools, style: context.text.titleLarge?.copyWith(fontSize: 17)),
-        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(child: Text(context.l10n.homeTools, style: context.text.titleLarge?.copyWith(fontSize: 17))),
+            if (onAll != null)
+              TextButton(
+                onPressed: onAll,
+                style: TextButton.styleFrom(minimumSize: const Size(Sizes.tap, Sizes.tap), padding: const EdgeInsets.symmetric(horizontal: Space.x2)),
+                child: Text('${context.l10n.homeAllTools} ›'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
         for (final (i, row) in rows.indexed) ...[
           if (i > 0) const SizedBox(height: 10),
           Row(
@@ -54,9 +70,9 @@ class _ToolTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Semantics(
+    final tile = Semantics(
       button: true,
-      label: tool.label,
+      label: tool.badge == null ? tool.label : '${tool.label}, ${tool.badge}',
       excludeSemantics: true,
       child: Material(
         color: c.surface,
@@ -85,12 +101,38 @@ class _ToolTile extends StatelessWidget {
                       style: context.text.labelLarge?.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
                     ),
                   ),
+
                 ],
               ),
             ),
           ),
         ),
       ),
+    );
+    final badge = tool.badge;
+    if (badge == null) return tile;
+    // Update 2, U2-18: on the corner, so the label keeps its width at the
+    // largest font.
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        tile,
+        Positioned(
+          top: -6,
+          right: 8,
+          child: ExcludeSemantics(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(color: c.accent, borderRadius: BorderRadius.circular(6)),
+              child: Text(
+                badge,
+                textScaler: TextScaler.noScaling,
+                style: context.text.labelSmall?.copyWith(fontSize: 10, fontWeight: FontWeight.w800, color: c.onAccent, letterSpacing: 0.4),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

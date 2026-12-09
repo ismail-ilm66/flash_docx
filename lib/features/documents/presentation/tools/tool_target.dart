@@ -3,6 +3,7 @@ import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/export/domain/entities/export_options.dart';
 import 'package:flash_dox/features/export/presentation/max_size_sheet.dart';
 import 'package:flash_dox/features/export/presentation/share_sheet.dart';
+import 'package:flash_dox/features/pdf/presentation/pdf_navigation.dart';
 import 'package:flash_dox/features/signature/presentation/pages/sign_document_page.dart';
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +15,8 @@ enum ToolTarget { sign, shrink, extractText }
 /// Opens [tool] on [doc]: Sign a document, Max file size → Share, or
 /// Extracted text.
 Future<void> openTool(BuildContext context, ToolTarget tool, ScanDocument doc) async {
+  // Update 2: a PDF file has no scanned pages; its PDF tools do the work.
+  if (doc.isPdfFile) return openPdfDocumentTool(context, tool, doc);
   switch (tool) {
     case ToolTarget.sign:
       await openSignFlow(context, doc.id);

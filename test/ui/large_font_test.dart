@@ -22,6 +22,7 @@ import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/editor/presentation/bloc/page_editor_bloc.dart';
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/ocr/presentation/pages/extracted_text_page.dart';
+import 'package:flash_dox/features/pdf/domain/pdf_input.dart';
 import 'package:flash_dox/features/photo/domain/background_segmenter.dart';
 import 'package:flash_dox/features/photo/domain/face_locator.dart';
 import 'package:flash_dox/features/photo/presentation/photo_choice.dart';
@@ -439,6 +440,29 @@ void main() {
     router.go(Routes.settings);
     await settle(tester);
     expectNothingCutOff(tester, 'Settings');
+    await close(tester);
+  });
+
+  testWidgets('Update 2, U2-08 / U2-09: PDF tools hub and Merge fit at the largest font', (tester) async {
+    final router = await pumpApp(tester);
+    router.go(Routes.pdfTools);
+    await settle(tester);
+    expectNothingCutOff(tester, 'PDF tools');
+    // The tiles are there, and each row's tiles are the same height.
+    final tiles = find.byType(QuickActionTile);
+    expect(tiles, findsAtLeastNWidgets(4));
+    final heights = {for (final e in tiles.evaluate()) e.size!.height};
+    expect(heights.length, 1, reason: 'tiles of different heights: $heights');
+    expect(heights.single, greaterThan(80));
+    router.go(
+      Routes.pdfTools,
+      extra: const PdfInput(path: '/x/Rent agreement.pdf', name: 'Rent agreement', pages: 12, size: 840000),
+    );
+    await settle(tester);
+    expectNothingCutOff(tester, 'PDF tools with a file');
+    router.go(Routes.pdfMerge);
+    await settle(tester);
+    expectNothingCutOff(tester, 'Merge PDFs');
     await close(tester);
   });
 

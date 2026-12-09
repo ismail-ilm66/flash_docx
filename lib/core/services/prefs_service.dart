@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:injectable/injectable.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -82,6 +84,18 @@ class PrefsService {
   /// One-time jobs that have run (round 11b).
   bool flag(String key) => _prefs.getBool(key) ?? false;
   Future<void> setFlag(String key) => _prefs.setBool(key, true);
+
+  /// Update 2, U2-18: a NEW badge shows until its tool is opened
+  /// ([setFlag] with [key]) or 30 days after it was first shown.
+  bool showNewBadge(String key, DateTime now) {
+    if (flag(key)) return false;
+    final since = _prefs.getInt('${key}_since');
+    if (since == null) {
+      unawaited(_prefs.setInt('${key}_since', now.millisecondsSinceEpoch));
+      return true;
+    }
+    return now.difference(DateTime.fromMillisecondsSinceEpoch(since)) < const Duration(days: 30);
+  }
 
   /// Round 11b, P0-20: "HD uses more memory…" was shown.
   bool get hdWarned => _prefs.getBool(_hdWarned) ?? false;

@@ -64,13 +64,29 @@ class QuickActionTile extends StatelessWidget {
                 const SizedBox(height: Space.x2),
                 // One line, shrunk to fit: a label wrapping at a large font
                 // would put the four tiles out of line (round 5, P1-1).
-                FitText(
-                  label,
-                  maxLines: maxLines,
-                  style: context.text.labelLarge?.copyWith(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
+                Builder(
+                  builder: (context) {
+                    final labelStyle = context.text.labelLarge?.copyWith(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    );
+                    final text = FitText(label, maxLines: maxLines, style: labelStyle);
+                    if (maxLines == 1) return text;
+                    // Room for [maxLines] lines however many the label takes.
+                    return Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Visibility(
+                          visible: false,
+                          maintainSize: true,
+                          maintainAnimation: true,
+                          maintainState: true,
+                          child: Text(List.filled(maxLines, 'A').join('\n'), maxLines: maxLines, style: labelStyle),
+                        ),
+                        text,
+                      ],
+                    );
+                  },
                 ),
               ],
             ),

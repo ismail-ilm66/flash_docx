@@ -6,7 +6,6 @@ import 'package:flash_dox/app/di/injection.dart';
 import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
-import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/core/utils/bytes.dart';
 import 'package:flash_dox/core/utils/id.dart';
@@ -377,19 +376,7 @@ class _PdfViewerPageState extends State<PdfViewerPage> with SingleTickerProvider
 
   // ---------- actions ----------
 
-  Future<File> _shareCopy() async {
-    final out = File(getIt<FileStore>().exportPath('pdf_${newId()}/${PdfLibrary.safeName(_input.name)}.pdf'));
-    await out.parent.create(recursive: true);
-    return File(_input.path).copy(out.path);
-  }
-
-  Future<void> _share({required bool whatsApp}) async {
-    final f = await _shareCopy();
-    final share = getIt<ShareService>();
-    final r = whatsApp ? await share.sendToWhatsApp([f]) : await share.shareFiles([f], subject: _input.name);
-    if (!whatsApp) unawaited(f.parent.delete(recursive: true).catchError((_) => f.parent));
-    if (r.isLeft() && mounted && whatsApp) context.showSnack(context.l10n.pdfErrDamaged, error: true);
-  }
+  Future<void> _share({required bool whatsApp}) => sharePdfFile(context, _input.path, _input.name, whatsApp: whatsApp);
 
   Future<void> _saveCopy() async {
     final l = context.l10n;
