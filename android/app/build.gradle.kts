@@ -83,4 +83,7 @@ flutter {
 dependencies {
     // Update 2, U2-19: FileProvider for sending a file straight to WhatsApp.
     implementation("androidx.core:core-ktx:1.13.1")
+    // Update 2, U2-01: the PDF engine (merge, split, pages, page size,
+    // passwords, text, signing). Apache 2.0, offline.
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 }

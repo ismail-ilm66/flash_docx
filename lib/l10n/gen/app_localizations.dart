@@ -3327,6 +3327,900 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Dark blue'**
   String get photoBackgroundDarkBlue;
+
+  /// No description provided for @pdfErrDamaged.
+  ///
+  /// In en, this message translates to:
+  /// **'This PDF can\'t be opened. It may be damaged.'**
+  String get pdfErrDamaged;
+
+  /// No description provided for @pdfErrPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong password. Try again.'**
+  String get pdfErrPassword;
+
+  /// No description provided for @pdfErrNotPdf.
+  ///
+  /// In en, this message translates to:
+  /// **'This file isn\'t a PDF.'**
+  String get pdfErrNotPdf;
+
+  /// No description provided for @pdfErrNoSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough space on your phone to save this.'**
+  String get pdfErrNoSpace;
+
+  /// No description provided for @pdfErrTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'This PDF is too large for this phone.'**
+  String get pdfErrTooLarge;
+
+  /// No description provided for @pdfErrNotLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'This PDF isn\'t locked with a password.'**
+  String get pdfErrNotLocked;
+
+  /// No description provided for @pdfStopTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop and discard?'**
+  String get pdfStopTitle;
+
+  /// No description provided for @pdfStopBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The file being made will be deleted. The original stays as it is.'**
+  String get pdfStopBody;
+
+  /// No description provided for @pdfStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get pdfStop;
+
+  /// No description provided for @pdfKeepGoing.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep going'**
+  String get pdfKeepGoing;
+
+  /// No description provided for @pdfProgressMerging.
+  ///
+  /// In en, this message translates to:
+  /// **'Merging… page {done} of {total}'**
+  String pdfProgressMerging(int done, int total);
+
+  /// No description provided for @pdfProgressSplitting.
+  ///
+  /// In en, this message translates to:
+  /// **'Splitting… page {done} of {total}'**
+  String pdfProgressSplitting(int done, int total);
+
+  /// No description provided for @pdfProgressSaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving… page {done} of {total}'**
+  String pdfProgressSaving(int done, int total);
+
+  /// No description provided for @pdfProgressReading.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading page {done} of {total}'**
+  String pdfProgressReading(int done, int total);
+
+  /// No description provided for @pdfProgressConverting.
+  ///
+  /// In en, this message translates to:
+  /// **'Converting… page {done} of {total}'**
+  String pdfProgressConverting(int done, int total);
+
+  /// No description provided for @pdfProgressSigning.
+  ///
+  /// In en, this message translates to:
+  /// **'Signing… page {done} of {total}'**
+  String pdfProgressSigning(int done, int total);
+
+  /// No description provided for @pdfProgressWorking.
+  ///
+  /// In en, this message translates to:
+  /// **'Working…'**
+  String get pdfProgressWorking;
+
+  /// No description provided for @pdfProgressOpening.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening…'**
+  String get pdfProgressOpening;
+
+  /// No description provided for @pdfLockedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'This PDF is locked'**
+  String get pdfLockedTitle;
+
+  /// No description provided for @pdfLockedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Type its password to open it.'**
+  String get pdfLockedBody;
+
+  /// No description provided for @pdfPasswordHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Password'**
+  String get pdfPasswordHint;
+
+  /// No description provided for @pdfConfirmPasswordHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm password'**
+  String get pdfConfirmPasswordHint;
+
+  /// No description provided for @pdfShowPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Show password'**
+  String get pdfShowPassword;
+
+  /// No description provided for @pdfHidePassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide password'**
+  String get pdfHidePassword;
+
+  /// No description provided for @pdfOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get pdfOpen;
+
+  /// No description provided for @pdfPasswordsDontMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Passwords don\'t match'**
+  String get pdfPasswordsDontMatch;
+
+  /// No description provided for @pdfPasswordTooShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Use at least 4 characters'**
+  String get pdfPasswordTooShort;
+
+  /// No description provided for @pdfPasswordNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep it safe: a forgotten password can\'t be recovered.'**
+  String get pdfPasswordNote;
+
+  /// No description provided for @pdfAddPasswordTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Add password'**
+  String get pdfAddPasswordTitle;
+
+  /// No description provided for @pdfAddPasswordBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Anyone opening the new file will need this password.'**
+  String get pdfAddPasswordBody;
+
+  /// No description provided for @pdfRemovePasswordTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove password'**
+  String get pdfRemovePasswordTitle;
+
+  /// No description provided for @pdfRemovePasswordBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Type the current password. An unlocked copy is saved; the original keeps its password.'**
+  String get pdfRemovePasswordBody;
+
+  /// No description provided for @pdfSuffixLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'locked'**
+  String get pdfSuffixLocked;
+
+  /// No description provided for @pdfSuffixUnlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'unlocked'**
+  String get pdfSuffixUnlocked;
+
+  /// No description provided for @pdfSuffixSigned.
+  ///
+  /// In en, this message translates to:
+  /// **'signed'**
+  String get pdfSuffixSigned;
+
+  /// No description provided for @pdfSuffixEdited.
+  ///
+  /// In en, this message translates to:
+  /// **'(edited)'**
+  String get pdfSuffixEdited;
+
+  /// No description provided for @pdfSuffixSplit.
+  ///
+  /// In en, this message translates to:
+  /// **'split'**
+  String get pdfSuffixSplit;
+
+  /// No description provided for @pdfPagesAndSize.
+  ///
+  /// In en, this message translates to:
+  /// **'{pages, plural, =1{1 page} other{{pages} pages}} · {size}'**
+  String pdfPagesAndSize(int pages, String size);
+
+  /// No description provided for @pdfPageCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{pages, plural, =1{1 page} other{{pages} pages}}'**
+  String pdfPageCount(int pages);
+
+  /// No description provided for @pdfPageCounter.
+  ///
+  /// In en, this message translates to:
+  /// **'{page} / {total}'**
+  String pdfPageCounter(int page, int total);
+
+  /// No description provided for @pdfToolPages.
+  ///
+  /// In en, this message translates to:
+  /// **'Pages'**
+  String get pdfToolPages;
+
+  /// No description provided for @pdfToolSign.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign'**
+  String get pdfToolSign;
+
+  /// No description provided for @pdfToolTools.
+  ///
+  /// In en, this message translates to:
+  /// **'Tools'**
+  String get pdfToolTools;
+
+  /// No description provided for @pdfSaveCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Save as copy'**
+  String get pdfSaveCopy;
+
+  /// No description provided for @pdfSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved'**
+  String get pdfSaved;
+
+  /// No description provided for @pdfSavedSnack.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to Flash Dox'**
+  String get pdfSavedSnack;
+
+  /// No description provided for @pdfFileInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'File info'**
+  String get pdfFileInfo;
+
+  /// No description provided for @pdfInfoName.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get pdfInfoName;
+
+  /// No description provided for @pdfInfoPages.
+  ///
+  /// In en, this message translates to:
+  /// **'Pages'**
+  String get pdfInfoPages;
+
+  /// No description provided for @pdfInfoSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Size'**
+  String get pdfInfoSize;
+
+  /// No description provided for @pdfInfoPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Password'**
+  String get pdfInfoPassword;
+
+  /// No description provided for @pdfInfoYes.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes'**
+  String get pdfInfoYes;
+
+  /// No description provided for @pdfInfoNo.
+  ///
+  /// In en, this message translates to:
+  /// **'No'**
+  String get pdfInfoNo;
+
+  /// No description provided for @pdfInfoAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Added'**
+  String get pdfInfoAdded;
+
+  /// No description provided for @pdfMetaImported.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported PDF'**
+  String get pdfMetaImported;
+
+  /// No description provided for @pdfMetaMerged.
+  ///
+  /// In en, this message translates to:
+  /// **'Merged PDF'**
+  String get pdfMetaMerged;
+
+  /// No description provided for @pdfMetaSplit.
+  ///
+  /// In en, this message translates to:
+  /// **'Split PDF'**
+  String get pdfMetaSplit;
+
+  /// No description provided for @pdfMetaPdf.
+  ///
+  /// In en, this message translates to:
+  /// **'PDF'**
+  String get pdfMetaPdf;
+
+  /// No description provided for @pdfMetaLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Locked'**
+  String get pdfMetaLocked;
+
+  /// No description provided for @pdfToolsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'PDF tools'**
+  String get pdfToolsTitle;
+
+  /// No description provided for @pdfOpenCardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Open a PDF'**
+  String get pdfOpenCardTitle;
+
+  /// No description provided for @pdfOpenCardBody.
+  ///
+  /// In en, this message translates to:
+  /// **'From Downloads, WhatsApp, Drive…'**
+  String get pdfOpenCardBody;
+
+  /// No description provided for @pdfSectionOrganise.
+  ///
+  /// In en, this message translates to:
+  /// **'Organise'**
+  String get pdfSectionOrganise;
+
+  /// No description provided for @pdfSectionProtect.
+  ///
+  /// In en, this message translates to:
+  /// **'Protect & sign'**
+  String get pdfSectionProtect;
+
+  /// No description provided for @pdfSectionConvert.
+  ///
+  /// In en, this message translates to:
+  /// **'Convert'**
+  String get pdfSectionConvert;
+
+  /// No description provided for @pdfToolMerge.
+  ///
+  /// In en, this message translates to:
+  /// **'Merge PDFs'**
+  String get pdfToolMerge;
+
+  /// No description provided for @pdfToolSplit.
+  ///
+  /// In en, this message translates to:
+  /// **'Split'**
+  String get pdfToolSplit;
+
+  /// No description provided for @pdfToolPageManager.
+  ///
+  /// In en, this message translates to:
+  /// **'Pages'**
+  String get pdfToolPageManager;
+
+  /// No description provided for @pdfToolPageSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Page size'**
+  String get pdfToolPageSize;
+
+  /// No description provided for @pdfToolAddPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Add password'**
+  String get pdfToolAddPassword;
+
+  /// No description provided for @pdfToolRemovePassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove password'**
+  String get pdfToolRemovePassword;
+
+  /// No description provided for @pdfToolSignPdf.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign'**
+  String get pdfToolSignPdf;
+
+  /// No description provided for @pdfToolToImages.
+  ///
+  /// In en, this message translates to:
+  /// **'PDF to images'**
+  String get pdfToolToImages;
+
+  /// No description provided for @pdfToolToText.
+  ///
+  /// In en, this message translates to:
+  /// **'PDF to text'**
+  String get pdfToolToText;
+
+  /// No description provided for @pdfToolImagesToPdf.
+  ///
+  /// In en, this message translates to:
+  /// **'Images to PDF'**
+  String get pdfToolImagesToPdf;
+
+  /// No description provided for @pdfToolsFooter.
+  ///
+  /// In en, this message translates to:
+  /// **'Every tool makes a new file. The original PDF is never changed.'**
+  String get pdfToolsFooter;
+
+  /// No description provided for @pdfChooseTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a PDF'**
+  String get pdfChooseTitle;
+
+  /// No description provided for @pdfTabFlashDox.
+  ///
+  /// In en, this message translates to:
+  /// **'Flash Dox'**
+  String get pdfTabFlashDox;
+
+  /// No description provided for @pdfTabPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone'**
+  String get pdfTabPhone;
+
+  /// No description provided for @pdfPhoneBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a PDF from Downloads, WhatsApp, Drive or the SD card.'**
+  String get pdfPhoneBody;
+
+  /// No description provided for @pdfPhoneButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose from phone'**
+  String get pdfPhoneButton;
+
+  /// No description provided for @pdfNoDocuments.
+  ///
+  /// In en, this message translates to:
+  /// **'No documents yet'**
+  String get pdfNoDocuments;
+
+  /// No description provided for @pdfMakingScanPdf.
+  ///
+  /// In en, this message translates to:
+  /// **'Making the PDF…'**
+  String get pdfMakingScanPdf;
+
+  /// No description provided for @mergeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Merge PDFs'**
+  String get mergeTitle;
+
+  /// No description provided for @mergeHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'{files, plural, =1{1 file} other{{files} files}} · {pages, plural, =1{1 page} other{{pages} pages}}'**
+  String mergeHeader(int files, int pages);
+
+  /// No description provided for @mergeAddPdf.
+  ///
+  /// In en, this message translates to:
+  /// **'Add PDF'**
+  String get mergeAddPdf;
+
+  /// No description provided for @mergeAddPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Add photos'**
+  String get mergeAddPhotos;
+
+  /// No description provided for @mergeFileName.
+  ///
+  /// In en, this message translates to:
+  /// **'New file name'**
+  String get mergeFileName;
+
+  /// No description provided for @mergeButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Merge {count} files'**
+  String mergeButton(int count);
+
+  /// No description provided for @mergeTooFew.
+  ///
+  /// In en, this message translates to:
+  /// **'Add at least 2 files to merge.'**
+  String get mergeTooFew;
+
+  /// No description provided for @mergeLimitFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'You can merge up to 30 files at a time.'**
+  String get mergeLimitFiles;
+
+  /// No description provided for @mergeLimitPages.
+  ///
+  /// In en, this message translates to:
+  /// **'You can merge up to 1,000 pages at a time.'**
+  String get mergeLimitPages;
+
+  /// No description provided for @mergeDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Merged · {pages, plural, =1{1 page} other{{pages} pages}} · {size}'**
+  String mergeDone(int pages, String size);
+
+  /// No description provided for @mergePhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Photos'**
+  String get mergePhotos;
+
+  /// No description provided for @mergeRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get mergeRemove;
+
+  /// No description provided for @mergeEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Add PDFs or photos to merge them into one file.'**
+  String get mergeEmpty;
+
+  /// No description provided for @splitTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Split'**
+  String get splitTitle;
+
+  /// No description provided for @splitModePick.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick pages'**
+  String get splitModePick;
+
+  /// No description provided for @splitModeEach.
+  ///
+  /// In en, this message translates to:
+  /// **'Every page'**
+  String get splitModeEach;
+
+  /// No description provided for @splitModeEvery.
+  ///
+  /// In en, this message translates to:
+  /// **'Every N pages'**
+  String get splitModeEvery;
+
+  /// No description provided for @splitHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Type pages like 1-3, 6'**
+  String get splitHint;
+
+  /// No description provided for @splitBadPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Page {page} doesn\'t exist ({total} pages)'**
+  String splitBadPage(int page, int total);
+
+  /// No description provided for @splitEveryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'every {n} pages → {files, plural, =1{1 file} other{{files} files}}'**
+  String splitEveryHint(int n, int files);
+
+  /// No description provided for @splitEachHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Each page becomes its own PDF, in a new folder.'**
+  String get splitEachHint;
+
+  /// No description provided for @splitMakePdf.
+  ///
+  /// In en, this message translates to:
+  /// **'Make PDF with {count, plural, =1{1 page} other{{count} pages}}'**
+  String splitMakePdf(int count);
+
+  /// No description provided for @splitMakeFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Make {count} files'**
+  String splitMakeFiles(int count);
+
+  /// No description provided for @splitDoneFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} files in “{folder}”'**
+  String splitDoneFiles(int count, String folder);
+
+  /// No description provided for @pageSizeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Page size'**
+  String get pageSizeTitle;
+
+  /// No description provided for @pageSizeA4.
+  ///
+  /// In en, this message translates to:
+  /// **'A4'**
+  String get pageSizeA4;
+
+  /// No description provided for @pageSizeLetter.
+  ///
+  /// In en, this message translates to:
+  /// **'Letter'**
+  String get pageSizeLetter;
+
+  /// No description provided for @pageSizeLegal.
+  ///
+  /// In en, this message translates to:
+  /// **'Legal'**
+  String get pageSizeLegal;
+
+  /// No description provided for @pageSizeFit.
+  ///
+  /// In en, this message translates to:
+  /// **'Fit each page'**
+  String get pageSizeFit;
+
+  /// No description provided for @pageSizeFitHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Each page keeps its size; odd crop boxes are removed.'**
+  String get pageSizeFitHint;
+
+  /// No description provided for @pageSizeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Each page is fitted on the new paper with a small margin. Landscape pages stay landscape. Text stays text.'**
+  String get pageSizeHint;
+
+  /// No description provided for @pageSizeButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Make PDF'**
+  String get pageSizeButton;
+
+  /// No description provided for @pmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pages'**
+  String get pmTitle;
+
+  /// No description provided for @pmHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'{pages, plural, =1{1 page} other{{pages} pages}} · {selected} selected'**
+  String pmHeader(int pages, int selected);
+
+  /// No description provided for @pmAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add pages'**
+  String get pmAdd;
+
+  /// No description provided for @pmRotate.
+  ///
+  /// In en, this message translates to:
+  /// **'Rotate'**
+  String get pmRotate;
+
+  /// No description provided for @pmCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get pmCopy;
+
+  /// No description provided for @pmSaveImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Save image'**
+  String get pmSaveImage;
+
+  /// No description provided for @pmDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get pmDelete;
+
+  /// No description provided for @pmDeleteConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Delete 1 page?} other{Delete {count} pages?}}'**
+  String pmDeleteConfirm(int count);
+
+  /// No description provided for @pmDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 page deleted} other{{count} pages deleted}}'**
+  String pmDeleted(int count);
+
+  /// No description provided for @pmNeedOne.
+  ///
+  /// In en, this message translates to:
+  /// **'A PDF needs at least 1 page.'**
+  String get pmNeedOne;
+
+  /// No description provided for @pmImagesSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 image saved to Gallery} other{{count} images saved to Gallery}}'**
+  String pmImagesSaved(int count);
+
+  /// No description provided for @pmAddCamera.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan with camera'**
+  String get pmAddCamera;
+
+  /// No description provided for @pmAddPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Photos'**
+  String get pmAddPhotos;
+
+  /// No description provided for @pmAddPdf.
+  ///
+  /// In en, this message translates to:
+  /// **'Another PDF'**
+  String get pmAddPdf;
+
+  /// No description provided for @pmDiscardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard changes?'**
+  String get pmDiscardTitle;
+
+  /// No description provided for @pmDiscardBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your changes to the pages will be lost.'**
+  String get pmDiscardBody;
+
+  /// No description provided for @pmDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get pmDiscard;
+
+  /// No description provided for @pmSelectHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap pages to select them. Hold and drag to move.'**
+  String get pmSelectHint;
+
+  /// No description provided for @toImagesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'PDF to images'**
+  String get toImagesTitle;
+
+  /// No description provided for @toImagesAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All pages'**
+  String get toImagesAll;
+
+  /// No description provided for @toImagesSome.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose pages'**
+  String get toImagesSome;
+
+  /// No description provided for @toImagesQuality.
+  ///
+  /// In en, this message translates to:
+  /// **'Quality'**
+  String get toImagesQuality;
+
+  /// No description provided for @toImagesStandard.
+  ///
+  /// In en, this message translates to:
+  /// **'Standard · 150 dpi'**
+  String get toImagesStandard;
+
+  /// No description provided for @toImagesHigh.
+  ///
+  /// In en, this message translates to:
+  /// **'High · 200 dpi'**
+  String get toImagesHigh;
+
+  /// No description provided for @toImagesButton.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Make 1 image} other{Make {count} images}}'**
+  String toImagesButton(int count);
+
+  /// No description provided for @toImagesDone.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 image saved in Flash Dox} other{{count} images saved in Flash Dox}}'**
+  String toImagesDone(int count);
+
+  /// No description provided for @toImagesSaveGallery.
+  ///
+  /// In en, this message translates to:
+  /// **'Save to gallery'**
+  String get toImagesSaveGallery;
+
+  /// No description provided for @toTextPage.
+  ///
+  /// In en, this message translates to:
+  /// **'— Page {page} —'**
+  String toTextPage(int page);
+
+  /// No description provided for @toTextEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No text found in this PDF.'**
+  String get toTextEmpty;
+
+  /// No description provided for @exportPasswordProtect.
+  ///
+  /// In en, this message translates to:
+  /// **'Password protect'**
+  String get exportPasswordProtect;
+
+  /// No description provided for @exportPasswordProtectHint.
+  ///
+  /// In en, this message translates to:
+  /// **'PDF only · asked when opening'**
+  String get exportPasswordProtectHint;
+
+  /// No description provided for @homeAllTools.
+  ///
+  /// In en, this message translates to:
+  /// **'All tools'**
+  String get homeAllTools;
+
+  /// No description provided for @toolMergePdfs.
+  ///
+  /// In en, this message translates to:
+  /// **'Merge PDFs'**
+  String get toolMergePdfs;
+
+  /// No description provided for @badgeNew.
+  ///
+  /// In en, this message translates to:
+  /// **'NEW'**
+  String get badgeNew;
 }
 
 class _AppLocalizationsDelegate

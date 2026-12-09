@@ -1871,4 +1871,585 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get photoBackgroundDarkBlue => 'Dark blue';
+
+  @override
+  String get pdfErrDamaged => 'This PDF can\'t be opened. It may be damaged.';
+
+  @override
+  String get pdfErrPassword => 'Wrong password. Try again.';
+
+  @override
+  String get pdfErrNotPdf => 'This file isn\'t a PDF.';
+
+  @override
+  String get pdfErrNoSpace => 'Not enough space on your phone to save this.';
+
+  @override
+  String get pdfErrTooLarge => 'This PDF is too large for this phone.';
+
+  @override
+  String get pdfErrNotLocked => 'This PDF isn\'t locked with a password.';
+
+  @override
+  String get pdfStopTitle => 'Stop and discard?';
+
+  @override
+  String get pdfStopBody =>
+      'The file being made will be deleted. The original stays as it is.';
+
+  @override
+  String get pdfStop => 'Stop';
+
+  @override
+  String get pdfKeepGoing => 'Keep going';
+
+  @override
+  String pdfProgressMerging(int done, int total) {
+    return 'Merging… page $done of $total';
+  }
+
+  @override
+  String pdfProgressSplitting(int done, int total) {
+    return 'Splitting… page $done of $total';
+  }
+
+  @override
+  String pdfProgressSaving(int done, int total) {
+    return 'Saving… page $done of $total';
+  }
+
+  @override
+  String pdfProgressReading(int done, int total) {
+    return 'Reading page $done of $total';
+  }
+
+  @override
+  String pdfProgressConverting(int done, int total) {
+    return 'Converting… page $done of $total';
+  }
+
+  @override
+  String pdfProgressSigning(int done, int total) {
+    return 'Signing… page $done of $total';
+  }
+
+  @override
+  String get pdfProgressWorking => 'Working…';
+
+  @override
+  String get pdfProgressOpening => 'Opening…';
+
+  @override
+  String get pdfLockedTitle => 'This PDF is locked';
+
+  @override
+  String get pdfLockedBody => 'Type its password to open it.';
+
+  @override
+  String get pdfPasswordHint => 'Password';
+
+  @override
+  String get pdfConfirmPasswordHint => 'Confirm password';
+
+  @override
+  String get pdfShowPassword => 'Show password';
+
+  @override
+  String get pdfHidePassword => 'Hide password';
+
+  @override
+  String get pdfOpen => 'Open';
+
+  @override
+  String get pdfPasswordsDontMatch => 'Passwords don\'t match';
+
+  @override
+  String get pdfPasswordTooShort => 'Use at least 4 characters';
+
+  @override
+  String get pdfPasswordNote =>
+      'Keep it safe: a forgotten password can\'t be recovered.';
+
+  @override
+  String get pdfAddPasswordTitle => 'Add password';
+
+  @override
+  String get pdfAddPasswordBody =>
+      'Anyone opening the new file will need this password.';
+
+  @override
+  String get pdfRemovePasswordTitle => 'Remove password';
+
+  @override
+  String get pdfRemovePasswordBody =>
+      'Type the current password. An unlocked copy is saved; the original keeps its password.';
+
+  @override
+  String get pdfSuffixLocked => 'locked';
+
+  @override
+  String get pdfSuffixUnlocked => 'unlocked';
+
+  @override
+  String get pdfSuffixSigned => 'signed';
+
+  @override
+  String get pdfSuffixEdited => '(edited)';
+
+  @override
+  String get pdfSuffixSplit => 'split';
+
+  @override
+  String pdfPagesAndSize(int pages, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      pages,
+      locale: localeName,
+      other: '$pages pages',
+      one: '1 page',
+    );
+    return '$_temp0 · $size';
+  }
+
+  @override
+  String pdfPageCount(int pages) {
+    String _temp0 = intl.Intl.pluralLogic(
+      pages,
+      locale: localeName,
+      other: '$pages pages',
+      one: '1 page',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pdfPageCounter(int page, int total) {
+    return '$page / $total';
+  }
+
+  @override
+  String get pdfToolPages => 'Pages';
+
+  @override
+  String get pdfToolSign => 'Sign';
+
+  @override
+  String get pdfToolTools => 'Tools';
+
+  @override
+  String get pdfSaveCopy => 'Save as copy';
+
+  @override
+  String get pdfSaved => 'Saved';
+
+  @override
+  String get pdfSavedSnack => 'Saved to Flash Dox';
+
+  @override
+  String get pdfFileInfo => 'File info';
+
+  @override
+  String get pdfInfoName => 'Name';
+
+  @override
+  String get pdfInfoPages => 'Pages';
+
+  @override
+  String get pdfInfoSize => 'Size';
+
+  @override
+  String get pdfInfoPassword => 'Password';
+
+  @override
+  String get pdfInfoYes => 'Yes';
+
+  @override
+  String get pdfInfoNo => 'No';
+
+  @override
+  String get pdfInfoAdded => 'Added';
+
+  @override
+  String get pdfMetaImported => 'Imported PDF';
+
+  @override
+  String get pdfMetaMerged => 'Merged PDF';
+
+  @override
+  String get pdfMetaSplit => 'Split PDF';
+
+  @override
+  String get pdfMetaPdf => 'PDF';
+
+  @override
+  String get pdfMetaLocked => 'Locked';
+
+  @override
+  String get pdfToolsTitle => 'PDF tools';
+
+  @override
+  String get pdfOpenCardTitle => 'Open a PDF';
+
+  @override
+  String get pdfOpenCardBody => 'From Downloads, WhatsApp, Drive…';
+
+  @override
+  String get pdfSectionOrganise => 'Organise';
+
+  @override
+  String get pdfSectionProtect => 'Protect & sign';
+
+  @override
+  String get pdfSectionConvert => 'Convert';
+
+  @override
+  String get pdfToolMerge => 'Merge PDFs';
+
+  @override
+  String get pdfToolSplit => 'Split';
+
+  @override
+  String get pdfToolPageManager => 'Pages';
+
+  @override
+  String get pdfToolPageSize => 'Page size';
+
+  @override
+  String get pdfToolAddPassword => 'Add password';
+
+  @override
+  String get pdfToolRemovePassword => 'Remove password';
+
+  @override
+  String get pdfToolSignPdf => 'Sign';
+
+  @override
+  String get pdfToolToImages => 'PDF to images';
+
+  @override
+  String get pdfToolToText => 'PDF to text';
+
+  @override
+  String get pdfToolImagesToPdf => 'Images to PDF';
+
+  @override
+  String get pdfToolsFooter =>
+      'Every tool makes a new file. The original PDF is never changed.';
+
+  @override
+  String get pdfChooseTitle => 'Choose a PDF';
+
+  @override
+  String get pdfTabFlashDox => 'Flash Dox';
+
+  @override
+  String get pdfTabPhone => 'Phone';
+
+  @override
+  String get pdfPhoneBody =>
+      'Pick a PDF from Downloads, WhatsApp, Drive or the SD card.';
+
+  @override
+  String get pdfPhoneButton => 'Choose from phone';
+
+  @override
+  String get pdfNoDocuments => 'No documents yet';
+
+  @override
+  String get pdfMakingScanPdf => 'Making the PDF…';
+
+  @override
+  String get mergeTitle => 'Merge PDFs';
+
+  @override
+  String mergeHeader(int files, int pages) {
+    String _temp0 = intl.Intl.pluralLogic(
+      files,
+      locale: localeName,
+      other: '$files files',
+      one: '1 file',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      pages,
+      locale: localeName,
+      other: '$pages pages',
+      one: '1 page',
+    );
+    return '$_temp0 · $_temp1';
+  }
+
+  @override
+  String get mergeAddPdf => 'Add PDF';
+
+  @override
+  String get mergeAddPhotos => 'Add photos';
+
+  @override
+  String get mergeFileName => 'New file name';
+
+  @override
+  String mergeButton(int count) {
+    return 'Merge $count files';
+  }
+
+  @override
+  String get mergeTooFew => 'Add at least 2 files to merge.';
+
+  @override
+  String get mergeLimitFiles => 'You can merge up to 30 files at a time.';
+
+  @override
+  String get mergeLimitPages => 'You can merge up to 1,000 pages at a time.';
+
+  @override
+  String mergeDone(int pages, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      pages,
+      locale: localeName,
+      other: '$pages pages',
+      one: '1 page',
+    );
+    return 'Merged · $_temp0 · $size';
+  }
+
+  @override
+  String get mergePhotos => 'Photos';
+
+  @override
+  String get mergeRemove => 'Remove';
+
+  @override
+  String get mergeEmpty => 'Add PDFs or photos to merge them into one file.';
+
+  @override
+  String get splitTitle => 'Split';
+
+  @override
+  String get splitModePick => 'Pick pages';
+
+  @override
+  String get splitModeEach => 'Every page';
+
+  @override
+  String get splitModeEvery => 'Every N pages';
+
+  @override
+  String get splitHint => 'Type pages like 1-3, 6';
+
+  @override
+  String splitBadPage(int page, int total) {
+    return 'Page $page doesn\'t exist ($total pages)';
+  }
+
+  @override
+  String splitEveryHint(int n, int files) {
+    String _temp0 = intl.Intl.pluralLogic(
+      files,
+      locale: localeName,
+      other: '$files files',
+      one: '1 file',
+    );
+    return 'every $n pages → $_temp0';
+  }
+
+  @override
+  String get splitEachHint => 'Each page becomes its own PDF, in a new folder.';
+
+  @override
+  String splitMakePdf(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count pages',
+      one: '1 page',
+    );
+    return 'Make PDF with $_temp0';
+  }
+
+  @override
+  String splitMakeFiles(int count) {
+    return 'Make $count files';
+  }
+
+  @override
+  String splitDoneFiles(int count, String folder) {
+    return '$count files in “$folder”';
+  }
+
+  @override
+  String get pageSizeTitle => 'Page size';
+
+  @override
+  String get pageSizeA4 => 'A4';
+
+  @override
+  String get pageSizeLetter => 'Letter';
+
+  @override
+  String get pageSizeLegal => 'Legal';
+
+  @override
+  String get pageSizeFit => 'Fit each page';
+
+  @override
+  String get pageSizeFitHint =>
+      'Each page keeps its size; odd crop boxes are removed.';
+
+  @override
+  String get pageSizeHint =>
+      'Each page is fitted on the new paper with a small margin. Landscape pages stay landscape. Text stays text.';
+
+  @override
+  String get pageSizeButton => 'Make PDF';
+
+  @override
+  String get pmTitle => 'Pages';
+
+  @override
+  String pmHeader(int pages, int selected) {
+    String _temp0 = intl.Intl.pluralLogic(
+      pages,
+      locale: localeName,
+      other: '$pages pages',
+      one: '1 page',
+    );
+    return '$_temp0 · $selected selected';
+  }
+
+  @override
+  String get pmAdd => 'Add pages';
+
+  @override
+  String get pmRotate => 'Rotate';
+
+  @override
+  String get pmCopy => 'Copy';
+
+  @override
+  String get pmSaveImage => 'Save image';
+
+  @override
+  String get pmDelete => 'Delete';
+
+  @override
+  String pmDeleteConfirm(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Delete $count pages?',
+      one: 'Delete 1 page?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pmDeleted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count pages deleted',
+      one: '1 page deleted',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get pmNeedOne => 'A PDF needs at least 1 page.';
+
+  @override
+  String pmImagesSaved(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count images saved to Gallery',
+      one: '1 image saved to Gallery',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get pmAddCamera => 'Scan with camera';
+
+  @override
+  String get pmAddPhotos => 'Photos';
+
+  @override
+  String get pmAddPdf => 'Another PDF';
+
+  @override
+  String get pmDiscardTitle => 'Discard changes?';
+
+  @override
+  String get pmDiscardBody => 'Your changes to the pages will be lost.';
+
+  @override
+  String get pmDiscard => 'Discard';
+
+  @override
+  String get pmSelectHint => 'Tap pages to select them. Hold and drag to move.';
+
+  @override
+  String get toImagesTitle => 'PDF to images';
+
+  @override
+  String get toImagesAll => 'All pages';
+
+  @override
+  String get toImagesSome => 'Choose pages';
+
+  @override
+  String get toImagesQuality => 'Quality';
+
+  @override
+  String get toImagesStandard => 'Standard · 150 dpi';
+
+  @override
+  String get toImagesHigh => 'High · 200 dpi';
+
+  @override
+  String toImagesButton(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Make $count images',
+      one: 'Make 1 image',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String toImagesDone(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count images saved in Flash Dox',
+      one: '1 image saved in Flash Dox',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get toImagesSaveGallery => 'Save to gallery';
+
+  @override
+  String toTextPage(int page) {
+    return '— Page $page —';
+  }
+
+  @override
+  String get toTextEmpty => 'No text found in this PDF.';
+
+  @override
+  String get exportPasswordProtect => 'Password protect';
+
+  @override
+  String get exportPasswordProtectHint => 'PDF only · asked when opening';
+
+  @override
+  String get homeAllTools => 'All tools';
+
+  @override
+  String get toolMergePdfs => 'Merge PDFs';
+
+  @override
+  String get badgeNew => 'NEW';
 }

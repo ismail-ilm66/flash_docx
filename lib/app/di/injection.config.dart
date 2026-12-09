@@ -118,6 +118,8 @@ import 'package:flash_dox/features/scanner/data/import_pipeline.dart'
 import 'package:flash_dox/features/documents/data/services/document_fixups.dart'
     as _i9002;
 import 'package:share_plus/share_plus.dart' as _i998;
+import 'package:flash_dox/features/pdf/data/pdf_engine.dart' as _ipdf1;
+import 'package:flash_dox/features/pdf/data/pdf_library.dart' as _ipdf2;
 import 'package:shared_preferences/shared_preferences.dart' as _i460;
 
 extension GetItInjectableX on _i174.GetIt {
@@ -450,6 +452,14 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i310.SetDocumentFolder>(),
         gh<_i310.MovePages>(),
         documentId,
+      ),
+    );
+    gh.lazySingleton<_ipdf1.PdfEngine>(() => _ipdf1.PdfEngine());
+    gh.lazySingleton<_ipdf2.PdfLibrary>(
+      () => _ipdf2.PdfLibrary(
+        gh<_ipdf1.PdfEngine>(),
+        gh<_i626.FileStore>(),
+        gh<_i310.AddPdfFile>(),
       ),
     );
     return this;

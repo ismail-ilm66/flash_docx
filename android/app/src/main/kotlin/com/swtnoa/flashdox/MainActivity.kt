@@ -13,6 +13,8 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
 import android.provider.MediaStore
+import com.swtnoa.flashdox.pdf.PdfEngine
+import com.swtnoa.flashdox.pdf.PdfFiles
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -35,11 +37,26 @@ class MainActivity : FlutterActivity() {
     private var shortcutChannel: MethodChannel? = null
     private var eventSink: EventChannel.EventSink? = null
 
+    /// Update 2, U2-01 / U2-05 / U2-06: the PDF engine, and PDFs coming in
+    /// (the picker, "Open with", Share).
+    private var pdfEngine: PdfEngine? = null
+    private val pdfFiles by lazy { PdfFiles(this) }
+
     /// A save waiting for the storage permission (Android 9 and below).
     private var pendingSave: Pair<MethodChannel.Result, () -> Unit>? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val engine = PdfEngine(applicationContext).also { pdfEngine = it }
+        engine.warmUp()
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.swtnoa.flashdox/pdf")
+            .setMethodCallHandler { call, result -> engine.handle(call, result) }
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "com.swtnoa.flashdox/pdf_progress")
+            .setStreamHandler(engine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.swtnoa.flashdox/pdf_files").also {
+            it.setMethodCallHandler { call, result -> pdfFiles.handle(call, result) }
+            pdfFiles.attach(it)
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, methodChannelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -296,8 +313,13 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         keepCrashes()
-        pendingPaths = extractImages(intent)
+        if (!pdfFiles.takeIntent(intent, running = false)) pendingPaths = extractImages(intent)
         pendingShortcut = intent?.getStringExtra("shortcut")
+    }
+
+    @Deprecated("Activity result for the PDF picker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!pdfFiles.onActivityResult(requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
     }
 
     /// Writes an uncaught Java/Kotlin crash to `last_crash.txt` before the
@@ -386,6 +408,7 @@ class MainActivity : FlutterActivity() {
             shortcutChannel?.invokeMethod("open", it)
             return
         }
+        if (pdfFiles.takeIntent(intent, running = true)) return
         val paths = extractImages(intent) ?: return
         val sink = eventSink
         if (sink != null) sink.success(paths) else pendingPaths = paths

@@ -1027,5 +1027,226 @@
   "imageSizeCustom": "Custom",
   "imageSizeWidth": "Width (px)",
   "imageSizeHeight": "Height (px)",
-  "photoBackgroundDarkBlue": "Dark blue"
+  "photoBackgroundDarkBlue": "Dark blue",
+  "pdfErrDamaged": "This PDF can't be opened. It may be damaged.",
+  "pdfErrPassword": "Wrong password. Try again.",
+  "pdfErrNotPdf": "This file isn't a PDF.",
+  "pdfErrNoSpace": "Not enough space on your phone to save this.",
+  "pdfErrTooLarge": "This PDF is too large for this phone.",
+  "pdfErrNotLocked": "This PDF isn't locked with a password.",
+  "pdfStopTitle": "Stop and discard?",
+  "pdfStopBody": "The file being made will be deleted. The original stays as it is.",
+  "pdfStop": "Stop",
+  "pdfKeepGoing": "Keep going",
+  "pdfProgressMerging": "Merging… page {done} of {total}",
+  "@pdfProgressMerging": {
+    "placeholders": {"done": {"type": "int"}, "total": {"type": "int"}}
+  },
+  "pdfProgressSplitting": "Splitting… page {done} of {total}",
+  "@pdfProgressSplitting": {
+    "placeholders": {"done": {"type": "int"}, "total": {"type": "int"}}
+  },
+  "pdfProgressSaving": "Saving… page {done} of {total}",
+  "@pdfProgressSaving": {
+    "placeholders": {"done": {"type": "int"}, "total": {"type": "int"}}
+  },
+  "pdfProgressReading": "Reading page {done} of {total}",
+  "@pdfProgressReading": {
+    "placeholders": {"done": {"type": "int"}, "total": {"type": "int"}}
+  },
+  "pdfProgressConverting": "Converting… page {done} of {total}",
+  "@pdfProgressConverting": {
+    "placeholders": {"done": {"type": "int"}, "total": {"type": "int"}}
+  },
+  "pdfProgressSigning": "Signing… page {done} of {total}",
+  "@pdfProgressSigning": {
+    "placeholders": {"done": {"type": "int"}, "total": {"type": "int"}}
+  },
+  "pdfProgressWorking": "Working…",
+  "pdfProgressOpening": "Opening…",
+  "pdfLockedTitle": "This PDF is locked",
+  "pdfLockedBody": "Type its password to open it.",
+  "pdfPasswordHint": "Password",
+  "pdfConfirmPasswordHint": "Confirm password",
+  "pdfShowPassword": "Show password",
+  "pdfHidePassword": "Hide password",
+  "pdfOpen": "Open",
+  "pdfPasswordsDontMatch": "Passwords don't match",
+  "pdfPasswordTooShort": "Use at least 4 characters",
+  "pdfPasswordNote": "Keep it safe: a forgotten password can't be recovered.",
+  "pdfAddPasswordTitle": "Add password",
+  "pdfAddPasswordBody": "Anyone opening the new file will need this password.",
+  "pdfRemovePasswordTitle": "Remove password",
+  "pdfRemovePasswordBody": "Type the current password. An unlocked copy is saved; the original keeps its password.",
+  "pdfSuffixLocked": "locked",
+  "pdfSuffixUnlocked": "unlocked",
+  "pdfSuffixSigned": "signed",
+  "pdfSuffixEdited": "(edited)",
+  "pdfSuffixSplit": "split",
+  "pdfPagesAndSize": "{pages, plural, =1{1 page} other{{pages} pages}} · {size}",
+  "@pdfPagesAndSize": {
+    "placeholders": {"pages": {"type": "int"}, "size": {"type": "String"}}
+  },
+  "pdfPageCount": "{pages, plural, =1{1 page} other{{pages} pages}}",
+  "@pdfPageCount": {
+    "placeholders": {"pages": {"type": "int"}}
+  },
+  "pdfPageCounter": "{page} / {total}",
+  "@pdfPageCounter": {
+    "placeholders": {"page": {"type": "int"}, "total": {"type": "int"}}
+  },
+  "pdfToolPages": "Pages",
+  "pdfToolSign": "Sign",
+  "pdfToolTools": "Tools",
+  "pdfSaveCopy": "Save as copy",
+  "pdfSaved": "Saved",
+  "pdfSavedSnack": "Saved to Flash Dox",
+  "pdfFileInfo": "File info",
+  "pdfInfoName": "Name",
+  "pdfInfoPages": "Pages",
+  "pdfInfoSize": "Size",
+  "pdfInfoPassword": "Password",
+  "pdfInfoYes": "Yes",
+  "pdfInfoNo": "No",
+  "pdfInfoAdded": "Added",
+  "pdfMetaImported": "Imported PDF",
+  "pdfMetaMerged": "Merged PDF",
+  "pdfMetaSplit": "Split PDF",
+  "pdfMetaPdf": "PDF",
+  "pdfMetaLocked": "Locked",
+  "pdfToolsTitle": "PDF tools",
+  "pdfOpenCardTitle": "Open a PDF",
+  "pdfOpenCardBody": "From Downloads, WhatsApp, Drive…",
+  "pdfSectionOrganise": "Organise",
+  "pdfSectionProtect": "Protect & sign",
+  "pdfSectionConvert": "Convert",
+  "pdfToolMerge": "Merge PDFs",
+  "pdfToolSplit": "Split",
+  "pdfToolPageManager": "Pages",
+  "pdfToolPageSize": "Page size",
+  "pdfToolAddPassword": "Add password",
+  "pdfToolRemovePassword": "Remove password",
+  "pdfToolSignPdf": "Sign",
+  "pdfToolToImages": "PDF to images",
+  "pdfToolToText": "PDF to text",
+  "pdfToolImagesToPdf": "Images to PDF",
+  "pdfToolsFooter": "Every tool makes a new file. The original PDF is never changed.",
+  "pdfChooseTitle": "Choose a PDF",
+  "pdfTabFlashDox": "Flash Dox",
+  "pdfTabPhone": "Phone",
+  "pdfPhoneBody": "Pick a PDF from Downloads, WhatsApp, Drive or the SD card.",
+  "pdfPhoneButton": "Choose from phone",
+  "pdfNoDocuments": "No documents yet",
+  "pdfMakingScanPdf": "Making the PDF…",
+  "mergeTitle": "Merge PDFs",
+  "mergeHeader": "{files, plural, =1{1 file} other{{files} files}} · {pages, plural, =1{1 page} other{{pages} pages}}",
+  "@mergeHeader": {
+    "placeholders": {"files": {"type": "int"}, "pages": {"type": "int"}}
+  },
+  "mergeAddPdf": "Add PDF",
+  "mergeAddPhotos": "Add photos",
+  "mergeFileName": "New file name",
+  "mergeButton": "Merge {count} files",
+  "@mergeButton": {
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "mergeTooFew": "Add at least 2 files to merge.",
+  "mergeLimitFiles": "You can merge up to 30 files at a time.",
+  "mergeLimitPages": "You can merge up to 1,000 pages at a time.",
+  "mergeDone": "Merged · {pages, plural, =1{1 page} other{{pages} pages}} · {size}",
+  "@mergeDone": {
+    "placeholders": {"pages": {"type": "int"}, "size": {"type": "String"}}
+  },
+  "mergePhotos": "Photos",
+  "mergeRemove": "Remove",
+  "mergeEmpty": "Add PDFs or photos to merge them into one file.",
+  "splitTitle": "Split",
+  "splitModePick": "Pick pages",
+  "splitModeEach": "Every page",
+  "splitModeEvery": "Every N pages",
+  "splitHint": "Type pages like 1-3, 6",
+  "splitBadPage": "Page {page} doesn't exist ({total} pages)",
+  "@splitBadPage": {
+    "placeholders": {"page": {"type": "int"}, "total": {"type": "int"}}
+  },
+  "splitEveryHint": "every {n} pages → {files, plural, =1{1 file} other{{files} files}}",
+  "@splitEveryHint": {
+    "placeholders": {"n": {"type": "int"}, "files": {"type": "int"}}
+  },
+  "splitEachHint": "Each page becomes its own PDF, in a new folder.",
+  "splitMakePdf": "Make PDF with {count, plural, =1{1 page} other{{count} pages}}",
+  "@splitMakePdf": {
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "splitMakeFiles": "Make {count} files",
+  "@splitMakeFiles": {
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "splitDoneFiles": "{count} files in “{folder}”",
+  "@splitDoneFiles": {
+    "placeholders": {"count": {"type": "int"}, "folder": {"type": "String"}}
+  },
+  "pageSizeTitle": "Page size",
+  "pageSizeA4": "A4",
+  "pageSizeLetter": "Letter",
+  "pageSizeLegal": "Legal",
+  "pageSizeFit": "Fit each page",
+  "pageSizeFitHint": "Each page keeps its size; odd crop boxes are removed.",
+  "pageSizeHint": "Each page is fitted on the new paper with a small margin. Landscape pages stay landscape. Text stays text.",
+  "pageSizeButton": "Make PDF",
+  "pmTitle": "Pages",
+  "pmHeader": "{pages, plural, =1{1 page} other{{pages} pages}} · {selected} selected",
+  "@pmHeader": {
+    "placeholders": {"pages": {"type": "int"}, "selected": {"type": "int"}}
+  },
+  "pmAdd": "Add pages",
+  "pmRotate": "Rotate",
+  "pmCopy": "Copy",
+  "pmSaveImage": "Save image",
+  "pmDelete": "Delete",
+  "pmDeleteConfirm": "{count, plural, =1{Delete 1 page?} other{Delete {count} pages?}}",
+  "@pmDeleteConfirm": {
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "pmDeleted": "{count, plural, =1{1 page deleted} other{{count} pages deleted}}",
+  "@pmDeleted": {
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "pmNeedOne": "A PDF needs at least 1 page.",
+  "pmImagesSaved": "{count, plural, =1{1 image saved to Gallery} other{{count} images saved to Gallery}}",
+  "@pmImagesSaved": {
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "pmAddCamera": "Scan with camera",
+  "pmAddPhotos": "Photos",
+  "pmAddPdf": "Another PDF",
+  "pmDiscardTitle": "Discard changes?",
+  "pmDiscardBody": "Your changes to the pages will be lost.",
+  "pmDiscard": "Discard",
+  "pmSelectHint": "Tap pages to select them. Hold and drag to move.",
+  "toImagesTitle": "PDF to images",
+  "toImagesAll": "All pages",
+  "toImagesSome": "Choose pages",
+  "toImagesQuality": "Quality",
+  "toImagesStandard": "Standard · 150 dpi",
+  "toImagesHigh": "High · 200 dpi",
+  "toImagesButton": "{count, plural, =1{Make 1 image} other{Make {count} images}}",
+  "@toImagesButton": {
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "toImagesDone": "{count, plural, =1{1 image saved in Flash Dox} other{{count} images saved in Flash Dox}}",
+  "@toImagesDone": {
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "toImagesSaveGallery": "Save to gallery",
+  "toTextPage": "— Page {page} —",
+  "@toTextPage": {
+    "placeholders": {"page": {"type": "int"}}
+  },
+  "toTextEmpty": "No text found in this PDF.",
+  "exportPasswordProtect": "Password protect",
+  "exportPasswordProtectHint": "PDF only · asked when opening",
+  "homeAllTools": "All tools",
+  "toolMergePdfs": "Merge PDFs",
+  "badgeNew": "NEW"
 }
