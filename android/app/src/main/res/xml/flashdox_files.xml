@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Update 2, U2-19: files handed straight to another app (WhatsApp):
+     exports are made in the cache folder. -->
+<paths>
+    <cache-path name="cache" path="." />
+</paths>

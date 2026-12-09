@@ -79,3 +79,8 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Update 2, U2-19: FileProvider for sending a file straight to WhatsApp.
+    implementation("androidx.core:core-ktx:1.13.1")
+}

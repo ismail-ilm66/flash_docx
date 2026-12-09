@@ -58,6 +58,34 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        // Update 2, U2-19: files straight into WhatsApp's chat picker.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.swtnoa.flashdox/apps")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "whatsapp" -> result.success(whatsAppPackage())
+                    "sendTo" -> try {
+                        val paths = call.argument<List<String>>("paths") ?: emptyList()
+                        val pkg = call.argument<String>("package")
+                        val mime = call.argument<String>("mime") ?: "application/pdf"
+                        val uris = ArrayList(paths.map {
+                            androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", File(it))
+                        })
+                        val intent = if (uris.size == 1) {
+                            Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+                        } else {
+                            Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                        }
+                        intent.type = mime
+                        if (pkg != null) intent.setPackage(pkg)
+                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("send_failed", e.message, null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         // Round 11j, P0-40: a HEIC/HEIF picture (OpenCV can't read it) as a
         // JPEG, upright, decoded at most ~6528 px long. Android 9+.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.swtnoa.flashdox/image")
@@ -272,6 +300,16 @@ class MainActivity : FlutterActivity() {
             } catch (_: Exception) {
             }
             previous?.uncaughtException(t, e)
+        }
+    }
+
+    /// WhatsApp, else WhatsApp Business, else null (neither installed).
+    private fun whatsAppPackage(): String? = listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull {
+        try {
+            packageManager.getPackageInfo(it, 0)
+            true
+        } catch (e: PackageManager.NameNotFoundException) {
+            false
         }
     }
 

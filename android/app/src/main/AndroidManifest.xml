@@ -58,8 +58,21 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Update 2, U2-19: a file sent straight to WhatsApp. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/flashdox_files" />
+        </provider>
     </application>
     <queries>
+        <!-- Update 2, U2-19: is WhatsApp installed (Android 11+)? -->
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

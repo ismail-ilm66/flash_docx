@@ -228,6 +228,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get viewerPrint => 'Print';
 
   @override
+  String get viewerWhatsApp => 'WhatsApp';
+
+  @override
   String get viewerShare => 'Share';
 
   @override

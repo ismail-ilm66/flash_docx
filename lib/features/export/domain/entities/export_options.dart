@@ -25,7 +25,8 @@ enum PdfPageSize {
   final double? heightMm;
 }
 
-enum ExportTarget { share, saveToPhone }
+/// [whatsapp] (Update 2, U2-19): straight into WhatsApp's chat picker.
+enum ExportTarget { share, saveToPhone, whatsapp }
 
 /// ID card / passport only: both sides as one picture, or one file per page.
 enum ExportLayout { oneImage, separate }

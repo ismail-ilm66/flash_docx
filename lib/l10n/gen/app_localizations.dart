@@ -508,6 +508,12 @@ abstract class AppLocalizations {
   /// **'Print'**
   String get viewerPrint;
 
+  /// No description provided for @viewerWhatsApp.
+  ///
+  /// In en, this message translates to:
+  /// **'WhatsApp'**
+  String get viewerWhatsApp;
+
   /// No description provided for @viewerShare.
   ///
   /// In en, this message translates to:

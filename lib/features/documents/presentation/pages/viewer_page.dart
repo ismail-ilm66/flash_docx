@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show ImageFilter;
 
@@ -6,6 +7,7 @@ import 'package:flash_dox/app/router/routes.dart';
 import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/core/utils/date_format.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/watch_documents.dart';
@@ -15,6 +17,7 @@ import 'package:flash_dox/features/documents/presentation/widgets/suggestion_ban
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/editor/presentation/widgets/page_strip.dart';
 import 'package:flash_dox/features/export/presentation/share_sheet.dart';
+import 'package:flash_dox/features/export/presentation/whatsapp_share.dart';
 import 'package:flash_dox/features/photo/domain/photo_frame.dart';
 import 'package:flash_dox/features/photo/presentation/photo_crop_page.dart';
 import 'package:flash_dox/features/scanner/presentation/add_pages.dart';
@@ -549,7 +552,10 @@ class _ViewerViewState extends State<_ViewerView> {
                       Space.x4,
                       18,
                     ),
-                    child: Row(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                    Row(
                       children: [
                         Expanded(
                           flex: 10,
@@ -607,18 +613,19 @@ class _ViewerViewState extends State<_ViewerView> {
                                     ),
                             ),
                           ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          flex: 14,
-                          child: PrimaryButton(
-                            label: l.viewerShare,
-                            icon: AppIcons.share,
-                            height: 48,
-                            onPressed: pages.isEmpty
-                                ? null
-                                : () => showShareSheet(context, doc),
-                          ),
-                        ),
+                      ],
+                    ),
+                    // Update 2, U2-19: WhatsApp + Share, equal pills
+                    // under the tools.
+                    const SizedBox(height: 12),
+                    FutureBuilder<String?>(
+                      future: getIt<ShareService>().whatsApp(),
+                      builder: (context, wa) => SharePills(
+                        whatsApp: wa.data != null,
+                        onWhatsApp: pages.isEmpty ? null : () => unawaited(shareToWhatsApp(context, doc)),
+                        onShare: pages.isEmpty ? null : () => showShareSheet(context, doc),
+                      ),
+                    ),
                       ],
                     ),
                   ),

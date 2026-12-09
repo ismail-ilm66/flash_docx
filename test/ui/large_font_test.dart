@@ -442,6 +442,24 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('Update 2, U2-19: WhatsApp and Share are equal pills under the tools', (tester) async {
+    const apps = MethodChannel('com.swtnoa.flashdox/apps');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(apps, (call) async => call.method == 'whatsapp' ? 'com.whatsapp' : true);
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(apps, null));
+    final router = await pumpApp(tester);
+    router.go(Routes.viewer(doc.id));
+    await settle(tester);
+    final wa = find.ancestor(of: find.text(l.viewerWhatsApp), matching: find.byWidgetPredicate((w) => w is FilledButton));
+    final share = find.widgetWithText(PrimaryButton, l.viewerShare);
+    expect(wa, findsOneWidget);
+    expect(tester.getSize(wa), tester.getSize(share), reason: 'exactly equal');
+    expect(tester.getSize(wa).height, 50);
+    expect(tester.getTopLeft(wa).dy, tester.getTopLeft(share).dy);
+    expect(tester.getTopLeft(share).dx - tester.getTopRight(wa).dx, 12, reason: '12 dp gap');
+    expectNothingCutOff(tester, 'Viewer with WhatsApp');
+    await close(tester);
+  });
+
   for (final mode in [ScanMode.document, ScanMode.idCard]) {
     testWidgets('Viewer bar and Share sheet (${mode.name})', (tester) async {
       final d = mode == ScanMode.document ? doc : card;
