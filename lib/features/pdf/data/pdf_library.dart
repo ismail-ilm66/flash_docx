@@ -6,6 +6,7 @@ import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/pdf/data/pdf_engine.dart';
+import 'package:flash_dox/features/pdf/domain/page_ranges.dart';
 import 'package:flash_dox/features/pdf/domain/pdf_error.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
@@ -102,20 +103,7 @@ class PdfLibrary {
   }
 
   /// 0-based pages as 1-based ranges: [0,1,2,5] → "1-3, 6".
-  static String rangesOf(List<int> pages) {
-    final sorted = [...pages]..sort();
-    final parts = <String>[];
-    var i = 0;
-    while (i < sorted.length) {
-      var j = i;
-      while (j + 1 < sorted.length && sorted[j + 1] == sorted[j] + 1) {
-        j++;
-      }
-      parts.add(i == j ? '${sorted[i] + 1}' : '${sorted[i] + 1}-${sorted[j] + 1}');
-      i = j + 1;
-    }
-    return parts.join(', ');
-  }
+  static String rangesOf(List<int> pages) => formatPageRanges(pages);
 
   /// "Merged – 6 Dec 2026".
   static String mergedName(DateTime at) {

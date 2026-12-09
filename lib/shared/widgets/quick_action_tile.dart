@@ -12,11 +12,16 @@ class QuickActionTile extends StatelessWidget {
     required this.label,
     required this.onTap,
     super.key,
+    this.maxLines = 1,
   });
 
   final AppIcons icon;
   final String label;
   final VoidCallback onTap;
+
+  /// Update 2, U2-08: the PDF hub's longer labels ("Remove password") take
+  /// two lines; its rows keep their tiles the same height.
+  final int maxLines;
 
   static final _radius = BorderRadius.circular(18);
 
@@ -61,7 +66,7 @@ class QuickActionTile extends StatelessWidget {
                 // would put the four tiles out of line (round 5, P1-1).
                 FitText(
                   label,
-                  maxLines: 1,
+                  maxLines: maxLines,
                   style: context.text.labelLarge?.copyWith(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,

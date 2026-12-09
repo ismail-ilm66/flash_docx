@@ -87,13 +87,14 @@ class PdfEngine(private val context: Context) : EventChannel.StreamHandler {
             result.success(true)
             return
         }
-        val executor = if (call.method == "render") drawing else jobs
+        val executor = if (call.method == "render" || call.method == "sizes" || call.method == "closeRenderer") drawing else jobs
         executor.execute {
             val out: Any? = try {
                 ensureReady()
                 when (call.method) {
                     "info" -> info(call)
                     "render" -> render(call)
+                    "sizes" -> sizes(call.argument<String>("path")!!)
                     "merge" -> merge(call)
                     "split" -> split(call)
                     "pages" -> pages(call)
@@ -213,10 +214,7 @@ class PdfEngine(private val context: Context) : EventChannel.StreamHandler {
         val width = call.argument<Int>("width")!!
         val out = call.argument<String>("out")!!
         val quality = call.argument<Int>("quality") ?: 85
-        val renderer = renderers.getOrPut(path) {
-            val fd = ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY)
-            fd to PdfRenderer(fd)
-        }.second
+        val renderer = rendererFor(path)
         renderer.openPage(index).use { page ->
             val height = Math.max(1, Math.round(width.toFloat() * page.height / page.width))
             val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -231,6 +229,18 @@ class PdfEngine(private val context: Context) : EventChannel.StreamHandler {
         }
     }
 
+    private fun rendererFor(path: String): PdfRenderer = renderers.getOrPut(path) {
+        val fd = ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY)
+        fd to PdfRenderer(fd)
+    }.second
+
+    /** Each page's width and height in points, as shown (the viewer lays
+     *  every page out before drawing any). */
+    private fun sizes(path: String): List<List<Int>> {
+        val r = rendererFor(path)
+        return (0 until r.pageCount).map { i -> r.openPage(i).use { listOf(it.width, it.height) } }
+    }
+
     private fun closeRenderer(path: String): Boolean {
         renderers.remove(path)?.let { (fd, r) ->
             r.close()
@@ -241,7 +251,7 @@ class PdfEngine(private val context: Context) : EventChannel.StreamHandler {
 
     /** Inputs in order (each with its password, if locked); the output has
      *  no password. */
-    private fun merge(call: MethodCall): Map<String, Int> {
+    private fun merge(call: MethodCall): Int {
         val inputs = call.argument<List<Map<String, Any?>>>("inputs")!!
         val out = call.argument<String>("out")!!
         val job = call.argument<String>("job")
@@ -250,7 +260,9 @@ class PdfEngine(private val context: Context) : EventChannel.StreamHandler {
                 val opened = ArrayList<PDDocument>()
                 val merger = PDFMergerUtility()
                 try {
-                    val total = inputs.size
+                    // Pages when Dart knows them ("page 14 of 37"), else files.
+                    val pageTotal = inputs.sumOf { (it["pages"] as Number?)?.toInt() ?: 0 }
+                    var pagesDone = 0
                     for ((i, input) in inputs.withIndex()) {
                         checkCancel(job)
                         // Opened here (with its password) so a locked input
@@ -259,20 +271,21 @@ class PdfEngine(private val context: Context) : EventChannel.StreamHandler {
                         src.isAllSecurityToBeRemoved = true
                         opened.add(src)
                         merger.appendDocument(dest, src)
-                        report(job, i + 1, total)
+                        pagesDone += src.numberOfPages
+                        if (pageTotal > 0) report(job, Math.min(pagesDone, pageTotal), pageTotal) else report(job, i + 1, inputs.size)
                     }
                     checkCancel(job)
                     save(dest, out)
                 } finally {
                     opened.forEach { it.close() }
                 }
-                mapOf("pages" to dest.numberOfPages)
+                dest.numberOfPages
             }
         }
     }
 
     /** One output per group of 0-based page numbers. */
-    private fun split(call: MethodCall): Map<String, Int> {
+    private fun split(call: MethodCall): Int {
         val path = call.argument<String>("path")!!
         val password = call.argument<String>("password")
         val groups = call.argument<List<List<Int>>>("groups")!!
@@ -294,14 +307,14 @@ class PdfEngine(private val context: Context) : EventChannel.StreamHandler {
                     }
                 }
             }
-            return mapOf("files" to groups.size)
+            return groups.size
         }
     }
 
     /** The page manager: a new file with these pages, in this order (a page
      *  may come twice), each turned clockwise by its extra quarter turns
      *  (lossless, on /Rotate). */
-    private fun pages(call: MethodCall): Map<String, Int> {
+    private fun pages(call: MethodCall): Int {
         val path = call.argument<String>("path")!!
         val password = call.argument<String>("password")
         val ops = call.argument<List<Map<String, Int>>>("ops")!!
@@ -317,7 +330,7 @@ class PdfEngine(private val context: Context) : EventChannel.StreamHandler {
                         report(job, n + 1, ops.size)
                     }
                     save(dest, out)
-                    mapOf("pages" to dest.numberOfPages)
+                    dest.numberOfPages
                 }
             }
         }
@@ -326,7 +339,7 @@ class PdfEngine(private val context: Context) : EventChannel.StreamHandler {
     /** Every page onto A4 / Letter / Legal (fitted with 18 pt margins,
      *  centred, landscape pages on landscape paper; text stays text), or
      *  "fit": each page's size kept, only its odd crop boxes removed. */
-    private fun pageSize(call: MethodCall): Map<String, Int> {
+    private fun pageSize(call: MethodCall): Int {
         val path = call.argument<String>("path")!!
         val password = call.argument<String>("password")
         val size = call.argument<String>("size")!!
@@ -347,7 +360,7 @@ class PdfEngine(private val context: Context) : EventChannel.StreamHandler {
                         report(job, n + 1, src.numberOfPages)
                     }
                     save(src, out)
-                    return@withCleanup mapOf("pages" to src.numberOfPages)
+                    return@withCleanup src.numberOfPages
                 }
                 val target = when (size) {
                     "letter" -> PDRectangle.LETTER
@@ -394,7 +407,7 @@ class PdfEngine(private val context: Context) : EventChannel.StreamHandler {
                         report(job, i + 1, src.numberOfPages)
                     }
                     save(dest, out)
-                    mapOf("pages" to dest.numberOfPages)
+                    dest.numberOfPages
                 }
             }
         }
@@ -465,6 +478,10 @@ class PdfEngine(private val context: Context) : EventChannel.StreamHandler {
             val pages = ArrayList<String>()
             for (i in 1..doc.numberOfPages) {
                 checkCancel(job)
+                // A turned page (/Rotate) makes the stripper read its
+                // upright text as vertical, letter by letter. This copy is
+                // only read, never saved.
+                doc.getPage(i - 1).rotation = 0
                 stripper.startPage = i
                 stripper.endPage = i
                 pages.add(stripper.getText(doc))
@@ -478,7 +495,7 @@ class PdfEngine(private val context: Context) : EventChannel.StreamHandler {
      *  pages (the original text stays text). Each stamp: page (0-based),
      *  png, left / top / width / height as fractions of the page as shown,
      *  rotation in degrees (clockwise, around the stamp's centre). */
-    private fun stamp(call: MethodCall): Map<String, Int> {
+    private fun stamp(call: MethodCall): Int {
         val path = call.argument<String>("path")!!
         val password = call.argument<String>("password")
         val stamps = call.argument<List<Map<String, Any>>>("stamps")!!
@@ -522,7 +539,7 @@ class PdfEngine(private val context: Context) : EventChannel.StreamHandler {
                     report(job, n + 1, stamps.size)
                 }
                 save(doc, out)
-                mapOf("pages" to doc.numberOfPages)
+                doc.numberOfPages
             }
         }
     }

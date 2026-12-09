@@ -18,6 +18,8 @@ import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/editor/presentation/widgets/page_strip.dart';
 import 'package:flash_dox/features/export/presentation/share_sheet.dart';
 import 'package:flash_dox/features/export/presentation/whatsapp_share.dart';
+import 'package:flash_dox/features/pdf/domain/pdf_input.dart';
+import 'package:flash_dox/features/pdf/presentation/pdf_viewer_page.dart';
 import 'package:flash_dox/features/photo/domain/photo_frame.dart';
 import 'package:flash_dox/features/photo/presentation/photo_crop_page.dart';
 import 'package:flash_dox/features/scanner/presentation/add_pages.dart';
@@ -269,6 +271,8 @@ class _ViewerViewState extends State<_ViewerView> {
             body: ErrorView(failure: s.failure),
           );
         }
+        // Update 2, U2-07: a PDF file opens in the PDF viewer.
+        if (doc.isPdfFile) return PdfViewerPage(key: ValueKey(doc.id), args: PdfViewerArgs(input: PdfInput.saved(doc)));
         final pages = s.pages;
         final cur = s.current;
         final multi = pages.length > 1;

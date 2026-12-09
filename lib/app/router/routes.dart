@@ -11,6 +11,16 @@ abstract final class Routes {
   static const photoCrop = '/photo';
   static const reduce = '/reduce';
 
+  // Update 2: PDF files and tools (each takes its input as `extra`).
+  static const pdfViewer = '/pdf';
+  static const pdfTools = '/pdf-tools';
+  static const pdfMerge = '/pdf-merge';
+  static const pdfSplit = '/pdf-split';
+  static const pdfPages = '/pdf-pages';
+  static const pdfSign = '/pdf-sign';
+  static const pdfToImages = '/pdf-images';
+  static const pdfText = '/pdf-text';
+
   static String viewer(String docId) => '/doc/$docId';
   static String text(String docId) => '/doc/$docId/text';
   static String print(String docId) => '/doc/$docId/print';

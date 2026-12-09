@@ -157,6 +157,15 @@ class PdfEngine {
     return (width: (m['width'] as num).toInt(), height: (m['height'] as num).toInt());
   }
 
+  /// Each page's size in points, as shown. [path] must open without a
+  /// password.
+  Future<List<Size>> sizes(String path) async {
+    final list = (await _call<List<dynamic>>('sizes', {'path': path}))!;
+    return [
+      for (final s in list.cast<List<dynamic>>()) Size((s[0] as num).toDouble(), (s[1] as num).toDouble()),
+    ];
+  }
+
   /// The viewer is done with [path]: its renderer is closed.
   Future<void> closeRenderer(String path) async {
     try {
@@ -172,11 +181,13 @@ class PdfEngine {
       _call<bool>('decrypt', {'path': path, 'password': password, 'out': out});
 
   /// U2-09: [inputs] in order into [out] (no password).
-  PdfJob<int> merge(List<({String path, String? password})> inputs, {required String out, int? inPages}) => _job<int>(
+  PdfJob<int> merge(List<({String path, String? password})> inputs, {required String out, int? inPages, List<int>? pagesEach}) => _job<int>(
         'merge',
         'merge',
         {
-          'inputs': [for (final i in inputs) {'path': i.path, 'password': i.password}],
+          'inputs': [
+            for (final (n, i) in inputs.indexed) {'path': i.path, 'password': i.password, 'pages': pagesEach?[n]},
+          ],
           'out': out,
         },
         inFiles: [for (final i in inputs) i.path],

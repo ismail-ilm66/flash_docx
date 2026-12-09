@@ -65,7 +65,14 @@ enum AppIcons {
   signature(Icons.draw_rounded, asset: '$_dir/signature.svg'),
   shrink(Icons.compress_rounded, asset: '$_dir/shrink.svg'),
   flipCamera(Icons.cameraswitch_rounded),
-  timer(Icons.timer_outlined);
+  timer(Icons.timer_outlined),
+  // Update 2: the PDF tools.
+  tools(Icons.apps_rounded),
+  merge(Icons.call_merge_rounded),
+  split(Icons.call_split_rounded),
+  pageSize(Icons.aspect_ratio_rounded),
+  unlock(Icons.lock_open_rounded),
+  fileOpen(Icons.file_open_rounded);
 
   const AppIcons(this.fallback, {this.asset});
 

@@ -7,6 +7,14 @@ import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/editor/presentation/pages/adjust_edges_page.dart';
 import 'package:flash_dox/features/editor/presentation/pages/enhance_page.dart';
 import 'package:flash_dox/features/ocr/presentation/pages/extracted_text_page.dart';
+import 'package:flash_dox/features/pdf/domain/pdf_input.dart';
+import 'package:flash_dox/features/pdf/presentation/merge_page.dart';
+import 'package:flash_dox/features/pdf/presentation/page_manager_page.dart';
+import 'package:flash_dox/features/pdf/presentation/pdf_text_page.dart';
+import 'package:flash_dox/features/pdf/presentation/pdf_tools_page.dart';
+import 'package:flash_dox/features/pdf/presentation/pdf_viewer_page.dart';
+import 'package:flash_dox/features/pdf/presentation/split_page.dart';
+import 'package:flash_dox/features/pdf/presentation/to_images_page.dart';
 import 'package:flash_dox/features/photo/presentation/photo_crop_page.dart';
 import 'package:flash_dox/features/photo/presentation/photo_sheet_page.dart';
 import 'package:flash_dox/features/print_layout/presentation/pages/print_layout_page.dart';
@@ -88,6 +96,47 @@ GoRouter buildRouter({String initialLocation = Routes.splash}) {
         parentNavigatorKey: rootNavigatorKey,
         path: Routes.signature,
         builder: (_, _) => const MySignaturePage(),
+      ),
+      // Update 2: PDF files and tools.
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: Routes.pdfViewer,
+        builder: (_, state) => PdfViewerPage(args: state.extra! as PdfViewerArgs),
+      ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: Routes.pdfTools,
+        builder: (_, state) => PdfToolsPage(input: state.extra as PdfInput?),
+      ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: Routes.pdfMerge,
+        builder: (_, state) => MergePage(initial: (state.extra as List<PdfInput>?) ?? const []),
+      ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: Routes.pdfSplit,
+        builder: (_, state) => SplitPage(input: state.extra! as PdfInput),
+      ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: Routes.pdfPages,
+        builder: (_, state) => PageManagerPage(input: state.extra! as PdfInput),
+      ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: Routes.pdfSign,
+        builder: (_, state) => SignDocumentPage.pdf(state.extra! as PdfInput),
+      ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: Routes.pdfToImages,
+        builder: (_, state) => ToImagesPage(input: state.extra! as PdfInput),
+      ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
+        path: Routes.pdfText,
+        builder: (_, state) => PdfTextPage(args: state.extra! as PdfTextArgs),
       ),
       GoRoute(
         parentNavigatorKey: rootNavigatorKey,

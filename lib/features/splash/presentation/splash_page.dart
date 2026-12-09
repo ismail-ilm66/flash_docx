@@ -16,6 +16,9 @@ import 'package:flash_dox/core/services/shortcut_service.dart';
 import 'package:flash_dox/features/documents/data/services/document_fixups.dart';
 import 'package:flash_dox/features/editor/data/services/page_render_service.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
+import 'package:flash_dox/features/pdf/data/pdf_inbox.dart';
+import 'package:flash_dox/features/pdf/data/pdf_library.dart';
+import 'package:flash_dox/features/pdf/presentation/pdf_navigation.dart';
 import 'package:flash_dox/features/rewards/domain/reward_gate.dart';
 import 'package:flash_dox/features/scanner/data/draft_service.dart';
 import 'package:flash_dox/features/scanner/data/live_page_detector.dart';
@@ -105,14 +108,19 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
       getIt<DocumentFixups>().run(),
       _loadDeviceProfile(),
       getIt<DraftService>().init(),
+      getIt<PdfLibrary>().cleanWork(),
     ]).catchError((_) => const <void>[]);
     await Future.wait([minimum, work]);
     if (!mounted) return;
     // Update 2, U2-20: opened from a launcher shortcut: the camera (or the
     // photo picker) on top of Home.
     final shortcut = await ShortcutService.initial();
+    // Update 2, U2-06: opened with a PDF from another app: straight to it.
+    final drop = shortcut == null ? await PdfInbox.initial() : null;
     if (!mounted) return;
-    if (shortcut != null) {
+    if (drop != null) {
+      await openInboxDrop(GoRouter.of(context), context, drop, coldStart: true);
+    } else if (shortcut != null) {
       openShortcut(GoRouter.of(context), shortcut);
     } else {
       context.go(Routes.home);
