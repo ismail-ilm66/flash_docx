@@ -229,6 +229,27 @@ void main() {
       expect((await repo.get(doc.id)).getOrElse((f) => fail('$f')).suggestion, isNull);
     });
   });
+
+  test('Update 2, U2-02: a PDF file joins the library in its own folder; a taken name gets " (2)"', () async {
+    final src = File(p.join(tmp.path, 'in.pdf'))..writeAsStringSync('%PDF-1.4 test');
+    const info = PdfFileInfo(path: '', pageCount: 12, fileSize: 0, locked: true);
+    final a = (await repo.createPdf(filePath: src.path, title: 'Rent agreement', info: info)).getOrElse((f) => throw StateError('$f'));
+    final b = (await repo.createPdf(filePath: src.path, title: 'Rent agreement', info: info)).getOrElse((f) => throw StateError('$f'));
+    expect(a.title, 'Rent agreement');
+    expect(b.title, 'Rent agreement (2)');
+    expect(a.isPdfFile, isTrue);
+    expect(p.isWithin(files.docDir(a.id).path, a.pdf!.path), isTrue);
+    expect(File(a.pdf!.path).readAsStringSync(), '%PDF-1.4 test');
+    expect(src.existsSync(), isTrue, reason: 'copied, the original never changes');
+    final listed = (await repo.watchAll().first).firstWhere((d) => d.id == a.id);
+    expect(listed.pdf, a.pdf);
+    expect(listed.pdf!.locked, isTrue);
+    expect(listed.sizeBytes, a.pdf!.fileSize);
+    expect(listed.pages, isEmpty);
+    await repo.delete(a.id);
+    expect(File(a.pdf!.path).existsSync(), isFalse, reason: 'deleted with the document');
+  });
 }
 
-class _Ocr extends Mock implements RecognizePageText {}
+class _Ocr extends Mock implements RecognizePageText {
+}

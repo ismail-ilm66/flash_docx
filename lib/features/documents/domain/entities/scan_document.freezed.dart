@@ -16,7 +16,9 @@ T _$identity<T>(T value) => value;
 mixin _$ScanDocument {
 
  String get id; String get title; ScanMode get mode; List<ScanPage> get pages; DateTime get createdAt; DateTime get updatedAt; Activity? get lastActivity; DocFolder get folder; NameSuggestion? get suggestion;/// Bytes of all page files on disk (originals and caches).
- int get sizeBytes;
+ int get sizeBytes;/// Update 2, U2-02: a PDF file (imported, or a PDF tool's result)
+/// rather than a scan; it has no pages.
+@JsonKey(fromJson: _pdfFromJson, toJson: _pdfToJson) PdfFileInfo? get pdf;
 /// Create a copy of ScanDocument
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -29,16 +31,16 @@ $ScanDocumentCopyWith<ScanDocument> get copyWith => _$ScanDocumentCopyWithImpl<S
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ScanDocument&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.mode, mode) || other.mode == mode)&&const DeepCollectionEquality().equals(other.pages, pages)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.lastActivity, lastActivity) || other.lastActivity == lastActivity)&&(identical(other.folder, folder) || other.folder == folder)&&(identical(other.suggestion, suggestion) || other.suggestion == suggestion)&&(identical(other.sizeBytes, sizeBytes) || other.sizeBytes == sizeBytes));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ScanDocument&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.mode, mode) || other.mode == mode)&&const DeepCollectionEquality().equals(other.pages, pages)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.lastActivity, lastActivity) || other.lastActivity == lastActivity)&&(identical(other.folder, folder) || other.folder == folder)&&(identical(other.suggestion, suggestion) || other.suggestion == suggestion)&&(identical(other.sizeBytes, sizeBytes) || other.sizeBytes == sizeBytes)&&(identical(other.pdf, pdf) || other.pdf == pdf));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,title,mode,const DeepCollectionEquality().hash(pages),createdAt,updatedAt,lastActivity,folder,suggestion,sizeBytes);
+int get hashCode => Object.hash(runtimeType,id,title,mode,const DeepCollectionEquality().hash(pages),createdAt,updatedAt,lastActivity,folder,suggestion,sizeBytes,pdf);
 
 @override
 String toString() {
-  return 'ScanDocument(id: $id, title: $title, mode: $mode, pages: $pages, createdAt: $createdAt, updatedAt: $updatedAt, lastActivity: $lastActivity, folder: $folder, suggestion: $suggestion, sizeBytes: $sizeBytes)';
+  return 'ScanDocument(id: $id, title: $title, mode: $mode, pages: $pages, createdAt: $createdAt, updatedAt: $updatedAt, lastActivity: $lastActivity, folder: $folder, suggestion: $suggestion, sizeBytes: $sizeBytes, pdf: $pdf)';
 }
 
 
@@ -49,7 +51,7 @@ abstract mixin class $ScanDocumentCopyWith<$Res>  {
   factory $ScanDocumentCopyWith(ScanDocument value, $Res Function(ScanDocument) _then) = _$ScanDocumentCopyWithImpl;
 @useResult
 $Res call({
- String id, String title, ScanMode mode, List<ScanPage> pages, DateTime createdAt, DateTime updatedAt, Activity? lastActivity, DocFolder folder, NameSuggestion? suggestion, int sizeBytes
+ String id, String title, ScanMode mode, List<ScanPage> pages, DateTime createdAt, DateTime updatedAt, Activity? lastActivity, DocFolder folder, NameSuggestion? suggestion, int sizeBytes,@JsonKey(fromJson: _pdfFromJson, toJson: _pdfToJson) PdfFileInfo? pdf
 });
 
 
@@ -66,7 +68,7 @@ class _$ScanDocumentCopyWithImpl<$Res>
 
 /// Create a copy of ScanDocument
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? title = null,Object? mode = null,Object? pages = null,Object? createdAt = null,Object? updatedAt = null,Object? lastActivity = freezed,Object? folder = null,Object? suggestion = freezed,Object? sizeBytes = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? title = null,Object? mode = null,Object? pages = null,Object? createdAt = null,Object? updatedAt = null,Object? lastActivity = freezed,Object? folder = null,Object? suggestion = freezed,Object? sizeBytes = null,Object? pdf = freezed,}) {
   return _then(_self.copyWith(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
@@ -78,7 +80,8 @@ as DateTime,lastActivity: freezed == lastActivity ? _self.lastActivity : lastAct
 as Activity?,folder: null == folder ? _self.folder : folder // ignore: cast_nullable_to_non_nullable
 as DocFolder,suggestion: freezed == suggestion ? _self.suggestion : suggestion // ignore: cast_nullable_to_non_nullable
 as NameSuggestion?,sizeBytes: null == sizeBytes ? _self.sizeBytes : sizeBytes // ignore: cast_nullable_to_non_nullable
-as int,
+as int,pdf: freezed == pdf ? _self.pdf : pdf // ignore: cast_nullable_to_non_nullable
+as PdfFileInfo?,
   ));
 }
 /// Create a copy of ScanDocument
@@ -114,7 +117,7 @@ $NameSuggestionCopyWith<$Res>? get suggestion {
 @JsonSerializable()
 
 class _ScanDocument extends ScanDocument {
-  const _ScanDocument({required this.id, required this.title, required this.mode, required final  List<ScanPage> pages, required this.createdAt, required this.updatedAt, this.lastActivity, this.folder = DocFolder.other, this.suggestion, this.sizeBytes = 0}): _pages = pages,super._();
+  const _ScanDocument({required this.id, required this.title, required this.mode, required final  List<ScanPage> pages, required this.createdAt, required this.updatedAt, this.lastActivity, this.folder = DocFolder.other, this.suggestion, this.sizeBytes = 0, @JsonKey(fromJson: _pdfFromJson, toJson: _pdfToJson) this.pdf}): _pages = pages,super._();
   factory _ScanDocument.fromJson(Map<String, dynamic> json) => _$ScanDocumentFromJson(json);
 
 @override final  String id;
@@ -134,6 +137,9 @@ class _ScanDocument extends ScanDocument {
 @override final  NameSuggestion? suggestion;
 /// Bytes of all page files on disk (originals and caches).
 @override@JsonKey() final  int sizeBytes;
+/// Update 2, U2-02: a PDF file (imported, or a PDF tool's result)
+/// rather than a scan; it has no pages.
+@override@JsonKey(fromJson: _pdfFromJson, toJson: _pdfToJson) final  PdfFileInfo? pdf;
 
 /// Create a copy of ScanDocument
 /// with the given fields replaced by the non-null parameter values.
@@ -148,16 +154,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ScanDocument&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.mode, mode) || other.mode == mode)&&const DeepCollectionEquality().equals(other._pages, _pages)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.lastActivity, lastActivity) || other.lastActivity == lastActivity)&&(identical(other.folder, folder) || other.folder == folder)&&(identical(other.suggestion, suggestion) || other.suggestion == suggestion)&&(identical(other.sizeBytes, sizeBytes) || other.sizeBytes == sizeBytes));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ScanDocument&&(identical(other.id, id) || other.id == id)&&(identical(other.title, title) || other.title == title)&&(identical(other.mode, mode) || other.mode == mode)&&const DeepCollectionEquality().equals(other._pages, _pages)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.lastActivity, lastActivity) || other.lastActivity == lastActivity)&&(identical(other.folder, folder) || other.folder == folder)&&(identical(other.suggestion, suggestion) || other.suggestion == suggestion)&&(identical(other.sizeBytes, sizeBytes) || other.sizeBytes == sizeBytes)&&(identical(other.pdf, pdf) || other.pdf == pdf));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,title,mode,const DeepCollectionEquality().hash(_pages),createdAt,updatedAt,lastActivity,folder,suggestion,sizeBytes);
+int get hashCode => Object.hash(runtimeType,id,title,mode,const DeepCollectionEquality().hash(_pages),createdAt,updatedAt,lastActivity,folder,suggestion,sizeBytes,pdf);
 
 @override
 String toString() {
-  return 'ScanDocument(id: $id, title: $title, mode: $mode, pages: $pages, createdAt: $createdAt, updatedAt: $updatedAt, lastActivity: $lastActivity, folder: $folder, suggestion: $suggestion, sizeBytes: $sizeBytes)';
+  return 'ScanDocument(id: $id, title: $title, mode: $mode, pages: $pages, createdAt: $createdAt, updatedAt: $updatedAt, lastActivity: $lastActivity, folder: $folder, suggestion: $suggestion, sizeBytes: $sizeBytes, pdf: $pdf)';
 }
 
 
@@ -168,7 +174,7 @@ abstract mixin class _$ScanDocumentCopyWith<$Res> implements $ScanDocumentCopyWi
   factory _$ScanDocumentCopyWith(_ScanDocument value, $Res Function(_ScanDocument) _then) = __$ScanDocumentCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String title, ScanMode mode, List<ScanPage> pages, DateTime createdAt, DateTime updatedAt, Activity? lastActivity, DocFolder folder, NameSuggestion? suggestion, int sizeBytes
+ String id, String title, ScanMode mode, List<ScanPage> pages, DateTime createdAt, DateTime updatedAt, Activity? lastActivity, DocFolder folder, NameSuggestion? suggestion, int sizeBytes,@JsonKey(fromJson: _pdfFromJson, toJson: _pdfToJson) PdfFileInfo? pdf
 });
 
 
@@ -185,7 +191,7 @@ class __$ScanDocumentCopyWithImpl<$Res>
 
 /// Create a copy of ScanDocument
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? title = null,Object? mode = null,Object? pages = null,Object? createdAt = null,Object? updatedAt = null,Object? lastActivity = freezed,Object? folder = null,Object? suggestion = freezed,Object? sizeBytes = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? title = null,Object? mode = null,Object? pages = null,Object? createdAt = null,Object? updatedAt = null,Object? lastActivity = freezed,Object? folder = null,Object? suggestion = freezed,Object? sizeBytes = null,Object? pdf = freezed,}) {
   return _then(_ScanDocument(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
@@ -197,7 +203,8 @@ as DateTime,lastActivity: freezed == lastActivity ? _self.lastActivity : lastAct
 as Activity?,folder: null == folder ? _self.folder : folder // ignore: cast_nullable_to_non_nullable
 as DocFolder,suggestion: freezed == suggestion ? _self.suggestion : suggestion // ignore: cast_nullable_to_non_nullable
 as NameSuggestion?,sizeBytes: null == sizeBytes ? _self.sizeBytes : sizeBytes // ignore: cast_nullable_to_non_nullable
-as int,
+as int,pdf: freezed == pdf ? _self.pdf : pdf // ignore: cast_nullable_to_non_nullable
+as PdfFileInfo?,
   ));
 }
 

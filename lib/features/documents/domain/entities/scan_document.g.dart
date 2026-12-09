@@ -26,6 +26,7 @@ _ScanDocument _$ScanDocumentFromJson(Map<String, dynamic> json) =>
           ? null
           : NameSuggestion.fromJson(json['suggestion'] as Map<String, dynamic>),
       sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
+      pdf: _pdfFromJson(json['pdf'] as Map<String, dynamic>?),
     );
 
 Map<String, dynamic> _$ScanDocumentToJson(_ScanDocument instance) =>
@@ -40,6 +41,7 @@ Map<String, dynamic> _$ScanDocumentToJson(_ScanDocument instance) =>
       'folder': _$DocFolderEnumMap[instance.folder]!,
       'suggestion': instance.suggestion?.toJson(),
       'sizeBytes': instance.sizeBytes,
+      'pdf': _pdfToJson(instance.pdf),
     };
 
 const _$ScanModeEnumMap = {

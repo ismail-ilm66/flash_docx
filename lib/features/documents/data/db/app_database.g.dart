@@ -79,6 +79,17 @@ class $DocumentsTable extends Documents
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _pdfJsonMeta = const VerificationMeta(
+    'pdfJson',
+  );
+  @override
+  late final GeneratedColumn<String> pdfJson = GeneratedColumn<String>(
+    'pdf_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -88,6 +99,7 @@ class $DocumentsTable extends Documents
     updatedAt,
     folder,
     suggestion,
+    pdfJson,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -136,6 +148,12 @@ class $DocumentsTable extends Documents
         suggestion.isAcceptableOrUnknown(data['suggestion']!, _suggestionMeta),
       );
     }
+    if (data.containsKey('pdf_json')) {
+      context.handle(
+        _pdfJsonMeta,
+        pdfJson.isAcceptableOrUnknown(data['pdf_json']!, _pdfJsonMeta),
+      );
+    }
     return context;
   }
 
@@ -177,6 +195,10 @@ class $DocumentsTable extends Documents
         DriftSqlType.string,
         data['${effectivePrefix}suggestion'],
       ),
+      pdfJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pdf_json'],
+      ),
     );
   }
 
@@ -201,6 +223,9 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
   /// v3: Home folder, and the smart-name suggestion as JSON.
   final DocFolder folder;
   final String? suggestion;
+
+  /// Update 2, U2-02: a PDF file in the library (PdfFileInfo as JSON).
+  final String? pdfJson;
   const DocumentRow({
     required this.id,
     required this.title,
@@ -209,6 +234,7 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
     required this.updatedAt,
     required this.folder,
     this.suggestion,
+    this.pdfJson,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -228,6 +254,9 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
     if (!nullToAbsent || suggestion != null) {
       map['suggestion'] = Variable<String>(suggestion);
     }
+    if (!nullToAbsent || pdfJson != null) {
+      map['pdf_json'] = Variable<String>(pdfJson);
+    }
     return map;
   }
 
@@ -242,6 +271,9 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
       suggestion: suggestion == null && nullToAbsent
           ? const Value.absent()
           : Value(suggestion),
+      pdfJson: pdfJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pdfJson),
     );
   }
 
@@ -262,6 +294,7 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
         serializer.fromJson<int>(json['folder']),
       ),
       suggestion: serializer.fromJson<String?>(json['suggestion']),
+      pdfJson: serializer.fromJson<String?>(json['pdfJson']),
     );
   }
   @override
@@ -279,6 +312,7 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
         $DocumentsTable.$converterfolder.toJson(folder),
       ),
       'suggestion': serializer.toJson<String?>(suggestion),
+      'pdfJson': serializer.toJson<String?>(pdfJson),
     };
   }
 
@@ -290,6 +324,7 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
     DateTime? updatedAt,
     DocFolder? folder,
     Value<String?> suggestion = const Value.absent(),
+    Value<String?> pdfJson = const Value.absent(),
   }) => DocumentRow(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -298,6 +333,7 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
     updatedAt: updatedAt ?? this.updatedAt,
     folder: folder ?? this.folder,
     suggestion: suggestion.present ? suggestion.value : this.suggestion,
+    pdfJson: pdfJson.present ? pdfJson.value : this.pdfJson,
   );
   DocumentRow copyWithCompanion(DocumentsCompanion data) {
     return DocumentRow(
@@ -310,6 +346,7 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
       suggestion: data.suggestion.present
           ? data.suggestion.value
           : this.suggestion,
+      pdfJson: data.pdfJson.present ? data.pdfJson.value : this.pdfJson,
     );
   }
 
@@ -322,14 +359,23 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('folder: $folder, ')
-          ..write('suggestion: $suggestion')
+          ..write('suggestion: $suggestion, ')
+          ..write('pdfJson: $pdfJson')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, title, mode, createdAt, updatedAt, folder, suggestion);
+  int get hashCode => Object.hash(
+    id,
+    title,
+    mode,
+    createdAt,
+    updatedAt,
+    folder,
+    suggestion,
+    pdfJson,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -340,7 +386,8 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.folder == this.folder &&
-          other.suggestion == this.suggestion);
+          other.suggestion == this.suggestion &&
+          other.pdfJson == this.pdfJson);
 }
 
 class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
@@ -351,6 +398,7 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
   final Value<DateTime> updatedAt;
   final Value<DocFolder> folder;
   final Value<String?> suggestion;
+  final Value<String?> pdfJson;
   final Value<int> rowid;
   const DocumentsCompanion({
     this.id = const Value.absent(),
@@ -360,6 +408,7 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
     this.updatedAt = const Value.absent(),
     this.folder = const Value.absent(),
     this.suggestion = const Value.absent(),
+    this.pdfJson = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   DocumentsCompanion.insert({
@@ -370,6 +419,7 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
     required DateTime updatedAt,
     this.folder = const Value.absent(),
     this.suggestion = const Value.absent(),
+    this.pdfJson = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -384,6 +434,7 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
     Expression<DateTime>? updatedAt,
     Expression<int>? folder,
     Expression<String>? suggestion,
+    Expression<String>? pdfJson,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -394,6 +445,7 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
       if (updatedAt != null) 'updated_at': updatedAt,
       if (folder != null) 'folder': folder,
       if (suggestion != null) 'suggestion': suggestion,
+      if (pdfJson != null) 'pdf_json': pdfJson,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -406,6 +458,7 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
     Value<DateTime>? updatedAt,
     Value<DocFolder>? folder,
     Value<String?>? suggestion,
+    Value<String?>? pdfJson,
     Value<int>? rowid,
   }) {
     return DocumentsCompanion(
@@ -416,6 +469,7 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
       updatedAt: updatedAt ?? this.updatedAt,
       folder: folder ?? this.folder,
       suggestion: suggestion ?? this.suggestion,
+      pdfJson: pdfJson ?? this.pdfJson,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -448,6 +502,9 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
     if (suggestion.present) {
       map['suggestion'] = Variable<String>(suggestion.value);
     }
+    if (pdfJson.present) {
+      map['pdf_json'] = Variable<String>(pdfJson.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -464,6 +521,7 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
           ..write('updatedAt: $updatedAt, ')
           ..write('folder: $folder, ')
           ..write('suggestion: $suggestion, ')
+          ..write('pdfJson: $pdfJson, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1941,6 +1999,7 @@ typedef $$DocumentsTableCreateCompanionBuilder =
       required DateTime updatedAt,
       Value<DocFolder> folder,
       Value<String?> suggestion,
+      Value<String?> pdfJson,
       Value<int> rowid,
     });
 typedef $$DocumentsTableUpdateCompanionBuilder =
@@ -1952,6 +2011,7 @@ typedef $$DocumentsTableUpdateCompanionBuilder =
       Value<DateTime> updatedAt,
       Value<DocFolder> folder,
       Value<String?> suggestion,
+      Value<String?> pdfJson,
       Value<int> rowid,
     });
 
@@ -2040,6 +2100,11 @@ class $$DocumentsTableFilterComposer
 
   ColumnFilters<String> get suggestion => $composableBuilder(
     column: $table.suggestion,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pdfJson => $composableBuilder(
+    column: $table.pdfJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2137,6 +2202,11 @@ class $$DocumentsTableOrderingComposer
     column: $table.suggestion,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get pdfJson => $composableBuilder(
+    column: $table.pdfJson,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$DocumentsTableAnnotationComposer
@@ -2170,6 +2240,9 @@ class $$DocumentsTableAnnotationComposer
     column: $table.suggestion,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get pdfJson =>
+      $composableBuilder(column: $table.pdfJson, builder: (column) => column);
 
   Expression<T> pagesRefs<T extends Object>(
     Expression<T> Function($$PagesTableAnnotationComposer a) f,
@@ -2257,6 +2330,7 @@ class $$DocumentsTableTableManager
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<DocFolder> folder = const Value.absent(),
                 Value<String?> suggestion = const Value.absent(),
+                Value<String?> pdfJson = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => DocumentsCompanion(
                 id: id,
@@ -2266,6 +2340,7 @@ class $$DocumentsTableTableManager
                 updatedAt: updatedAt,
                 folder: folder,
                 suggestion: suggestion,
+                pdfJson: pdfJson,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2277,6 +2352,7 @@ class $$DocumentsTableTableManager
                 required DateTime updatedAt,
                 Value<DocFolder> folder = const Value.absent(),
                 Value<String?> suggestion = const Value.absent(),
+                Value<String?> pdfJson = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => DocumentsCompanion.insert(
                 id: id,
@@ -2286,6 +2362,7 @@ class $$DocumentsTableTableManager
                 updatedAt: updatedAt,
                 folder: folder,
                 suggestion: suggestion,
+                pdfJson: pdfJson,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

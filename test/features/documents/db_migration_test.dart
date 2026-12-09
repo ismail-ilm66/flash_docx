@@ -145,7 +145,7 @@ void main() {
     final db = AppDatabase.test(NativeDatabase.opened(raw, closeUnderlyingOnClose: false));
     expect(await db.select(db.documents).get(), hasLength(1));
     expect(await db.select(db.draftPages).get(), isEmpty);
-    expect(raw.select('PRAGMA user_version').first.values.first, 5);
+    expect(raw.select('PRAGMA user_version').first.values.first, db.schemaVersion);
 
     final fresh = sqlite3.openInMemory();
     final freshDb = AppDatabase.test(NativeDatabase.opened(fresh, closeUnderlyingOnClose: false));
@@ -160,5 +160,24 @@ void main() {
     await freshDb.close();
     raw.close();
     fresh.close();
+  });
+
+  test('v5 → v6 adds the PDF column (Update 2, U2-02), keeps the documents', () async {
+    final raw = sqlite3.openInMemory();
+    v2.forEach(raw.execute);
+    raw
+      ..execute('ALTER TABLE "documents" ADD COLUMN "folder" INTEGER NOT NULL DEFAULT 0')
+      ..execute('ALTER TABLE "documents" ADD COLUMN "suggestion" TEXT NULL')
+      ..execute('CREATE TABLE IF NOT EXISTS draft_pages (id TEXT NOT NULL PRIMARY KEY)');
+    final now = DateTime(2026, 12, 9).toIso8601String();
+    raw
+      ..execute('INSERT INTO documents (id, title, mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', ['doc', 'Doc', 0, now, now])
+      ..execute('PRAGMA user_version = 5;');
+    final db = AppDatabase.test(NativeDatabase.opened(raw, closeUnderlyingOnClose: false));
+    final rows = await db.select(db.documents).get();
+    expect(rows.single.pdfJson, isNull);
+    expect(raw.select('PRAGMA user_version').first.values.first, 6);
+    await db.close();
+    raw.close();
   });
 }

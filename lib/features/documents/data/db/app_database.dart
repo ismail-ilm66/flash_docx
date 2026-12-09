@@ -19,6 +19,9 @@ class Documents extends Table {
   IntColumn get folder => intEnum<DocFolder>().withDefault(const Constant(0))();
   TextColumn get suggestion => text().nullable()();
 
+  /// Update 2, U2-02: a PDF file in the library (PdfFileInfo as JSON).
+  TextColumn get pdfJson => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -78,7 +81,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.test(super.e);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -108,6 +111,8 @@ class AppDatabase extends _$AppDatabase {
               'WHERE mode = ${ScanMode.photo.index}',
             );
           }
+          // Update 2, U2-02: PDF files in the library.
+          if (from < 6) await m.addColumn(documents, documents.pdfJson);
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');

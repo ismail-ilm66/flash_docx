@@ -30,6 +30,21 @@ class CreateDocument {
       _repo.create(mode: mode, pages: pages, title: title);
 }
 
+/// Update 2, U2-02: a PDF file into the library.
+@injectable
+class AddPdfFile {
+  AddPdfFile(this._repo);
+  final DocumentRepository _repo;
+  Future<Either<Failure, ScanDocument>> call({
+    required String filePath,
+    required String title,
+    required PdfFileInfo info,
+    DocFolder? folder,
+    bool move = false,
+  }) =>
+      _repo.createPdf(filePath: filePath, title: title, info: info, folder: folder, move: move);
+}
+
 @injectable
 class RenameDocument {
   RenameDocument(this._repo);

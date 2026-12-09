@@ -134,7 +134,8 @@ class DocumentRepositoryImpl implements DocumentRepository {
             lastActivity: lastBy[d.id] == null ? null : AppDatabase.activityFromRow(lastBy[d.id]!),
             folder: d.folder,
             suggestion: AppDatabase.suggestionFromJson(d.suggestion),
-            sizeBytes: docPages.fold(0, (sum, p) => sum + _bytesOf(p)),
+            sizeBytes: d.pdfJson == null ? docPages.fold(0, (sum, p) => sum + _bytesOf(p)) : _pdfOf(d.pdfJson)?.fileSize ?? 0,
+            pdf: _pdfOf(d.pdfJson),
           );
         }(),
     ];
@@ -216,6 +217,88 @@ class DocumentRepositoryImpl implements DocumentRepository {
   };
 
   /// "Flash Scan - 05 Nov 2026", then "… (2)", "… (3)" on the same day.
+  static PdfFileInfo? _pdfOf(String? json) {
+    if (json == null) return null;
+    try {
+      return PdfFileInfo.fromJson(jsonDecode(json) as Map<String, dynamic>);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Update 2, U2-02: `base`, else "base (2)", "(3)"… when taken.
+  Future<String> _uniqueTitle(String base) async {
+    final rows = await (_db.select(_db.documents)..where((d) => d.title.like('$base%'))).get();
+    final taken = rows.map((r) => r.title).toSet();
+    if (!taken.contains(base)) return base;
+    var n = 2;
+    while (taken.contains('$base ($n)')) {
+      n++;
+    }
+    return '$base ($n)';
+  }
+
+  @override
+  Future<Either<Failure, ScanDocument>> createPdf({
+    required String filePath,
+    required String title,
+    required PdfFileInfo info,
+    DocFolder? folder,
+    bool move = false,
+  }) async {
+    final docId = newId();
+    final now = DateTime.now();
+    try {
+      final docTitle = await _uniqueTitle(title);
+      // The file goes into the document's own folder (deleted with it).
+      final dest = File('${_files.docDir(docId).path}/file.pdf');
+      await dest.parent.create(recursive: true);
+      if (move) {
+        try {
+          await File(filePath).rename(dest.path);
+        } on FileSystemException {
+          await File(filePath).copy(dest.path);
+          await File(filePath).delete().catchError((_) => File(filePath));
+        }
+      } else {
+        await File(filePath).copy(dest.path);
+      }
+      final pdf = info.copyWith(path: dest.path, fileSize: dest.lengthSync());
+      final docFolder = folder ?? DocFolder.other;
+      await _db.transaction(() async {
+        await _db.into(_db.documents).insert(
+              DocumentsCompanion.insert(
+                id: docId,
+                title: docTitle,
+                mode: ScanMode.document,
+                createdAt: now,
+                updatedAt: now,
+                folder: Value(docFolder),
+                pdfJson: Value(jsonEncode(pdf.toJson())),
+              ),
+            );
+        await _insertActivity(docId, ActivityType.created, now);
+      });
+      return Right(
+        ScanDocument(
+          id: docId,
+          title: docTitle,
+          mode: ScanMode.document,
+          pages: const [],
+          createdAt: now,
+          updatedAt: now,
+          folder: docFolder,
+          sizeBytes: pdf.fileSize,
+          pdf: pdf,
+          lastActivity: Activity(id: '', documentId: docId, type: ActivityType.created, at: now),
+        ),
+      );
+    } catch (e) {
+      await _files.deleteDoc(docId);
+      return Left(StorageFailure(e.toString()));
+    }
+  }
+
   Future<String> _uniqueDefaultTitle(DateTime at) async {
     final base = defaultTitleFor(at);
     final rows = await (_db.select(_db.documents)..where((d) => d.title.like('$base%'))).get();

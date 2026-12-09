@@ -11,6 +11,17 @@ abstract interface class DocumentRepository {
     required List<ScanPage> pages,
     String? title,
   });
+  /// Update 2, U2-02: [filePath] (a PDF) into the library as a new
+  /// document titled [title] (" (2)" etc. when taken); the file is copied
+  /// (or moved, [move]) into the document's folder.
+  Future<Either<Failure, ScanDocument>> createPdf({
+    required String filePath,
+    required String title,
+    required PdfFileInfo info,
+    DocFolder? folder,
+    bool move = false,
+  });
+
   Future<Either<Failure, Unit>> rename(String id, String title);
 
   /// Moves a document to a Home folder (feature 3).

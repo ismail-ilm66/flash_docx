@@ -1,6 +1,7 @@
 import 'package:flash_dox/features/documents/domain/entities/activity.dart';
 import 'package:flash_dox/features/documents/domain/entities/enums.dart';
 import 'package:flash_dox/features/documents/domain/entities/name_suggestion.dart';
+import 'package:flash_dox/features/documents/domain/entities/pdf_file_info.dart';
 import 'package:flash_dox/features/documents/domain/entities/scan_page.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
@@ -22,6 +23,10 @@ abstract class ScanDocument with _$ScanDocument {
 
     /// Bytes of all page files on disk (originals and caches).
     @Default(0) int sizeBytes,
+
+    /// Update 2, U2-02: a PDF file (imported, or a PDF tool's result)
+    /// rather than a scan; it has no pages.
+    @JsonKey(fromJson: _pdfFromJson, toJson: _pdfToJson) PdfFileInfo? pdf,
   }) = _ScanDocument;
   const ScanDocument._();
 
@@ -35,4 +40,10 @@ abstract class ScanDocument with _$ScanDocument {
 
   ScanPage? pageOfSide(CardSide side) =>
       pages.where((p) => p.side == side).firstOrNull;
+
+  /// Update 2, U2-02: a PDF file, not a scan.
+  bool get isPdfFile => pdf != null;
 }
+
+PdfFileInfo? _pdfFromJson(Map<String, dynamic>? json) => json == null ? null : PdfFileInfo.fromJson(json);
+Map<String, dynamic>? _pdfToJson(PdfFileInfo? pdf) => pdf?.toJson();
