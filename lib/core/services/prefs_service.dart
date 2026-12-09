@@ -28,12 +28,24 @@ class PrefsService {
   static const _grid = 'camera_grid';
   static const _autoCrop = 'camera_auto_crop';
   static const _hdWarned = 'camera_hd_warned';
+  static const _lastCardFilter = 'last_card_filter';
 
   String? get themeMode => _prefs.getString(_themeMode);
   Future<void> setThemeMode(String v) => _prefs.setString(_themeMode, v);
 
   String? get defaultFilter => _prefs.getString(_defaultFilter);
   Future<void> setDefaultFilter(String v) => _prefs.setString(_defaultFilter, v);
+
+  /// Update 2, U2-22: the filter last tapped on an ID card / passport page
+  /// (documents remember theirs as [defaultFilter], which Settings shows).
+  String? get lastCardFilter => _prefs.getString(_lastCardFilter);
+  Future<void> setLastCardFilter(String v) => _prefs.setString(_lastCardFilter, v);
+
+  /// Update 2, U2-22: new scans of this kind open with [filter], the one the
+  /// user tapped last (any tap on Enhance; Apply to all spreading it to
+  /// other pages isn't a new choice).
+  Future<void> rememberFilter({required bool card, required String filter}) =>
+      card ? setLastCardFilter(filter) : setDefaultFilter(filter);
 
   String? get defaultExportFormat => _prefs.getString(_defaultFormat);
   Future<void> setDefaultExportFormat(String v) =>

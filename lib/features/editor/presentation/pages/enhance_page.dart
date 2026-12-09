@@ -6,6 +6,7 @@ import 'package:flash_dox/app/router/app_router.dart';
 import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/services/storage_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
@@ -414,8 +415,17 @@ class _EnhanceViewState extends State<_EnhanceView> {
                                       thumb: page == null
                                           ? null
                                           : s.filterThumbs[page.id]?[f],
-                                      onTap: () =>
-                                          bloc.add(EditorFilterChanged(f)),
+                                      onTap: () {
+                                        bloc.add(EditorFilterChanged(f));
+                                        // Update 2, U2-22: new scans of
+                                        // this kind start with it.
+                                        unawaited(
+                                          getIt<PrefsService>().rememberFilter(
+                                            card: s.args.mode == ScanMode.idCard || s.args.mode == ScanMode.passport,
+                                            filter: f.name,
+                                          ),
+                                        );
+                                      },
                                     );
                                   },
                                 ),

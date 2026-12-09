@@ -27,6 +27,9 @@ class PreparePages {
   final PrefsService _prefs;
   final ImageFormatService _formats;
 
+  FilterType get _cardFilter =>
+      FilterType.values.where((f) => f.name == _prefs.lastCardFilter).firstOrNull ?? FilterType.idColor;
+
   FilterType get _defaultFilter =>
       FilterType.values.where((f) => f.name == _prefs.defaultFilter).firstOrNull ??
       FilterType.auto;
@@ -99,7 +102,8 @@ class PreparePages {
           guide: fallbacks != null && i < fallbacks.length ? fallbacks[i] : null,
           outputAspect: rules.aspectRatio,
           // ID colour is the default for cards; documents use the Settings default.
-          filter: isCard ? FilterType.idColor : filter,
+          // Update 2, U2-22: the filter last tapped for this kind of scan.
+          filter: isCard ? _cardFilter : filter,
           capture: captures != null && i < captures.length ? captures[i] : null,
           live: lives != null && i < lives.length ? lives[i] : null,
           perfPage: perfPage,
