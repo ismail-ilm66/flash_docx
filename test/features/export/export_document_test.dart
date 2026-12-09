@@ -16,7 +16,9 @@ import 'package:flash_dox/features/export/domain/entities/export_options.dart';
 import 'package:flash_dox/features/export/domain/services/pdf_builder.dart';
 import 'package:flash_dox/features/export/domain/shrink_to_fit.dart';
 import 'package:flash_dox/features/export/domain/usecases/export_document.dart';
+import 'package:flash_dox/features/pdf/data/pdf_engine.dart';
 import 'package:flash_dox/features/print_layout/data/sheet_image_renderer.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
@@ -405,6 +407,43 @@ void main() {
     // cached page renders they were made from stay.
     expect(shared.any((f) => f.existsSync()), isFalse);
     expect(jpg.every((f) => f.existsSync()), isTrue);
+  });
+
+  test('Update 2, U2-13: Password protect locks the PDF before it is shared; the password is not kept', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('com.swtnoa.flashdox/pdf');
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      final args = call.arguments as Map;
+      if (call.method != 'lock') throw PlatformException(code: 'weird');
+      await File(args['out'] as String).writeAsString('LOCKED ${await File(args['path'] as String).readAsString()}');
+      return true;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    final locking = ExportDocument(render, pdf, files, share, _Save(), repo, _Sheet(), proc, footer, pdfEngine: PdfEngine());
+    final prepared = File(p.join(tmp.path, 'prepared.pdf'))..writeAsStringSync('%PDF');
+    String? sharedText;
+    when(() => share.shareFiles(any(), subject: any(named: 'subject'))).thenAnswer((inv) async {
+      sharedText = (inv.positionalArguments.first as List<File>).single.readAsStringSync();
+      return const Right(unit);
+    });
+    final r = await locking.deliver(
+      doc,
+      [prepared],
+      const ExportOptions(fileName: 'Lease', footer: false),
+      ExportTarget.share,
+      password: 'secret1',
+    );
+    expect(r.isRight(), isTrue);
+    expect(sharedText, 'LOCKED %PDF');
+    expect(calls.single.method, 'lock');
+    expect((calls.single.arguments as Map)['newPassword'], 'secret1');
+    // Nothing on disk holds it.
+    final onDisk = [
+      for (final f in tmp.listSync(recursive: true).whereType<File>()) f.readAsStringSync(),
+    ];
+    expect(onDisk.any((t) => t.contains('secret1')), isFalse);
   });
 
   group('Max file size (feature 2)', () {

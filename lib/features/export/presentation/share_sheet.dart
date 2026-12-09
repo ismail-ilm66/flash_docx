@@ -14,6 +14,7 @@ import 'package:flash_dox/features/export/domain/usecases/export_document.dart';
 import 'package:flash_dox/features/export/presentation/bloc/export_bloc.dart';
 import 'package:flash_dox/features/export/presentation/image_size_sheet.dart';
 import 'package:flash_dox/features/export/presentation/max_size_sheet.dart';
+import 'package:flash_dox/features/pdf/presentation/password_sheets.dart';
 import 'package:flash_dox/features/rewards/domain/reward_gate.dart';
 import 'package:flash_dox/features/rewards/presentation/unlock_dialog.dart';
 import 'package:flash_dox/shared/widgets/widgets.dart';
@@ -62,6 +63,9 @@ class SharePanel extends StatefulWidget {
 class _SharePanelState extends State<SharePanel> {
   late final TextEditingController _name;
 
+  /// Update 2, U2-13: off each time Share opens.
+  final _protect = ValueNotifier<bool>(false);
+
 
   @override
   void initState() {
@@ -69,11 +73,13 @@ class _SharePanelState extends State<SharePanel> {
     _name = TextEditingController(
       text: context.read<ExportBloc>().state.options.fileName,
     );
+    _protect.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
     _name.dispose();
+    _protect.dispose();
     super.dispose();
   }
 
@@ -92,7 +98,12 @@ class _SharePanelState extends State<SharePanel> {
       if (!ok || !mounted) return;
       bloc.add(ExportFeatureUnlocked(needed));
     }
-    bloc.add(ExportRequested(target));
+    String? password;
+    if (_protect.value && !bloc.state.options.isImage) {
+      password = await askNewPdfPassword(context);
+      if (password == null || !mounted) return;
+    }
+    bloc.add(ExportRequested(target, password: password));
   }
 
   /// Round 11d (design ShareMore): the rest of the options in a sheet; the
@@ -120,6 +131,20 @@ class _SharePanelState extends State<SharePanel> {
     final o = s.options;
     const gap = SizedBox(height: 18);
     final photo = s.document.mode == ScanMode.photo;
+    // Update 2, U2-13: "Password protect" turns the share into a PDF.
+    final protect = ValueListenableBuilder<bool>(
+      valueListenable: _protect,
+      builder: (context, on, _) => SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(l.exportPasswordProtect, style: context.text.titleSmall?.copyWith(fontSize: 14, fontWeight: FontWeight.w800)),
+        subtitle: Text(l.exportPasswordProtectHint, style: context.text.labelSmall?.copyWith(fontSize: 11, color: context.colors.muted)),
+        value: on,
+        onChanged: (v) {
+          _protect.value = v;
+          if (v && o.isImage) _update(o.copyWith(format: ExportFormat.pdf));
+        },
+      ),
+    );
     String perPage(ExportQuality q) =>
         l.shareQualityPerPage(formatBytes(ExportDocument.estimatePageBytes(o.copyWith(quality: q))));
     final layoutShown = s.document.mode.supportsPrintLayout && s.document.pages.length >= 2;
@@ -227,6 +252,7 @@ class _SharePanelState extends State<SharePanel> {
             unawaited(getIt<PrefsService>().setExportFooter(v));
           },
         ),
+      if (!photo) protect,
     ];
   }
 
@@ -280,12 +306,17 @@ class _SharePanelState extends State<SharePanel> {
         // Round 11d (design ShareMore): the main screen has only what most
         // people change; everything else is under "More options ›".
         final photo = s.document.mode == ScanMode.photo;
-        final main = photo ? const [ExportFormat.jpg, ExportFormat.png] : isIdCard ? const [ExportFormat.jpg, ExportFormat.pdf] : const [ExportFormat.pdf, ExportFormat.jpg];
+        final main = [
+          for (final f in photo ? const [ExportFormat.jpg, ExportFormat.png] : isIdCard ? const [ExportFormat.jpg, ExportFormat.pdf] : const [ExportFormat.pdf, ExportFormat.jpg])
+            // U2-13: a password-protected share is a PDF.
+            if (!(_protect.value && f == ExportFormat.jpg)) f,
+        ];
         bool chosen(ExportFormat f) => !photo && f == ExportFormat.jpg ? o.isImage : o.format == f;
         final summary = [
           if (!o.isImage) _pageSizeShort(context, o.pageSize),
           if (!photo) o.quality == ExportQuality.standard ? l.shareSummaryStandard : qualityLabel(context, o.quality),
           if (ExportDocument.canShrink(s.document, o)) o.maxBytes == null ? l.shareSummaryNoLimit : maxSizeLabel(context, o.maxBytes),
+          if (_protect.value) l.exportPasswordProtect,
         ].join(' · ');
         final top = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

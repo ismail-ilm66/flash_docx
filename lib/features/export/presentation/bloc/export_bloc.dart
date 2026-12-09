@@ -31,8 +31,11 @@ class ExportOptionsChanged extends ExportEvent {
 }
 
 class ExportRequested extends ExportEvent {
-  const ExportRequested(this.target);
+  const ExportRequested(this.target, {this.password});
   final ExportTarget target;
+
+  /// Update 2, U2-13: "Password protect" (PDF only); never kept.
+  final String? password;
 }
 
 class ExportFeatureUnlocked extends ExportEvent {
@@ -390,13 +393,9 @@ class ExportBloc extends Bloc<ExportEvent, ExportState> {
     timer.lap('wait for prepared file');
     final out = await r.fold(
       (f) async => Left<Failure, Unit>(f),
-      (prepared) => _export.deliver(
-        state.document,
-        prepared.files,
-        options,
-        e.target,
-        timer: timer,
-      ),
+      (prepared) => e.password == null
+          ? _export.deliver(state.document, prepared.files, options, e.target, timer: timer)
+          : _export.deliver(state.document, prepared.files, options, e.target, timer: timer, password: e.password),
     );
     // deliver removed the prepared files: a second Share prepares again
     // (from the cached page renders, so it's quick).

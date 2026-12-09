@@ -390,6 +390,7 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i84.SheetImageRenderer>(),
         gh<_i618.ImageProcessor>(),
         gh<_i666.FooterArtwork>(),
+        pdfEngine: gh<_ipdf1.PdfEngine>(),
       ),
     );
     gh.factoryParam<_i314.ExportBloc, _i355.ScanDocument, dynamic>(

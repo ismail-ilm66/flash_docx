@@ -21,6 +21,8 @@ import 'package:flash_dox/features/export/domain/entities/export_options.dart';
 import 'package:flash_dox/features/export/domain/entities/page_footer.dart';
 import 'package:flash_dox/features/export/domain/services/pdf_builder.dart';
 import 'package:flash_dox/features/export/domain/shrink_to_fit.dart';
+import 'package:flash_dox/features/pdf/data/pdf_engine.dart';
+import 'package:flash_dox/features/pdf/domain/pdf_error.dart';
 import 'package:flash_dox/features/print_layout/data/sheet_image_renderer.dart';
 import 'package:flash_dox/features/print_layout/domain/entities/print_layout_spec.dart';
 import 'package:flash_dox/features/print_layout/domain/print_layout_calculator.dart';
@@ -61,8 +63,9 @@ class ExportDocument {
     this._repo,
     this._sheet,
     this._processor,
-    this._footer,
-  );
+    this._footer, {
+    PdfEngine? pdfEngine,
+  }) : _engine = pdfEngine;
 
   final PageRenderService _render;
   final PdfBuilder _pdf;
@@ -73,6 +76,9 @@ class ExportDocument {
   final SheetImageRenderer _sheet;
   final ImageProcessor _processor;
   final FooterArtwork _footer;
+
+  /// Update 2, U2-13: locks a PDF with Share's "Password protect".
+  final PdfEngine? _engine;
 
   /// Round 10, P1-6: the footer goes on this export's pages.
   static bool footerOn(ScanDocument doc, ExportOptions o) => o.footer && PageFooter.appliesTo(doc);
@@ -635,6 +641,7 @@ class ExportDocument {
     ExportOptions options,
     ExportTarget target, {
     StepTimer? timer,
+    String? password,
   }) async {
     final List<File> files;
     try {
@@ -650,6 +657,22 @@ class ExportDocument {
       return Left(StorageFailure(e.toString()));
     }
     timer?.lap('copy to final file name');
+    // Update 2, U2-13: "Password protect" (PDF only): AES-256, asked when
+    // the file is opened. The password is never saved or logged.
+    if (password != null && !options.isImage) {
+      final engine = _engine;
+      if (engine == null) return const Left(StorageFailure('no PDF engine'));
+      try {
+        for (final f in files) {
+          final locked = '${f.path}.locked';
+          await engine.lock(f.path, newPassword: password, out: locked).result;
+          await File(locked).rename(f.path);
+        }
+      } on PdfException catch (e) {
+        return Left(e.error == PdfError.noSpace ? const StorageFailure('no space') : UnknownFailure(e.error.name));
+      }
+      timer?.lap('password');
+    }
 
     final Either<Failure, Unit> result;
     if (target == ExportTarget.share) {
