@@ -81,11 +81,10 @@ class AppBottomSheet extends StatelessWidget {
                     ),
                     if (subtitle != null) ...[
                       const SizedBox(height: 2),
+                      // Update 2: wraps (Page size's hint was cut at 360 dp).
                       Text(
                         subtitle!,
                         style: context.text.bodyMedium?.copyWith(fontSize: 13, color: c.muted),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ],
