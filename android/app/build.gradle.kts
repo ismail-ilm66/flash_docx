@@ -85,5 +85,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     // Update 2, U2-01: the PDF engine (merge, split, pages, page size,
     // passwords, text, signing). Apache 2.0, offline.
-    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    // Update 2, U2-01: BouncyCastle is only for certificate (public-key)
+    // encryption, which Flash Dox doesn't use; passwords use the platform's
+    // AES. Its post-quantum tables alone were ~4 MB of the download.
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0") {
+        exclude(group = "org.bouncycastle")
+    }
 }
