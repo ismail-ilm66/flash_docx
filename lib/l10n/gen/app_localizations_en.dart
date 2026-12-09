@@ -192,6 +192,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get enhanceReset => 'Reset';
 
   @override
+  String get enhancePenMarks => 'Remove pen marks';
+
+  @override
+  String get enhancePenMarksHint => 'Blue and red pen. Printed text stays.';
+
+  @override
   String get enhanceEnhancing => 'Enhancing…';
 
   @override

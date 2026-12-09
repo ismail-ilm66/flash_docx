@@ -113,7 +113,7 @@ class FileStore {
     PageEdits edits,
   ) => p.join(
     _captureTemp.path,
-    'auto_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey)}.jpg',
+    'auto_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey, edits.penMarks)}.jpg',
   );
 
   /// Round 6, P0-2: the page cropped, turned and cleaned once at
@@ -150,7 +150,7 @@ class FileStore {
     PageEdits edits,
   ) => p.join(
     _captureTemp.path,
-    'look_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey, edits.filter, edits.fingersRemoved)}.jpg',
+    'look_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey, edits.filter, edits.fingersRemoved, edits.penMarks)}.jpg',
   );
 
   /// Round 11, P1-11: the fingers found on one crop / rotation of a page
@@ -274,7 +274,7 @@ class FileStore {
   /// until the finished result (made at the export size) is there.
   String quickLookPath(String pageId, String originalPath, PageEdits edits) => p.join(
     _captureTemp.path,
-    'qlook_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey, edits.filter, edits.fingersRemoved)}.jpg',
+    'qlook_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey, edits.filter, edits.fingersRemoved, edits.penMarks)}.jpg',
   );
 
   /// Removes a page's other export renders of [sizeKey] (an older look).

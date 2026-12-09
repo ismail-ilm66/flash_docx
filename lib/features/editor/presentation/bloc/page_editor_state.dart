@@ -87,7 +87,7 @@ class PageEditorState extends Equatable {
       args.mode == ScanMode.document ? FilterType.auto : FilterType.idColor;
 
   bool _isDefault(PageEdits e) =>
-      e.filter == defaultFilter && e.brightness == 0 && e.contrast == 0;
+      e.filter == defaultFilter && e.brightness == 0 && e.contrast == 0 && !e.penMarks;
 
   /// Reset is enabled only when something differs from the default.
   bool get canReset => applyAll
@@ -134,7 +134,7 @@ class PageEditorState extends Equatable {
   /// Sliders are excluded: they are applied live on the GPU, so moving them
   /// never needs a new render.
   static String _previewKey(ScanPage p) =>
-      '${p.id}:${shapeOf(p)}:${p.edits.filter.name}${p.edits.fingersRemoved ? ':nofingers' : ''}';
+      '${p.id}:${shapeOf(p)}:${p.edits.filter.name}${p.edits.fingersRemoved ? ':nofingers' : ''}${p.edits.penMarks ? ':nopen' : ''}';
 
   /// [p]'s own Enhance image, for the viewer right after Done (round 11,
   /// P0-7).

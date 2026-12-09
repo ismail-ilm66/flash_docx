@@ -436,6 +436,18 @@ abstract class AppLocalizations {
   /// **'Reset'**
   String get enhanceReset;
 
+  /// No description provided for @enhancePenMarks.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove pen marks'**
+  String get enhancePenMarks;
+
+  /// No description provided for @enhancePenMarksHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Blue and red pen. Printed text stays.'**
+  String get enhancePenMarksHint;
+
   /// No description provided for @enhanceEnhancing.
   ///
   /// In en, this message translates to:

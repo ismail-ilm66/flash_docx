@@ -651,6 +651,8 @@ void main() {
       await tester.tap(find.text(l.enhanceAdjust));
       await settle(tester);
       expect(find.text(l.enhanceBrightness), findsOneWidget);
+      expect(find.text(l.enhancePenMarks), findsOneWidget, reason: 'Update 2, U2-21');
+      expect(find.text(l.enhancePenMarksHint), findsOneWidget);
       expectNothingCutOff(tester, 'Enhance, Adjust open');
       await close(tester);
     });

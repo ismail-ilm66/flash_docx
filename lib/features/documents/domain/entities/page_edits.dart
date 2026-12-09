@@ -63,6 +63,10 @@ abstract class PageEdits with _$PageEdits {
     /// change keeps them removed.
     @Default(false) bool fingersRemoved,
     String? fingerMaskPath,
+
+    /// Update 2, U2-21: blue and red pen strokes are removed from the page
+    /// (off by default).
+    @Default(false) bool penMarks,
   }) = _PageEdits;
   const PageEdits._();
 
@@ -99,5 +103,6 @@ abstract class PageEdits with _$PageEdits {
         filter: from.filter,
         brightness: from.brightness,
         contrast: from.contrast,
+        penMarks: from.penMarks,
       );
 }

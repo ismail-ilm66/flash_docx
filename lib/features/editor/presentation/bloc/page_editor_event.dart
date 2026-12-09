@@ -71,6 +71,13 @@ class EditorBrightnessChanged extends PageEditorEvent {
   final double value;
 }
 
+/// Update 2, U2-21: "Remove pen marks" on this page (with Apply to all,
+/// every page).
+class EditorPenMarksToggled extends PageEditorEvent {
+  const EditorPenMarksToggled({required this.on});
+  final bool on;
+}
+
 class EditorContrastChanged extends PageEditorEvent {
   const EditorContrastChanged(this.value);
   final double value;

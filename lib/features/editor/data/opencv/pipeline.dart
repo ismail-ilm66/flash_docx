@@ -3737,9 +3737,12 @@ cv.Mat renderEdits(String path, PageEdits edits, {int? maxLongEdge, bool preview
   // straight to it rather than at the camera's full resolution.
   final cap = edits.photoWidthMm == null ? maxLongEdge : math.min(maxLongEdge ?? photoFinishLongEdge, photoFinishLongEdge);
   // The crop-only placeholder (previewDecode) uses the plain warp.
-  final cropped = cropAndRotate(img, edits, maxLongEdge: cap, curved: !previewDecode);
-  disposeUnless(img, cropped);
-  timer?.lap('crop to ${cropped.cols}×${cropped.rows}');
+  final cropped0 = cropAndRotate(img, edits, maxLongEdge: cap, curved: !previewDecode);
+  disposeUnless(img, cropped0);
+  timer?.lap('crop to ${cropped0.cols}×${cropped0.rows}');
+  // Update 2, U2-21: never on the crop-only placeholder.
+  final cropped = previewDecode ? cropped0 : penMarksPass(cropped0, edits);
+  if (!identical(cropped, cropped0)) cropped0.dispose();
   final filtered = applyFilter(cropped, edits.filter);
   cropped.dispose();
   timer?.lap('filter ${edits.filter.name}');
@@ -3993,7 +3996,9 @@ cv.Mat renderFromClean(
     sized.dispose();
     throw const JobAborted('load');
   }
-  final filtered = applyFilterFromClean(sized, edits.filter, cacheKey: '$basePath@${sized.cols}');
+  final penned = penMarksPass(sized, edits);
+  final filtered = applyFilterFromClean(penned, edits.filter, cacheKey: '$basePath@${penned.cols}${edits.penMarks ? '#pen' : ''}');
+  if (!identical(penned, sized)) penned.dispose();
   sized.dispose();
   timer?.lap('filter ${edits.filter.name}');
   if (JobAbort.requested) {
@@ -5237,7 +5242,9 @@ cv.Mat _renderLook(
   String? autoBasePath,
   StepTimer? timer,
 }) {
-  final work = _workImage(originalPath, edits, workPath, previewLongEdge, timer);
+  final work0 = _workImage(originalPath, edits, workPath, previewLongEdge, timer);
+  final work = penMarksPass(work0, edits);
+  if (!identical(work, work0)) work0.dispose();
   try {
     if (autoBasePath == null || !usesAutoBase(edits.filter)) {
       final out = applyFilter(work, edits.filter);
@@ -5326,16 +5333,19 @@ cv.Mat _renderLookFromClean(
     throw StateError('Could not read $cleanPreviewPath');
   }
   timer?.lap('load cleaned preview ${clean.cols}×${clean.rows}');
+  final page = penMarksPass(clean, edits);
+  final key = '$cleanPreviewPath${edits.penMarks ? '#pen' : ''}';
   try {
     if (autoPath == null || !usesAutoBase(edits.filter)) {
-      final out = applyFilterFromClean(clean, edits.filter, cacheKey: cleanPreviewPath);
+      final out = applyFilterFromClean(page, edits.filter, cacheKey: key);
       timer?.lap('filter ${edits.filter.name}');
       return out;
     }
-    final auto = _autoBase(clean, autoPath, timer, cleaned: true, cacheKey: cleanPreviewPath);
+    final auto = _autoBase(page, autoPath, timer, cleaned: true, cacheKey: key);
     timer?.lap('filter ${edits.filter.name} from auto');
     return auto;
   } finally {
+    if (!identical(page, clean)) page.dispose();
     clean.dispose();
   }
 }
@@ -5656,4 +5666,227 @@ cv.Mat photoSheetImage({
     }
   }
   return sheet;
+}
+
+// ---------------------------------------------------------------------------
+// Pen marks (Update 2, U2-21) — port of the owner's
+// tool/reference/flashdox_penmarks.py `remove_pen_marks()`. Runs on the
+// colour base, after `base` and before the filter, only when the page's
+// "Remove pen marks" switch is on.
+// ---------------------------------------------------------------------------
+
+const int kPenSatMin = 70; // HSV saturation: pen ink is clearly coloured
+const int kPenValMax = 235; // near-white pixels (paper tint) are ignored
+const double kPenChromaMin = 18; // Lab chroma sqrt(a² + b²)
+const double kPenGrowFrac = 0.0025;
+const double kPenStrokeMax = 0.0045; // wider components are kept
+const double kPenMinAreaFrac = 0.000004;
+const int kPenBgSmall = 600;
+const double kPenFeatherSigma = 0.8;
+const double kPenDropLo = 0.28; // brightest channel / paper at or below: black print
+const double kPenDropHi = 0.42; // at or above: paper (the ink is dropped)
+
+/// Blue and red ink: coloured enough, not near-white, with the hue of a
+/// blue or red pen. 8-bit, 255 = ink.
+cv.Mat _penMask(cv.Mat bgr) {
+  final hsv = cv.cvtColor(bgr, cv.COLOR_BGR2HSV);
+  cv.Mat range(int h0, int h1) => cv.inRangebyScalar(
+    hsv,
+    cv.Scalar(h0.toDouble(), kPenSatMin.toDouble(), 0, 0),
+    cv.Scalar(h1.toDouble(), 255, kPenValMax.toDouble(), 0),
+  );
+  final blue = range(95, 135);
+  final red1 = range(0, 10);
+  final red2 = range(165, 180);
+  hsv.dispose();
+  final red = cv.bitwiseOR(red1, red2);
+  final hue = cv.bitwiseOR(blue, red);
+  for (final m in [blue, red1, red2, red]) {
+    m.dispose();
+  }
+  // Lab chroma, a and b centred on 0.
+  final lab = cv.cvtColor(bgr, cv.COLOR_BGR2Lab);
+  final ch = cv.split(lab);
+  lab.dispose();
+  final a = ch[1].convertTo(cv.MatType.CV_32FC1, beta: -128);
+  final b = ch[2].convertTo(cv.MatType.CV_32FC1, beta: -128);
+  ch.dispose();
+  final chroma = cv.magnitude(a, b);
+  a.dispose();
+  b.dispose();
+  final (_, colouredF) = cv.threshold(chroma, kPenChromaMin - 1e-4, 255, cv.THRESH_BINARY);
+  chroma.dispose();
+  final coloured = colouredF.convertTo(cv.MatType.CV_8UC1);
+  colouredF.dispose();
+  final out = cv.bitwiseAND(hue, coloured);
+  hue.dispose();
+  coloured.dispose();
+  return out;
+}
+
+/// Only components that look like pen strokes: their typical width (2 ×
+/// the 90th percentile of the distance to their edge) is at most
+/// [kPenStrokeMax] of the long side. Wider ones (logos, photos,
+/// highlighter) stay on the page.
+cv.Mat _keepThinComponents(cv.Mat mask, int longSide) {
+  final labels = cv.Mat.empty();
+  final stats = cv.Mat.empty();
+  final centroids = cv.Mat.empty();
+  final n = cv.connectedComponentsWithStats(mask, labels, stats, centroids, 8, cv.MatType.CV_32S, -1);
+  centroids.dispose();
+  if (n <= 1) {
+    labels.dispose();
+    stats.dispose();
+    return mask.clone();
+  }
+  final (dist, distLabels) = cv.distanceTransform(mask, cv.DIST_L2, 3, cv.DIST_LABEL_CCOMP);
+  distLabels.dispose();
+  final maxW = math.max(2.0, kPenStrokeMax * longSide);
+  final total = mask.rows * mask.cols;
+  final minArea = math.max(4, (kPenMinAreaFrac * total).toInt());
+  final st = _statsOf(stats, n);
+  stats.dispose();
+  final lab = Int32List.fromList(labels.data.buffer.asInt32List(labels.data.offsetInBytes, total));
+  labels.dispose();
+  final dv = _floats(dist);
+  dist.dispose();
+  // Each component's distances, grouped (a counting sort by label).
+  final start = Int32List(n + 1);
+  for (var i = 1; i < n; i++) {
+    start[i + 1] = start[i] + st[i * 5 + 4];
+  }
+  final fill = Int32List.fromList(start);
+  final grouped = Float32List(start[n]);
+  for (var i = 0; i < total; i++) {
+    final l = lab[i];
+    if (l > 0) grouped[fill[l]++] = dv[i];
+  }
+  final keep = List<bool>.filled(n, false);
+  for (var i = 1; i < n; i++) {
+    if (st[i * 5 + 4] < minArea) continue;
+    final d = Float32List.sublistView(grouped, start[i], start[i + 1]);
+    final width = 2.0 * _exactPercentile(Float32List.fromList(d), 90);
+    keep[i] = width <= maxW;
+  }
+  final out = Uint8List(total);
+  for (var i = 0; i < total; i++) {
+    if (keep[lab[i]]) out[i] = 255;
+  }
+  return cv.Mat.fromList(mask.rows, mask.cols, cv.MatType.CV_8UC1, out);
+}
+
+/// The paper colour under the strokes, from a 600 px copy: a close removes
+/// dark text and ink, a median smooths it. Float BGR, full size.
+cv.Mat _penPaper(cv.Mat bgr) {
+  final h = bgr.rows;
+  final w = bgr.cols;
+  final sc = kPenBgSmall / math.max(h, w);
+  final small = cv.resize(bgr, (math.max(1, (w * sc).toInt()), math.max(1, (h * sc).toInt())), interpolation: cv.INTER_AREA);
+  final k = math.max(3, _roundHalfEven(math.max(small.rows, small.cols) * 0.012) | 1);
+  final el = cv.getStructuringElement(cv.MORPH_ELLIPSE, (k, k));
+  final closed = _morph(small, cv.MORPH_CLOSE, el);
+  el.dispose();
+  small.dispose();
+  final bg = cv.medianBlur(closed, math.min(k, 255));
+  closed.dispose();
+  final up = cv.resize(bg, (w, h), interpolation: cv.INTER_LINEAR);
+  bg.dispose();
+  final f = up.convertTo(cv.MatType.CV_32FC3);
+  up.dispose();
+  return f;
+}
+
+/// Reference `remove_pen_marks()`: blue and red ball-pen / gel-pen strokes
+/// filled with the paper colour; black print a stroke crosses survives
+/// ("colour drop-out": under coloured ink the brightest channel still shows
+/// the paper, black print is dark in every channel). Returns a new image of
+/// the same size and the number of ink pixels removed.
+/// [img] with its pen marks removed when the page asks for it ([PageEdits.
+/// penMarks]); else [img] itself. Never frees [img]. Logs `pen_marks`.
+cv.Mat penMarksPass(cv.Mat img, PageEdits edits) {
+  if (!edits.penMarks) return img;
+  final sw = Stopwatch()..start();
+  final (out, px) = removePenMarks(img);
+  PerfLog.step('pen_marks', sw.elapsedMilliseconds, input: '${img.cols}x${img.rows}', output: 'pen_px=$px', isolate: 'worker');
+  return out;
+}
+
+(cv.Mat, int) removePenMarks(cv.Mat bgr) {
+  final h = bgr.rows;
+  final w = bgr.cols;
+  final longSide = math.max(h, w);
+  final raw = _penMask(bgr);
+  final ones = cv.Mat.ones(3, 3, cv.MatType.CV_8UC1);
+  final joined = _morph(raw, cv.MORPH_CLOSE, ones); // join broken strokes
+  ones.dispose();
+  raw.dispose();
+  final thin = _keepThinComponents(joined, longSide);
+  joined.dispose();
+  if (cv.countNonZero(thin) == 0) {
+    thin.dispose();
+    return (bgr.clone(), 0);
+  }
+  final g = math.max(1, _roundHalfEven(kPenGrowFrac * longSide));
+  final el = cv.getStructuringElement(cv.MORPH_ELLIPSE, (2 * g + 1, 2 * g + 1));
+  final mask = _dilate(thin, el);
+  el.dispose();
+  thin.dispose();
+  final penPx = cv.countNonZero(mask);
+
+  final bg = _penPaper(bgr);
+  final src = bgr.convertTo(cv.MatType.CV_32FC3);
+  // ratio = clip(max channel of the page / max channel of the paper, 0, 1)
+  cv.Mat maxOf3(cv.Mat m) {
+    final ch = cv.split(m);
+    final ab = cv.max(ch[0], ch[1]);
+    final abc = cv.max(ab, ch[2]);
+    ab.dispose();
+    ch.dispose();
+    return abc;
+  }
+
+  final vmax = maxOf3(src);
+  final bgMax0 = maxOf3(bg);
+  final one = cv.Mat.fromScalar(h, w, cv.MatType.CV_32FC1, cv.Scalar.all(1));
+  final bgMax = cv.max(bgMax0, one);
+  bgMax0.dispose();
+  final ratio0 = cv.divide(vmax, bgMax);
+  vmax.dispose();
+  bgMax.dispose();
+  // t = clip((ratio − lo) / (hi − lo), 0, 1); keep = t²(3 − 2t)
+  final tRaw = ratio0.convertTo(cv.MatType.CV_32FC1, alpha: 1 / (kPenDropHi - kPenDropLo), beta: -kPenDropLo / (kPenDropHi - kPenDropLo));
+  ratio0.dispose(); // ratio's own clip to 0..1 is inside t's clip
+  final t = _clip(tRaw, 0, 1);
+  tRaw.dispose();
+  final t2 = cv.multiply(t, t);
+  final three = t.convertTo(cv.MatType.CV_32FC1, alpha: -2, beta: 3);
+  final keep = cv.multiply(t2, three);
+  for (final m in [t, t2, three]) {
+    m.dispose();
+  }
+  final keep3 = cv.merge(cv.VecMat.fromList([keep, keep, keep]));
+  keep.dispose();
+  final fill = cv.multiply(bg, keep3);
+  keep3.dispose();
+  bg.dispose();
+  // alpha = blur(mask / 255, σ 0.8); out = src · (1 − α) + fill · α
+  final m01 = mask.convertTo(cv.MatType.CV_32FC1, alpha: 1 / 255);
+  mask.dispose();
+  final a1 = cv.gaussianBlur(m01, (0, 0), kPenFeatherSigma);
+  m01.dispose();
+  final alpha = cv.merge(cv.VecMat.fromList([a1, a1, a1]));
+  a1.dispose();
+  final diff = cv.subtract(fill, src);
+  fill.dispose();
+  final part = cv.multiply(diff, alpha);
+  diff.dispose();
+  alpha.dispose();
+  final outF = cv.add(src, part);
+  src.dispose();
+  part.dispose();
+  one.dispose();
+  // np.clip(..., 0, 255).astype(uint8): truncates.
+  final out = outF.convertTo(cv.MatType.CV_8UC3, beta: _trunc);
+  outF.dispose();
+  return (out, penPx);
 }

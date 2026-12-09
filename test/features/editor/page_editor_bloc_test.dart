@@ -561,6 +561,29 @@ void main() {
     },
   );
 
+  test('Update 2, U2-21: Remove pen marks is per page, spreads with Apply to all, and is in the result key', () async {
+    final second = page.copyWith(id: 'p2', order: 1);
+    final args = EditorArgs(pages: [page, second], mode: ScanMode.document);
+    final bloc = PageEditorBloc(proc, files, _Create(), _Add(), _Update(), _Log(), _Render(), _Prepare(), PreviewCache(proc, files), bases, FakeDrafts(), finisher, args)
+      ..add(EditorStarted(args));
+    await settle();
+    final keyBefore = files.resultKey(page.originalPath, bloc.state.pages[0].edits);
+    // A new scan starts with Apply to all on: this page only, first.
+    bloc.add(const EditorApplyAllToggled(false));
+    await settle();
+    bloc.add(const EditorPenMarksToggled(on: true));
+    await settle();
+    expect(bloc.state.pages.map((p) => p.edits.penMarks), [true, false], reason: 'off by default, per page');
+    expect(files.resultKey(page.originalPath, bloc.state.pages[0].edits), isNot(keyBefore));
+    bloc.add(const EditorApplyAllToggled(true));
+    await settle();
+    expect(bloc.state.pages.map((p) => p.edits.penMarks), [true, true]);
+    bloc.add(const EditorLookReset());
+    await settle();
+    expect(bloc.state.pages.map((p) => p.edits.penMarks), [false, false], reason: 'Reset turns it off');
+    await bloc.close();
+  });
+
   test('round 11i, P0-38: a page only turned on Adjust edges is its finished result turned', () async {
     final bloc = build();
     await settle();

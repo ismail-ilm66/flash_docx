@@ -186,6 +186,64 @@ void main() {
     });
   }
 
+  group('Update 2, U2-21: pen marks match the reference', () {
+    test('synthetic page: blue and red pen gone, logo, highlighter and print kept', () {
+      final page = cv.imread(p.join(refDir.path, 'synthetic_pen.png'));
+      final expected = cv.imread(p.join(refDir.path, 'synthetic_pen_clean.png'));
+      final (got, penPx) = pipe.removePenMarks(page);
+      final d = absDiff(got, expected);
+      // ignore: avoid_print
+      print('synthetic pen: mean |Δ| ${d.mean.toStringAsFixed(2)}, p99 ${d.p99}, pen_px $penPx');
+      expect(d.mean, lessThan(0.3));
+      expect(d.p99, lessThanOrEqualTo(3));
+      final want = (jsonDecode(File(p.join(refDir.path, 'synthetic_pen.json')).readAsStringSync()) as Map<String, dynamic>)['pen_px'] as int;
+      expect((penPx - want).abs(), lessThanOrEqualTo(want * 0.01), reason: 'pen_px $penPx vs $want');
+      for (final m in [page, expected, got]) {
+        m.dispose();
+      }
+    });
+
+    test('the switch runs it before the filter (B&W too); off changes nothing', () {
+      final base = p.join(refDir.path, 'synthetic_pen.png');
+      // Blue in the band of the wavy pen line (rows 350–460; the logo is
+      // above it).
+      int bluePx(cv.Mat page) {
+        final m = page.region(cv.Rect(0, 350, page.cols, 110));
+        final hsv = cv.cvtColor(m, cv.COLOR_BGR2HSV);
+        m.dispose();
+        final blue = cv.inRangebyScalar(hsv, cv.Scalar(95, 70, 0, 0), cv.Scalar(135, 255, 235, 0));
+        final n = cv.countNonZero(blue);
+        hsv.dispose();
+        blue.dispose();
+        return n;
+      }
+
+      for (final f in [FilterType.auto, FilterType.bwPrint]) {
+        final on = pipe.renderFromClean(base, PageEdits(filter: f, penMarks: true));
+        final off = pipe.renderFromClean(base, PageEdits(filter: f));
+        final d = absDiff(on, off);
+        expect(d.mean, greaterThan(0.5), reason: '${f.name}: the strokes are gone');
+        if (f == FilterType.auto) expect(bluePx(on), lessThan(bluePx(off) ~/ 2), reason: 'most of the pen line is gone (${bluePx(on)} vs ${bluePx(off)} px)');
+        on.dispose();
+        off.dispose();
+      }
+    });
+
+    for (final name in names) {
+      test('$name: the same as the reference', () {
+        final warp = cv.imread(p.join(refDir.path, '${name}_warp.png'));
+        final expected = cv.imread(p.join(refDir.path, '${name}_pen.png'));
+        final (got, _) = pipe.removePenMarks(warp);
+        final d = absDiff(got, expected);
+        expect(d.mean, lessThan(0.3), reason: '$name mean ${d.mean}');
+        expect(d.p99, lessThanOrEqualTo(3));
+        for (final m in [warp, expected, got]) {
+          m.dispose();
+        }
+      });
+    }
+  });
+
   group('round 11 synthetic cases', () {
     test('a bent page is flattened like the reference (P0-14)', () {
       final img = cv.imread(p.join(refDir.path, 'synthetic_bent_photo.png'));

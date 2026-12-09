@@ -180,3 +180,44 @@ cv.imwrite(os.path.join(out, 'synthetic_portrait_person.png'), person8)
 cv.imwrite(os.path.join(out, 'synthetic_portrait_bright.png'),
            ref.passport_brighten(face_img, person8.astype(np.float32) / 255.0, face_box))
 print(f'synthetic portrait: face box {face_box}')
+
+
+# Update 2, U2-21: pen marks (flashdox_penmarks.py), on each warped photo and
+# on a synthetic page: black print with blue and red pen strokes crossing it,
+# a blue logo block and a highlighter stripe (both too wide to be pen).
+import flashdox_penmarks as pen  # noqa: E402
+
+
+def pen_page():
+    H, W = 1400, 1000
+    img = np.full((H, W, 3), (228, 236, 240), np.uint8)                                   # warm paper
+    rng = np.random.default_rng(12)
+    for r in range(18):                                                                    # lines of "text"
+        y = 160 + r * 60
+        x = 90
+        while x < W - 120:
+            ww = int(rng.integers(30, 110))
+            cv.rectangle(img, (x, y), (x + ww, y + 14), (35, 35, 38), -1)
+            x += ww + int(rng.integers(12, 24))
+    cv.rectangle(img, (720, 40), (930, 120), (170, 90, 30), -1)                           # blue logo
+    cv.rectangle(img, (90, 700), (600, 730), (90, 235, 245), -1)                          # highlighter
+    pts = np.array([[100 + i * 8, 400 + int(40 * np.sin(i / 6.0))] for i in range(100)], np.int32)
+    cv.polylines(img, [pts], False, (165, 70, 25), 3, cv.LINE_AA)                         # blue ballpoint
+    cv.line(img, (150, 1010), (820, 1000), (40, 40, 200), 3, cv.LINE_AA)                  # red pen underline
+    cv.circle(img, (500, 1200), 60, (160, 60, 20), 2, cv.LINE_AA)                         # blue circle
+    img = cv.GaussianBlur(img, (0, 0), 0.7)
+    return np.clip(img.astype(np.float32) + rng.normal(0, 2, img.shape), 0, 255).astype(np.uint8)
+
+
+page = pen_page()
+cv.imwrite(os.path.join(out, 'synthetic_pen.png'), page)
+cleaned, pmask = pen.remove_pen_marks(page, debug=True)
+cv.imwrite(os.path.join(out, 'synthetic_pen_clean.png'), cleaned)
+json.dump({'pen_px': int((pmask > 0).sum())}, open(os.path.join(out, 'synthetic_pen.json'), 'w'))
+print(f'synthetic pen page: pen_px={int((pmask > 0).sum())}')
+for p in sorted(glob.glob(os.path.join(out, '*_warp.png'))):
+    name = os.path.basename(p)[:-len('_warp.png')]
+    warp = cv.imread(p)
+    c, m = pen.remove_pen_marks(warp, debug=True)
+    cv.imwrite(os.path.join(out, f'{name}_pen.png'), c)
+    print(f'{name} pen marks: pen_px={int((m > 0).sum())}')

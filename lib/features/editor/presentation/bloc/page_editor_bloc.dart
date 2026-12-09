@@ -73,6 +73,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     on<EditorFilterChanged>(_onFilter);
     on<EditorBrightnessChanged>(_onBrightness);
     on<EditorContrastChanged>(_onContrast);
+    on<EditorPenMarksToggled>(_onPenMarks);
     on<EditorLookReset>(_onLookReset);
     on<EditorPagesAdded>(_onPagesAdded);
     on<EditorPageArrived>(_onPageArrived);
@@ -531,7 +532,8 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
         pg.id == cur.id ||
                 (pg.edits.filter == cur.edits.filter &&
                     pg.edits.brightness == cur.edits.brightness &&
-                    pg.edits.contrast == cur.edits.contrast)
+                    pg.edits.contrast == cur.edits.contrast &&
+                    pg.edits.penMarks == cur.edits.penMarks)
             ? pg
             : pg.withEdits(pg.edits.applyLook(cur.edits)),
     ];
@@ -548,6 +550,14 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     _spreadLook(emit);
   }
 
+  void _onPenMarks(EditorPenMarksToggled e, Emitter<PageEditorState> emit) {
+    final cur = state.current;
+    if (cur == null) return;
+    _lookChanged.add(cur.id);
+    _updateCurrent(emit, (ed) => ed.copyWith(penMarks: e.on));
+    _spreadLook(emit);
+  }
+
   void _onContrast(EditorContrastChanged e, Emitter<PageEditorState> emit) {
     _updateCurrent(
       emit,
@@ -561,7 +571,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   /// left alone. With "All N pages" on, every page.
   void _onLookReset(EditorLookReset e, Emitter<PageEditorState> emit) {
     PageEdits reset(PageEdits ed) =>
-        ed.copyWith(filter: state.defaultFilter, brightness: 0, contrast: 0);
+        ed.copyWith(filter: state.defaultFilter, brightness: 0, contrast: 0, penMarks: false);
     _lookChanged.addAll(state.applyAll ? state.pages.map((p) => p.id) : [if (state.current != null) state.current!.id]);
     if (state.applyAll) {
       final pages = [

@@ -338,6 +338,11 @@ class _EnhanceViewState extends State<_EnhanceView> {
                                 ),
                                 child: Column(
                                   children: [
+                                    // Update 2, U2-21: opt-in, per page.
+                                    _PenMarksSwitch(
+                                      value: edits.penMarks,
+                                      onChanged: saving ? null : (v) => bloc.add(EditorPenMarksToggled(on: v)),
+                                    ),
                                     LabeledSlider(
                                       label: l.enhanceBrightness,
                                       value: _brightness ?? edits.brightness,
@@ -616,6 +621,50 @@ class _CompareButton extends StatelessWidget {
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Update 2, U2-21: "Remove pen marks · Blue and red pen. Printed text
+/// stays." Off by default.
+class _PenMarksSwitch extends StatelessWidget {
+  const _PenMarksSwitch({required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final c = context.colors;
+    return MergeSemantics(
+      child: InkWell(
+        onTap: onChanged == null ? null : () => onChanged!(!value),
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: Space.x2),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l.enhancePenMarks,
+                      style: context.text.titleSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+                    ),
+                    Text(
+                      l.enhancePenMarksHint,
+                      style: context.text.bodySmall?.copyWith(color: Colors.white70),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: Space.x2),
+              Switch(value: value, onChanged: onChanged, activeThumbColor: c.accent),
+            ],
           ),
         ),
       ),

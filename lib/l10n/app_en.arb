@@ -71,6 +71,8 @@
   "fingersRemoved": "Fingers removed",
   "enhanceDone": "Done",
   "enhanceReset": "Reset",
+  "enhancePenMarks": "Remove pen marks",
+  "enhancePenMarksHint": "Blue and red pen. Printed text stays.",
   "enhanceEnhancing": "Enhancing…",
   "filterOriginal": "Original",
   "filterAuto": "Auto",
