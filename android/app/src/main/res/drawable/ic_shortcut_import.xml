@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Update 2, U2-20: a launcher shortcut icon, the app's own line icon at
+     24 dp inside a 48 dp circle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#F2F4F7"
+        android:pathData="M0,24a24,24 0,1 0,48 0a24,24 0,1 0,-48 0z" />
+    <group
+        android:translateX="12"
+        android:translateY="12">
+        <path
+            android:pathData="M5.0,4.0H19.0A2.0,2.0 0,0 1,21.0,6.0V18.0A2.0,2.0 0,0 1,19.0,20.0H5.0A2.0,2.0 0,0 1,3.0,18.0V6.0A2.0,2.0 0,0 1,5.0,4.0Z"
+            android:strokeColor="#1B2430"
+            android:strokeWidth="2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M7.0,10.0A2.0,2.0 0,1 0,11.0,10.0A2.0,2.0 0,1 0,7.0,10.0Z"
+            android:strokeColor="#1B2430"
+            android:strokeWidth="2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M21,16l-5,-5 -9,9"
+            android:strokeColor="#1B2430"
+            android:strokeWidth="2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

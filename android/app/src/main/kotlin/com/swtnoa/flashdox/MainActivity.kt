@@ -29,6 +29,10 @@ class MainActivity : FlutterActivity() {
     private val eventChannelName = "com.swtnoa.flashdox/share_in/events"
 
     private var pendingPaths: List<String>? = null
+
+    /// Update 2, U2-20: a launcher shortcut the app was opened with.
+    private var pendingShortcut: String? = null
+    private var shortcutChannel: MethodChannel? = null
     private var eventSink: EventChannel.EventSink? = null
 
     /// A save waiting for the storage permission (Android 9 and below).
@@ -58,6 +62,19 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        // Update 2, U2-20: launcher shortcuts. Cold start: Dart asks for
+        // the one the app was opened with; later ones are sent to Dart.
+        shortcutChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.swtnoa.flashdox/shortcuts").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "initial" -> {
+                        result.success(pendingShortcut)
+                        pendingShortcut = null
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         // Update 2, U2-19: files straight into WhatsApp's chat picker.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.swtnoa.flashdox/apps")
             .setMethodCallHandler { call, result ->
@@ -280,6 +297,7 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         keepCrashes()
         pendingPaths = extractImages(intent)
+        pendingShortcut = intent?.getStringExtra("shortcut")
     }
 
     /// Writes an uncaught Java/Kotlin crash to `last_crash.txt` before the
@@ -364,6 +382,10 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        intent.getStringExtra("shortcut")?.let {
+            shortcutChannel?.invokeMethod("open", it)
+            return
+        }
         val paths = extractImages(intent) ?: return
         val sink = eventSink
         if (sink != null) sink.success(paths) else pendingPaths = paths

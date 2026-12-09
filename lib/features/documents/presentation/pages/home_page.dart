@@ -8,6 +8,7 @@ import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/services/share_in_service.dart';
+import 'package:flash_dox/core/services/shortcut_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/presentation/cubit/home_cubit.dart';
 import 'package:flash_dox/features/documents/presentation/tools/tool_target.dart';
@@ -70,6 +71,11 @@ class _HomeViewState extends State<_HomeView> {
     final shareIn = getIt<ShareInService>();
     unawaited(shareIn.initialShare().then(_onSharedIn));
     _shareSub = shareIn.shares.listen(_onSharedIn);
+    // Update 2, U2-20: the "Import photos" launcher shortcut.
+    ShortcutService.importRequests.addListener(_onImportShortcut);
+    if (ShortcutService.importPending) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onImportShortcut());
+    }
     _scroll.addListener(() {
       final scrolled = _scroll.hasClients && _scroll.offset > 0;
       if (scrolled != _scrolled) setState(() => _scrolled = scrolled);
@@ -78,11 +84,18 @@ class _HomeViewState extends State<_HomeView> {
 
   @override
   void dispose() {
+    ShortcutService.importRequests.removeListener(_onImportShortcut);
     LeaveAppGuard.interceptor = null;
     _shareSub?.cancel();
     _searchCtrl.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _onImportShortcut() {
+    if (!ShortcutService.importPending || !mounted) return;
+    ShortcutService.importPending = false;
+    unawaited(_importFrom(gallery: true));
   }
 
   Future<void> _onSharedIn(List<String> paths) async {

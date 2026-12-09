@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Update 2, U2-20: launcher shortcuts (short label at most 10 characters). -->
+    <string name="shortcut_scan_short">Scan</string>
+    <string name="shortcut_scan_long">Scan document</string>
+    <string name="shortcut_id_short">ID card</string>
+    <string name="shortcut_id_long">Scan ID card</string>
+    <string name="shortcut_import_short">Import</string>
+    <string name="shortcut_import_long">Import photos</string>
+</resources>

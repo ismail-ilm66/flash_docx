@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flash_dox/app/di/injection.dart';
+import 'package:flash_dox/app/router/open_shortcut.dart';
 import 'package:flash_dox/app/router/routes.dart';
 import 'package:flash_dox/app/theme/app_theme.dart';
 import 'package:flash_dox/app/theme/app_tokens.dart';
@@ -11,6 +12,7 @@ import 'package:flash_dox/core/services/device_profile.dart';
 import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
+import 'package:flash_dox/core/services/shortcut_service.dart';
 import 'package:flash_dox/features/documents/data/services/document_fixups.dart';
 import 'package:flash_dox/features/editor/data/services/page_render_service.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
@@ -106,7 +108,15 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
     ]).catchError((_) => const <void>[]);
     await Future.wait([minimum, work]);
     if (!mounted) return;
-    context.go(Routes.home);
+    // Update 2, U2-20: opened from a launcher shortcut: the camera (or the
+    // photo picker) on top of Home.
+    final shortcut = await ShortcutService.initial();
+    if (!mounted) return;
+    if (shortcut != null) {
+      openShortcut(GoRouter.of(context), shortcut);
+    } else {
+      context.go(Routes.home);
+    }
     // Round 11i, P1-22: the image worker and OpenCV start now, once Home is
     // up, not with the camera.
     // Round 11k, P0-42: and the live outline's isolate, once for the app.

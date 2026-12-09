@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Update 2, U2-20: long-press the launcher icon. Each opens the app
+     (through the splash) straight in the camera, or the photo picker. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="scan_document"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_scan"
+        android:shortcutShortLabel="@string/shortcut_scan_short"
+        android:shortcutLongLabel="@string/shortcut_scan_long">
+        <intent
+            android:action="com.swtnoa.flashdox.SHORTCUT"
+            android:targetPackage="com.swtnoa.flashdox"
+            android:targetClass="com.swtnoa.flashdox.MainActivity">
+            <extra android:name="shortcut" android:value="scan_document" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="scan_id"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_id"
+        android:shortcutShortLabel="@string/shortcut_id_short"
+        android:shortcutLongLabel="@string/shortcut_id_long">
+        <intent
+            android:action="com.swtnoa.flashdox.SHORTCUT"
+            android:targetPackage="com.swtnoa.flashdox"
+            android:targetClass="com.swtnoa.flashdox.MainActivity">
+            <extra android:name="shortcut" android:value="scan_id" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="import_photos"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_import"
+        android:shortcutShortLabel="@string/shortcut_import_short"
+        android:shortcutLongLabel="@string/shortcut_import_long">
+        <intent
+            android:action="com.swtnoa.flashdox.SHORTCUT"
+            android:targetPackage="com.swtnoa.flashdox"
+            android:targetClass="com.swtnoa.flashdox.MainActivity">
+            <extra android:name="shortcut" android:value="import_photos" />
+        </intent>
+    </shortcut>
+</shortcuts>

@@ -43,6 +43,10 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Update 2, U2-20: launcher shortcuts -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
             <!-- Images shared into Flash Dox from other apps -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
