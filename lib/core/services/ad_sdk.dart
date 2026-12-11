@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flash_dox/app/flavor.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
@@ -54,7 +55,25 @@ abstract final class AdSdk {
       },
     );
     await result.future;
+    await _grantWhereNotRequired();
     await _updatePrivacyEntry();
+  }
+
+  // The manifest denies Analytics' ad signals until consent is known. Where
+  // UMP says no consent is needed (outside the EEA, UK and Switzerland) they
+  // are granted, so ads and measurement are personalised. In those regions
+  // the user's answer in the consent form sets them instead.
+  static Future<void> _grantWhereNotRequired() async {
+    try {
+      if (await ConsentInformation.instance.getConsentStatus() != ConsentStatus.notRequired) return;
+      await FirebaseAnalytics.instance.setConsent(
+        adStorageConsentGranted: true,
+        adUserDataConsentGranted: true,
+        adPersonalizationSignalsConsentGranted: true,
+      );
+    } catch (_) {
+      // Firebase may be unconfigured (local builds).
+    }
   }
 
   static Future<void> _updatePrivacyEntry() async {
