@@ -35,6 +35,8 @@ class FirebaseServices extends ChangeNotifier {
   bool analytics = false;
   bool diagnostics = false;
   bool highQualityAds = false;
+  // On unless Remote Config turns it off.
+  bool bannerAds = true;
   bool updateRequired = false;
   bool immediateAllowed = false;
   bool updateInProgress = false;
@@ -57,6 +59,7 @@ class FirebaseServices extends ChangeNotifier {
       unawaited(_initializeMeasurement());
       final config = _config = FirebaseRemoteConfig.instance;
       await config.setDefaults(const {
+        'banner_ads_enabled': true,
         'rewarded_ads_enabled': false,
         'high_quality_export_rewarded': false,
         'force_update_enabled': false,
@@ -108,6 +111,9 @@ class FirebaseServices extends ChangeNotifier {
     final fresh = !age.isNegative && age < _maxAge;
     _expiry?.cancel();
     if (fresh) _expiry = Timer(_maxAge - age, () => unawaited(_evaluate()));
+    // The last activated value, even when stale: turning banners off must
+    // stick on a phone that hasn't fetched for a while.
+    bannerAds = config.getBool('banner_ads_enabled');
     highQualityAds =
         fresh &&
         config.getBool('rewarded_ads_enabled') &&

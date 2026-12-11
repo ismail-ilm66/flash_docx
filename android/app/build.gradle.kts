@@ -43,9 +43,11 @@ val verifyPlayConfiguration = tasks.register("verifyPlayConfiguration") {
         check(hasReleaseKey) { "Configure the existing Play upload key." }
         check(releaseFirebaseConfig.isFile || file("src/release/google-services.json").isFile) { "Missing production Firebase Android config." }
         check(adsApp != testAdsApp && Regex("ca-app-pub-[0-9]{16}~[0-9]{10}").matches(adsApp)) { "Set ADMOB_APP_ID." }
-        val unit = dartDefines["ADMOB_REWARDED_UNIT_ID"].orEmpty()
-        check(unit.startsWith(adsApp.substringBefore("~") + "/") &&
-            Regex("ca-app-pub-[0-9]{16}/[0-9]{10}").matches(unit)) { "Set the corresponding ADMOB_REWARDED_UNIT_ID." }
+        for (key in listOf("ADMOB_BANNER_UNIT_ID", "ADMOB_REWARDED_UNIT_ID")) {
+            val unit = dartDefines[key].orEmpty()
+            check(unit.startsWith(adsApp.substringBefore("~") + "/") &&
+                Regex("ca-app-pub-[0-9]{16}/[0-9]{10}").matches(unit)) { "Set the corresponding $key." }
+        }
         check(providers.gradleProperty("target").orNull.orEmpty().endsWith("main_prod.dart")) { "Select lib/main_prod.dart." }
     }
 }

@@ -8,6 +8,7 @@ import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/perf/perf_run_dialog.dart';
+import 'package:flash_dox/core/services/ad_sdk.dart';
 import 'package:flash_dox/core/services/device_profile.dart';
 import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
@@ -15,7 +16,6 @@ import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/export/domain/entities/export_options.dart';
 import 'package:flash_dox/features/export/presentation/share_sheet.dart';
-import 'package:flash_dox/features/rewards/data/admob_reward_gate.dart';
 import 'package:flash_dox/features/rewards/domain/reward_gate.dart';
 import 'package:flash_dox/features/settings/presentation/cubit/settings_cubit.dart';
 import 'package:flash_dox/features/settings/presentation/cubit/theme_cubit.dart';
@@ -290,9 +290,9 @@ class _PrivacySettings extends StatelessWidget {
   Widget build(BuildContext context) {
     final services = FirebaseServices.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([services, AdMobRewardGate.privacyRequired]),
+      listenable: Listenable.merge([services, AdSdk.privacyRequired]),
       builder: (context, _) {
-        final privacy = AdMobRewardGate.privacyRequired.value;
+        final privacy = AdSdk.privacyRequired.value;
         if (!services.ready && !privacy) return const SizedBox.shrink();
         Future<void> change(Future<void> Function() action) async {
           try {

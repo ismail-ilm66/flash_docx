@@ -1,5 +1,12 @@
 {
   "parameters": {
+    "banner_ads_enabled": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "valueType": "BOOLEAN",
+      "description": "Show the banner at the bottom of Home. Set false to stop banner requests."
+    },
     "rewarded_ads_enabled": {
       "defaultValue": {
         "value": "false"
