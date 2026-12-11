@@ -7,6 +7,13 @@
       "valueType": "BOOLEAN",
       "description": "Show the banner at the bottom of Home. Set false to stop banner requests."
     },
+    "recent_ad_every": {
+      "defaultValue": {
+        "value": "6"
+      },
+      "valueType": "NUMBER",
+      "description": "Native ad in Home's Recent list: first after the 3rd file, then every N files (max 3). 0 turns them off."
+    },
     "rewarded_ads_enabled": {
       "defaultValue": {
         "value": "false"

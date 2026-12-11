@@ -37,6 +37,8 @@ class FirebaseServices extends ChangeNotifier {
   bool highQualityAds = false;
   // On unless Remote Config turns it off.
   bool bannerAds = true;
+  // A native ad in Home's Recent after every this many files; 0 = none.
+  int recentAdEvery = 6;
   bool updateRequired = false;
   bool immediateAllowed = false;
   bool updateInProgress = false;
@@ -60,6 +62,7 @@ class FirebaseServices extends ChangeNotifier {
       final config = _config = FirebaseRemoteConfig.instance;
       await config.setDefaults(const {
         'banner_ads_enabled': true,
+        'recent_ad_every': 6,
         'rewarded_ads_enabled': false,
         'high_quality_export_rewarded': false,
         'force_update_enabled': false,
@@ -114,6 +117,7 @@ class FirebaseServices extends ChangeNotifier {
     // The last activated value, even when stale: turning banners off must
     // stick on a phone that hasn't fetched for a while.
     bannerAds = config.getBool('banner_ads_enabled');
+    recentAdEvery = config.getInt('recent_ad_every');
     highQualityAds =
         fresh &&
         config.getBool('rewarded_ads_enabled') &&

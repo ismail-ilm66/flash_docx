@@ -31,6 +31,7 @@ import 'package:flash_dox/features/scanner/data/import_pipeline.dart';
 import 'package:flash_dox/features/scanner/data/import_service.dart';
 import 'package:flash_dox/features/scanner/presentation/pages/camera_page.dart';
 import 'package:flash_dox/shared/widgets/ad_banner.dart';
+import 'package:flash_dox/shared/widgets/list_native_ads.dart';
 import 'package:flash_dox/shared/widgets/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -68,10 +69,13 @@ class _HomeViewState extends State<_HomeView> {
   bool _scrolled = false;
   final _searchCtrl = TextEditingController();
   final _scroll = ScrollController();
+  // Native ads between Recent rows (Remote Config `recent_ad_every`).
+  final ListNativeAds _listAds = ListNativeAds();
 
   @override
   void initState() {
     super.initState();
+    _listAds.addListener(_onListAds);
     final shareIn = getIt<ShareInService>();
     unawaited(_initialImages(shareIn));
     _shareSub = shareIn.shares.listen(_onSharedIn);
@@ -93,7 +97,14 @@ class _HomeViewState extends State<_HomeView> {
     _shareSub?.cancel();
     _searchCtrl.dispose();
     _scroll.dispose();
+    _listAds
+      ..removeListener(_onListAds)
+      ..dispose();
     super.dispose();
+  }
+
+  void _onListAds() {
+    if (mounted) setState(() {});
   }
 
   void _onImportShortcut() {
@@ -372,6 +383,20 @@ class _HomeViewState extends State<_HomeView> {
         final cubit = context.read<HomeCubit>();
         final showEmpty = !s.loading && s.all.isEmpty && s.search.isEmpty;
         final plain = !_searching && !s.selecting;
+        // Recent rows: a document index, or -1 - slot for a loaded native ad.
+        // No ads in search results. They stay while selecting so rows don't
+        // jump under the finger.
+        final rows = <int>[];
+        for (var i = 0; i < s.documents.length; i++) {
+          rows.add(i);
+          final slot = _searching ? null : _listAds.slotAfter(i + 1, s.documents.length);
+          if (slot != null && _listAds.adFor(slot) != null) rows.add(-1 - slot);
+        }
+        if (!_searching && s.documents.isNotEmpty) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _listAds.ensure(context, s.documents.length);
+          });
+        }
 
         final list = <Widget>[
           if (!_searching) ...[
@@ -467,8 +492,10 @@ class _HomeViewState extends State<_HomeView> {
               // Room under the last row for the camera button / action bar.
               padding: const EdgeInsets.fromLTRB(Space.x5, 0, Space.x2, 96),
               sliver: SliverList.builder(
-                itemCount: s.documents.length,
-                itemBuilder: (context, i) {
+                itemCount: rows.length,
+                itemBuilder: (context, r) {
+                  final i = rows[r];
+                  if (i < 0) return NativeAdRow(ad: _listAds.adFor(-1 - i)!);
                   final d = s.documents[i];
                   return DocumentTile(
                     document: d,
