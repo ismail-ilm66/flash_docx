@@ -17,3 +17,8 @@ links here; the privacy URL also goes in Play Console.
 
 To update: edit the files here, then copy this folder's contents to the
 site repo and push. When the privacy policy changes, update "Last updated".
+
+For AdMob verification, copy the exact publisher record from the AdMob account to
+`app-ads.txt` at the root of the **user site** (`ismail-ilm66.github.io`).
+Deploying this project site serves files under `/flash-dox-site/`. Verify
+`https://ismail-ilm66.github.io/app-ads.txt` and confirm verification in AdMob.
