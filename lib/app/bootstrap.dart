@@ -4,6 +4,7 @@ import 'package:flash_dox/app/app.dart';
 import 'package:flash_dox/app/di/injection.dart';
 import 'package:flash_dox/app/flavor.dart';
 import 'package:flash_dox/core/perf/ui_watch.dart';
+import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -27,9 +28,10 @@ Future<void> bootstrap(Flavor flavor) async {
 
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
-    // TODO(owner): forward to Crashlytics once Firebase config files exist.
+    FirebaseServices.instance.error(details.exception, details.stack ?? StackTrace.current, fatal: true);
   };
   PlatformDispatcher.instance.onError = (error, stack) {
+    FirebaseServices.instance.error(error, stack, fatal: true);
     debugPrint('Uncaught: $error\n$stack');
     return true;
   };
@@ -38,6 +40,7 @@ Future<void> bootstrap(Flavor flavor) async {
 
   // Round 11k, P0-43: freezes in the [FD-PERF] log (test build).
   UiWatch.install();
+  unawaited(FirebaseServices.instance.start());
   runApp(const FlashDoxApp());
 }
 

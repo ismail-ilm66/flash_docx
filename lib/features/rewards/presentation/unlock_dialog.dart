@@ -20,8 +20,10 @@ String premiumFeatureLabel(BuildContext context, PremiumFeature f) {
 /// Shows the "Unlock with video" dialog. Resolves true when the feature was
 /// granted (video watched, or ad unavailable → fail-open).
 Future<bool> showUnlockDialog(BuildContext context, PremiumFeature feature) async {
+  if (!getIt<RewardGate>().hasVideo) return true;
   final r = await showDialog<bool>(
     context: context,
+    barrierDismissible: false,
     builder: (_) => BlocProvider(
       create: (_) => getIt<RewardCubit>()..preload(),
       child: _UnlockDialog(feature: feature),
@@ -57,7 +59,7 @@ class _UnlockDialog extends StatelessWidget {
       builder: (context, s) {
         final offline = s.status == RewardStatus.offline;
         final loading = s.status == RewardStatus.loading;
-        return Dialog(
+        return PopScope(canPop: !loading, child: Dialog(
           insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: Space.x6),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 326),
@@ -114,13 +116,13 @@ class _UnlockDialog extends StatelessWidget {
                   PrimaryButton(
                     label: loading ? l.unlockLoading : l.unlockWatch,
                     loading: loading,
-                    onPressed: offline ? null : () => context.read<RewardCubit>().unlock(feature),
+                    onPressed: offline || loading ? null : () => context.read<RewardCubit>().unlock(feature),
                   ),
                   const SizedBox(height: 6),
                   SizedBox(
                     width: double.infinity,
                     child: TextButton(
-                      onPressed: () => Navigator.of(context).pop(false),
+                      onPressed: loading ? null : () => Navigator.of(context).pop(false),
                       style: TextButton.styleFrom(
                         foregroundColor: c.text,
                         minimumSize: const Size(Sizes.tap, 48),
@@ -134,7 +136,7 @@ class _UnlockDialog extends StatelessWidget {
               ),
             ),
           ),
-        );
+        ));
       },
     );
   }

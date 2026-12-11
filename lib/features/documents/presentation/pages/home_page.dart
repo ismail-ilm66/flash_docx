@@ -6,6 +6,8 @@ import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/services/deferred_open.dart';
+import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/services/share_in_service.dart';
 import 'package:flash_dox/core/services/shortcut_service.dart';
@@ -70,7 +72,7 @@ class _HomeViewState extends State<_HomeView> {
   void initState() {
     super.initState();
     final shareIn = getIt<ShareInService>();
-    unawaited(shareIn.initialShare().then(_onSharedIn));
+    unawaited(_initialImages(shareIn));
     _shareSub = shareIn.shares.listen(_onSharedIn);
     // Update 2, U2-20: the "Import photos" launcher shortcut.
     ShortcutService.importRequests.addListener(_onImportShortcut);
@@ -99,8 +101,22 @@ class _HomeViewState extends State<_HomeView> {
     unawaited(_importFrom(gallery: true));
   }
 
+  Future<void> _initialImages(ShareInService service) async {
+    final initial = await service.initialShare();
+    final saved = await DeferredOpen.takeImages();
+    if (mounted) await _onSharedIn([...saved, ...initial]);
+  }
+
   Future<void> _onSharedIn(List<String> paths) async {
     if (paths.isEmpty) return;
+    if (FirebaseServices.instance.updateRequired) {
+      await DeferredOpen.storeImages(paths);
+      await DeferredOpen.waitForAccess();
+      if (!mounted) return;
+      final pending = await DeferredOpen.takeImages();
+      if (!mounted || pending.isEmpty) return;
+      return _startImport(pending, copySource: false);
+    }
     await _startImport(paths, copySource: false);
   }
 

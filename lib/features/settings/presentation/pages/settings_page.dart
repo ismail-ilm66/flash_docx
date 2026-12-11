@@ -9,11 +9,14 @@ import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/perf/perf_run_dialog.dart';
 import 'package:flash_dox/core/services/device_profile.dart';
+import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/export/domain/entities/export_options.dart';
 import 'package:flash_dox/features/export/presentation/share_sheet.dart';
+import 'package:flash_dox/features/rewards/data/admob_reward_gate.dart';
+import 'package:flash_dox/features/rewards/domain/reward_gate.dart';
 import 'package:flash_dox/features/settings/presentation/cubit/settings_cubit.dart';
 import 'package:flash_dox/features/settings/presentation/cubit/theme_cubit.dart';
 import 'package:flash_dox/features/signature/data/signature_store.dart';
@@ -85,6 +88,7 @@ class _SettingsView extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, Space.x6),
               children: [
+                if (Platform.isAndroid) const _PrivacySettings(),
                 _Section(
                   title: l.settingsAppearance,
                   child: BlocBuilder<ThemeCubit, ThemeMode>(
@@ -274,6 +278,43 @@ class _SettingsView extends StatelessWidget {
           ),
           ),
         );
+      },
+    );
+  }
+}
+
+class _PrivacySettings extends StatelessWidget {
+  const _PrivacySettings();
+
+  @override
+  Widget build(BuildContext context) {
+    final services = FirebaseServices.instance;
+    return ListenableBuilder(
+      listenable: Listenable.merge([services, AdMobRewardGate.privacyRequired]),
+      builder: (context, _) {
+        final privacy = AdMobRewardGate.privacyRequired.value;
+        if (!services.ready && !privacy) return const SizedBox.shrink();
+        Future<void> change(Future<void> Function() action) async {
+          try {
+            await action();
+          } catch (_) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Privacy settings are unavailable. Please try again.')),
+              );
+            }
+          }
+        }
+        return _Section(title: 'Privacy', child: Column(children: [
+          if (services.ready) ...[
+            SwitchListTile(title: const Text('Share usage analytics'), value: services.analytics,
+              onChanged: services.saving ? null : (v) => change(() => services.setPreference(usage: true, enabled: v))),
+            SwitchListTile(title: const Text('Send crash reports'), value: services.diagnostics,
+              onChanged: services.saving ? null : (v) => change(() => services.setPreference(usage: false, enabled: v))),
+          ],
+          if (privacy) ListTile(title: const Text('Ad privacy choices'), onTap: () =>
+            change(getIt<RewardGate>().privacyOptions)),
+        ]));
       },
     );
   }

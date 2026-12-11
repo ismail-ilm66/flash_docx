@@ -1,0 +1,32 @@
+{
+  "parameters": {
+    "rewarded_ads_enabled": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "valueType": "BOOLEAN",
+      "description": "Enable rewarded ads for eligible Android exports."
+    },
+    "high_quality_export_rewarded": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "valueType": "BOOLEAN",
+      "description": "Offer a rewarded video for high-quality export when rewarded ads are enabled."
+    },
+    "force_update_enabled": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "valueType": "BOOLEAN",
+      "description": "Require an eligible Google Play update below the minimum supported build."
+    },
+    "min_supported_android_build": {
+      "defaultValue": {
+        "value": "0"
+      },
+      "valueType": "NUMBER",
+      "description": "Minimum supported Android version code when the update requirement is enabled."
+    }
+  }
+}

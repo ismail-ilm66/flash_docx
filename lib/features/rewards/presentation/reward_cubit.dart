@@ -25,6 +25,7 @@ class RewardCubit extends Cubit<RewardState> {
   Future<RewardResult> unlock(PremiumFeature f) async {
     emit(RewardState(status: RewardStatus.loading, feature: f));
     final r = await _gate.unlock(f);
+    if (isClosed) return r;
     emit(
       RewardState(
         status: switch (r) {

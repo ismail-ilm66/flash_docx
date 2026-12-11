@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:equatable/equatable.dart';
 import 'package:flash_dox/core/error/failures.dart';
+import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/features/documents/data/services/smart_namer.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/ocr/domain/recognize_page_text.dart';
-import 'package:flash_dox/features/rewards/domain/reward_gate.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:injectable/injectable.dart';
 
@@ -48,7 +48,7 @@ class OcrState extends Equatable {
     this.scope = OcrScope.page,
     this.status = const OcrIdle(),
     this.text = '',
-    this.allPagesUnlocked = !rewardedAdsEnabled,
+    this.allPagesUnlocked = true,
   });
 
   final ScanDocument? document;
@@ -143,6 +143,9 @@ class OcrCubit extends Cubit<OcrState> {
       if (isClosed) return;
       final failed = r.fold((f) => f, (_) => null);
       if (failed != null) {
+        if (failed is OcrFailure || failed is UnknownFailure) {
+          FirebaseServices.instance.error(failed, StackTrace.current, fatal: false);
+        }
         emit(state.copyWith(status: OcrFailed(failed)));
         return;
       }
@@ -154,6 +157,7 @@ class OcrCubit extends Cubit<OcrState> {
       buf.writeln(text);
       emit(state.copyWith(status: OcrWorking(i + 1, pages.length), text: buf.toString().trimRight()));
     }
+    FirebaseServices.instance.event(UsageEvent.ocrCompleted);
     emit(state.copyWith(status: const OcrDone(), text: buf.toString().trimRight()));
     // Round 11c: ML Kit never runs in the scan flow, so the smart name
     // (feature 3) is suggested once the user has read page 1 here.

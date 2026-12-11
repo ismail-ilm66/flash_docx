@@ -4,6 +4,7 @@ import 'dart:isolate';
 
 import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/job_abort.dart';
 import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
@@ -395,7 +396,12 @@ class _Worker {
     );
     final send = await handshake.future;
     worker = _Worker._(isolate, send, responses, exit);
-    exit.listen((_) => worker._die('worker isolate exited'));
+    exit.listen((message) {
+      if (message is List && message.length == 2 && message[1] is String) {
+        FirebaseServices.instance.error(StateError('Processing worker failed'), StackTrace.fromString(message[1] as String), fatal: false);
+      }
+      worker._die('worker isolate exited');
+    });
     return worker;
   }
 

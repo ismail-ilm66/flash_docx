@@ -50,3 +50,9 @@ android/.kotlin/
 
 # Owner photos for the private golden test (round 11, P0-10): private documents
 /test/fixtures/private/
+
+/android/app/src/*/google-services.json
+# Firebase client config (API keys): download from Firebase console → Project settings.
+/android/app/google-services.json
+/ios/Runner/GoogleService-Info.plist
+/lib/firebase_options.dart

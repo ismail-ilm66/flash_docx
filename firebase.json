@@ -1,0 +1,33 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "flashdox",
+          "appId": "1:656931930420:android:d7dcdd6a16f916d09ba561",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "ios": {
+        "default": {
+          "projectId": "flashdox",
+          "appId": "1:656931930420:ios:54abc5b11573ce9c9ba561",
+          "uploadDebugSymbols": true,
+          "fileOutput": "ios/Runner/GoogleService-Info.plist"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "flashdox",
+          "configurations": {
+            "android": "1:656931930420:android:d7dcdd6a16f916d09ba561",
+            "ios": "1:656931930420:ios:54abc5b11573ce9c9ba561"
+          }
+        }
+      }
+    }
+  },
+  "remoteconfig": {
+    "template": "remoteconfig.template.json"
+  }
+}

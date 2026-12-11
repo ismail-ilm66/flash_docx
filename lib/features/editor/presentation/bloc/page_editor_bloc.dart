@@ -8,6 +8,7 @@ import 'package:flash_dox/core/constants/sizes.dart';
 import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/file_store.dart';
+import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/utils/step_timer.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -1069,6 +1070,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
       (f) async =>
           emit(state.copyWith(status: EditorStatus.failed, failure: f)),
       (doc) async {
+        if (args.isNewDocument) FirebaseServices.instance.event(UsageEvent.scanCompleted);
         final docId = doc?.id ?? args.documentId!;
         if (!args.isNewDocument && !args.addingPages) {
           await _logActivity(docId, ActivityType.edited);

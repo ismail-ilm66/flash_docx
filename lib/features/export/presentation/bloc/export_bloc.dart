@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:equatable/equatable.dart';
 import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/utils/step_timer.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/export/domain/entities/export_options.dart';
 import 'package:flash_dox/features/export/domain/usecases/export_document.dart';
+import 'package:flash_dox/features/rewards/data/admob_reward_gate.dart';
 import 'package:flash_dox/features/rewards/domain/reward_gate.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -201,7 +203,8 @@ class ExportBloc extends Bloc<ExportEvent, ExportState> {
     this._prefs,
     @factoryParam ScanDocument document,
   ) : super(
-        ExportState(document: document, options: defaultsFor(_prefs, document)),
+        ExportState(document: document, options: defaultsFor(_prefs, document),
+          unlocked: AdMobRewardGate.enabled ? ({...PremiumFeature.values}..remove(PremiumFeature.highQualityExport)) : unlockedByDefault),
       ) {
     on<ExportSheetOpened>((e, emit) => _startPrep(emit));
     on<ExportOptionsChanged>((e, emit) {
@@ -401,6 +404,11 @@ class ExportBloc extends Bloc<ExportEvent, ExportState> {
     // (from the cached page renders, so it's quick).
     _job = null;
     PerfLog.publishRun();
+    out.fold((failure) {
+      if (failure is PdfFailure || failure is ImageProcessingFailure || failure is UnknownFailure) {
+        FirebaseServices.instance.error(failure, StackTrace.current, fatal: false);
+      }
+    }, (_) => FirebaseServices.instance.event(UsageEvent.exportCompleted));
     if (isClosed) return;
     emit(
       out.fold(

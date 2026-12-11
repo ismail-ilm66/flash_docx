@@ -1,9 +1,12 @@
 import java.io.FileInputStream
+import java.util.Base64
 import java.util.Properties
 
 plugins {
     id("com.android.application")
     id("kotlin-android")
+    id("com.google.gms.google-services")
+    id("com.google.firebase.crashlytics")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -18,6 +21,38 @@ val releaseStoreFile = keystoreProperties.getProperty("storeFile")?.let { rootPr
 val hasReleaseKey = releaseStoreFile?.exists() == true &&
     !keystoreProperties.getProperty("storePassword").isNullOrBlank()
 
+val dartDefines = providers.gradleProperty("dart-defines").orNull.orEmpty()
+    .split(",").filter { it.isNotBlank() }.associate {
+        val entry = String(Base64.getDecoder().decode(it), Charsets.UTF_8)
+        entry.substringBefore("=") to entry.substringAfter("=")
+    }
+val testAdsApp = "ca-app-pub-3940256099942544~3347511713"
+val adsApp = dartDefines["ADMOB_APP_ID"] ?: testAdsApp
+
+// Firebase resources are variant-specific. A checkout without owner config
+// can run the scanner and tests with all network features disabled.
+val releaseFirebaseConfig = file("google-services.json")
+for (variant in listOf("debug", "profile", "release")) {
+    val suffix = variant.replaceFirstChar { it.uppercase() }
+    tasks.matching { it.name == "process${suffix}GoogleServices" }.configureEach {
+        onlyIf { file("src/$variant/google-services.json").isFile || (variant == "release" && releaseFirebaseConfig.isFile) }
+    }
+}
+val verifyPlayConfiguration = tasks.register("verifyPlayConfiguration") {
+    doLast {
+        check(hasReleaseKey) { "Configure the existing Play upload key." }
+        check(releaseFirebaseConfig.isFile || file("src/release/google-services.json").isFile) { "Missing production Firebase Android config." }
+        check(adsApp != testAdsApp && Regex("ca-app-pub-[0-9]{16}~[0-9]{10}").matches(adsApp)) { "Set ADMOB_APP_ID." }
+        val unit = dartDefines["ADMOB_REWARDED_UNIT_ID"].orEmpty()
+        check(unit.startsWith(adsApp.substringBefore("~") + "/") &&
+            Regex("ca-app-pub-[0-9]{16}/[0-9]{10}").matches(unit)) { "Set the corresponding ADMOB_REWARDED_UNIT_ID." }
+        check(providers.gradleProperty("target").orNull.orEmpty().endsWith("main_prod.dart")) { "Select lib/main_prod.dart." }
+    }
+}
+tasks.matching { it.name == "bundleRelease" }.configureEach { dependsOn(verifyPlayConfiguration) }
+
+kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+
 android {
     namespace = "com.swtnoa.flashdox"
     compileSdk = flutter.compileSdkVersion
@@ -28,13 +63,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
-    }
-
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        manifestPlaceholders["admobAppId"] = adsApp
         applicationId = "com.swtnoa.flashdox"
+        resValue("string", "shortcut_target_package", "com.swtnoa.flashdox")
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 24
@@ -55,6 +87,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".dev"
+            resValue("string", "shortcut_target_package", "com.swtnoa.flashdox.dev")
+            manifestPlaceholders["admobAppId"] = testAdsApp
+        }
         release {
             // The upload key once android/key.properties is filled in and the
             // keystore is in android/; otherwise the debug key, so

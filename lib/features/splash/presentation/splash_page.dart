@@ -8,10 +8,13 @@ import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/constants/app_info.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/services/deferred_open.dart';
 import 'package:flash_dox/core/services/device_profile.dart';
 import 'package:flash_dox/core/services/file_store.dart';
+import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
+import 'package:flash_dox/core/services/share_in_service.dart';
 import 'package:flash_dox/core/services/shortcut_service.dart';
 import 'package:flash_dox/features/documents/data/services/document_fixups.dart';
 import 'package:flash_dox/features/editor/data/services/page_render_service.dart';
@@ -114,9 +117,17 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
     if (!mounted) return;
     // Update 2, U2-20: opened from a launcher shortcut: the camera (or the
     // photo picker) on top of Home.
-    final shortcut = await ShortcutService.initial();
+    final services = FirebaseServices.instance;
+    await services.start().timeout(const Duration(seconds: 5), onTimeout: () {});
+    if (!mounted) return;
+    if (services.updateRequired) {
+      await DeferredOpen.captureColdStart(getIt<ShareInService>());
+      await DeferredOpen.waitForAccess();
+      if (!mounted) return;
+    }
+    final shortcut = await DeferredOpen.takeShortcut() ?? await ShortcutService.initial();
     // Update 2, U2-06: opened with a PDF from another app: straight to it.
-    final drop = shortcut == null ? await PdfInbox.initial() : null;
+    final drop = shortcut == null ? await DeferredOpen.takePdf() ?? await PdfInbox.initial() : null;
     if (!mounted) return;
     if (drop != null) {
       await openInboxDrop(GoRouter.of(context), context, drop, coldStart: true);
@@ -142,7 +153,7 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
     }).ignore();
     // Ads SDK + consent when rewarded ads are on (a no-op in v1); never
     // blocks start-up.
-    unawaited(getIt<RewardGate>().initialize());
+    getIt<RewardGate>().initialize().ignore();
   }
 
   @override

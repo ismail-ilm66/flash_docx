@@ -82,46 +82,19 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(bloc.state.requiredUnlock, isNull);
     },
-    skip: rewardedAdsEnabled,
+
   );
 
-  test(
-    'premium options require an unlock until granted',
-    skip: !rewardedAdsEnabled,
-    () {
-      final bloc = ExportBloc(export, prefs, doc);
-      bloc.add(
-        ExportOptionsChanged(
-          bloc.state.options.copyWith(quality: ExportQuality.high),
-        ),
-      );
-      expect(
-        bloc.stream,
-        emitsThrough(
-          predicate<ExportState>(
-            (s) => s.requiredUnlock == PremiumFeature.highQualityExport,
-          ),
-        ),
-      );
-    },
-  );
-
-  test(
-    'unlocked feature clears the requirement',
-    skip: !rewardedAdsEnabled,
-    () async {
-      final bloc = ExportBloc(export, prefs, doc);
-      bloc
-        ..add(
-          ExportOptionsChanged(
-            bloc.state.options.copyWith(format: ExportFormat.png),
-          ),
-        )
-        ..add(const ExportFeatureUnlocked(PremiumFeature.pngExport));
-      await Future<void>.delayed(Duration.zero);
-      expect(bloc.state.requiredUnlock, isNull);
-    },
-  );
+  test('a high-quality grant is scoped to this export state', () {
+    final state = ExportState(
+      document: doc,
+      options: const ExportOptions(quality: ExportQuality.high),
+      unlocked: {...PremiumFeature.values}..remove(PremiumFeature.highQualityExport),
+    );
+    expect(state.requiredUnlock, PremiumFeature.highQualityExport);
+    expect(state.copyWith(unlocked: {...state.unlocked, PremiumFeature.highQualityExport}).requiredUnlock, isNull);
+    expect(state.requiredUnlock, PremiumFeature.highQualityExport);
+  });
 
   void stubPrepare({Either<Failure, PreparedExport> result = const Right(PreparedExport([]))}) {
     when(

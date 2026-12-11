@@ -10,7 +10,7 @@
         android:shortcutLongLabel="@string/shortcut_scan_long">
         <intent
             android:action="com.swtnoa.flashdox.SHORTCUT"
-            android:targetPackage="com.swtnoa.flashdox"
+            android:targetPackage="@string/shortcut_target_package"
             android:targetClass="com.swtnoa.flashdox.MainActivity">
             <extra android:name="shortcut" android:value="scan_document" />
         </intent>
@@ -23,7 +23,7 @@
         android:shortcutLongLabel="@string/shortcut_id_long">
         <intent
             android:action="com.swtnoa.flashdox.SHORTCUT"
-            android:targetPackage="com.swtnoa.flashdox"
+            android:targetPackage="@string/shortcut_target_package"
             android:targetClass="com.swtnoa.flashdox.MainActivity">
             <extra android:name="shortcut" android:value="scan_id" />
         </intent>
@@ -36,7 +36,7 @@
         android:shortcutLongLabel="@string/shortcut_import_long">
         <intent
             android:action="com.swtnoa.flashdox.SHORTCUT"
-            android:targetPackage="com.swtnoa.flashdox"
+            android:targetPackage="@string/shortcut_target_package"
             android:targetClass="com.swtnoa.flashdox.MainActivity">
             <extra android:name="shortcut" android:value="import_photos" />
         </intent>

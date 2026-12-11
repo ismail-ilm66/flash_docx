@@ -4,8 +4,11 @@ import 'package:flash_dox/app/di/injection.dart';
 import 'package:flash_dox/app/router/app_router.dart';
 import 'package:flash_dox/app/router/open_shortcut.dart';
 import 'package:flash_dox/app/theme/app_theme.dart';
+import 'package:flash_dox/app/update_gate.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/perf/perf_run_dialog.dart';
+import 'package:flash_dox/core/services/deferred_open.dart';
+import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/shortcut_service.dart';
 import 'package:flash_dox/features/pdf/data/pdf_inbox.dart';
 import 'package:flash_dox/features/pdf/presentation/pdf_navigation.dart';
@@ -29,11 +32,25 @@ class _FlashDoxAppState extends State<FlashDoxApp> {
   void initState() {
     super.initState();
     // Update 2, U2-20: a launcher shortcut tapped while the app runs.
-    ShortcutService.listen((id) => openShortcut(_router, id));
+    ShortcutService.listen((id) async {
+      if (FirebaseServices.instance.updateRequired) {
+        await DeferredOpen.storeShortcut(id);
+        await DeferredOpen.waitForAccess();
+        if (!mounted || await DeferredOpen.takeShortcut() != id) return;
+      }
+      openShortcut(_router, id);
+    });
     // Update 2, U2-06: a PDF from another app while Flash Dox runs.
-    PdfInbox.listen((drop) {
+    PdfInbox.listen((drop) async {
+      if (FirebaseServices.instance.updateRequired) {
+        await DeferredOpen.storePdf(drop);
+        await DeferredOpen.waitForAccess();
+        final pending = await DeferredOpen.takePdf();
+        if (!mounted || pending == null) return;
+        drop = pending;
+      }
       final context = rootNavigatorKey.currentContext;
-      if (context == null) return;
+      if (context == null || !context.mounted) return;
       unawaited(openInboxDrop(_router, context, drop, coldStart: false));
     });
   }
@@ -56,12 +73,12 @@ class _FlashDoxAppState extends State<FlashDoxApp> {
           supportedLocales: AppLocalizations.supportedLocales,
           // Round 11f: a test build shows each scan's times when its PDF
           // is ready.
-          builder: PerfLog.enabled
-              ? (context, child) => PerfRunListener(
-                  navigatorKey: rootNavigatorKey,
-                  child: child ?? const SizedBox.shrink(),
-                )
-              : null,
+          builder: (context, child) => UpdateGate(
+            router: _router,
+            child: PerfLog.enabled
+                ? PerfRunListener(navigatorKey: rootNavigatorKey, child: child ?? const SizedBox.shrink())
+                : child ?? const SizedBox.shrink(),
+          ),
         ),
       ),
     );
