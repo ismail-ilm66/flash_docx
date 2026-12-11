@@ -79,7 +79,7 @@ $Res call({
 });
 
 
-
+$QuadCopyWith<$Res>? get crop;
 
 }
 /// @nodoc
@@ -114,7 +114,19 @@ as String?,penMarks: null == penMarks ? _self.penMarks : penMarks // ignore: cas
 as bool,
   ));
 }
+/// Create a copy of PageEdits
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$QuadCopyWith<$Res>? get crop {
+    if (_self.crop == null) {
+    return null;
+  }
 
+  return $QuadCopyWith<$Res>(_self.crop!, (value) {
+    return _then(_self.copyWith(crop: value));
+  });
+}
 }
 
 
@@ -226,7 +238,7 @@ $Res call({
 });
 
 
-
+@override $QuadCopyWith<$Res>? get crop;
 
 }
 /// @nodoc
@@ -262,7 +274,19 @@ as bool,
   ));
 }
 
+/// Create a copy of PageEdits
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$QuadCopyWith<$Res>? get crop {
+    if (_self.crop == null) {
+    return null;
+  }
 
+  return $QuadCopyWith<$Res>(_self.crop!, (value) {
+    return _then(_self.copyWith(crop: value));
+  });
+}
 }
 
 // dart format on

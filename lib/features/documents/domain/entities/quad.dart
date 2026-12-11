@@ -22,11 +22,11 @@ abstract class Pt with _$Pt {
   Pt clamp01() => Pt(x.clamp(0, 1), y.clamp(0, 1));
 }
 
-/// Document corners in normalised coordinates, ordered TL, TR, BR, BL.
-@freezed
 /// A rectangle in fractions of an image (0…1 on each axis).
 typedef FracRect = ({double left, double top, double right, double bottom});
 
+/// Document corners in normalised coordinates, ordered TL, TR, BR, BL.
+@freezed
 abstract class Quad with _$Quad {
   const factory Quad({
     required Pt tl,
