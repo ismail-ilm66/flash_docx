@@ -10,7 +10,6 @@ import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/perf/perf_run_dialog.dart';
 import 'package:flash_dox/core/services/ad_sdk.dart';
 import 'package:flash_dox/core/services/device_profile.dart';
-import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -288,12 +287,10 @@ class _PrivacySettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final services = FirebaseServices.instance;
-    return ListenableBuilder(
-      listenable: Listenable.merge([services, AdSdk.privacyRequired]),
-      builder: (context, _) {
-        final privacy = AdSdk.privacyRequired.value;
-        if (!services.ready && !privacy) return const SizedBox.shrink();
+    return ValueListenableBuilder(
+      valueListenable: AdSdk.privacyRequired,
+      builder: (context, privacy, _) {
+        if (!privacy) return const SizedBox.shrink();
         Future<void> change(Future<void> Function() action) async {
           try {
             await action();
@@ -305,16 +302,8 @@ class _PrivacySettings extends StatelessWidget {
             }
           }
         }
-        return _Section(title: 'Privacy', child: Column(children: [
-          if (services.ready) ...[
-            SwitchListTile(title: const Text('Share usage analytics'), value: services.analytics,
-              onChanged: services.saving ? null : (v) => change(() => services.setPreference(usage: true, enabled: v))),
-            SwitchListTile(title: const Text('Send crash reports'), value: services.diagnostics,
-              onChanged: services.saving ? null : (v) => change(() => services.setPreference(usage: false, enabled: v))),
-          ],
-          if (privacy) ListTile(title: const Text('Ad privacy choices'), onTap: () =>
-            change(getIt<RewardGate>().privacyOptions)),
-        ]));
+        return _Section(title: 'Privacy', child: ListTile(title: const Text('Ad privacy choices'), onTap: () =>
+          change(getIt<RewardGate>().privacyOptions)));
       },
     );
   }
