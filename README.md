@@ -164,7 +164,7 @@ The core of the app is an OpenCV pipeline of about 5,400 lines (`features/editor
 
 ## Monetisation and privacy
 
-- Android shows an AdMob banner at the bottom of Home (Remote Config `banner_ads_enabled`) and native ads between Recent files (`recent_ad_every`), and has a rewarded video for high-quality export that stays off until Remote Config enables it. Firebase Analytics and Crashlytics are on by default with opt-out controls in Settings, and a Remote Config switch can require a Play update. See [Android release setup](docs/release-checklist.md).
+- Android shows AdMob native ads between Home's Recent files (Remote Config `recent_ad_every`), and has a rewarded video for high-quality export that stays off until Remote Config enables it. Firebase Analytics and Crashlytics are on by default with opt-out controls in Settings, and a Remote Config switch can require a Play update. See [Android release setup](docs/release-checklist.md).
 - Document capture, enhancement, OCR and standard export work offline. Document contents and filenames are excluded from custom analytics events.
 
 ---

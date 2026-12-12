@@ -6,15 +6,13 @@ import 'package:flash_dox/app/flavor.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
-/// Consent (UMP) and Mobile Ads SDK start-up shared by the Home banner, the
-/// native ads in Recent and the rewarded video. Android only: other platforms
+/// Consent (UMP) and Mobile Ads SDK start-up shared by the native ads in
+/// Recent and the rewarded video. Android only: other platforms
 /// never request ads.
 abstract final class AdSdk {
-  static const _bannerUnit = String.fromEnvironment('ADMOB_BANNER_UNIT_ID');
   static const _rewardedUnit = String.fromEnvironment('ADMOB_REWARDED_UNIT_ID');
   static const _nativeUnit = String.fromEnvironment('ADMOB_NATIVE_UNIT_ID');
   // Google's sample units, used by the dev entry point.
-  static const _testBanner = 'ca-app-pub-3940256099942544/9214589741';
   static const _testRewarded = 'ca-app-pub-3940256099942544/5224354917';
   static const _testNative = 'ca-app-pub-3940256099942544/2247696110';
 
@@ -24,12 +22,8 @@ abstract final class AdSdk {
   /// Bumped when the user changes ad consent, so loaded ads are dropped.
   static final ValueNotifier<int> consentChanges = ValueNotifier(0);
 
-  static String get bannerUnit =>
-      FlavorConfig.isDev ? _testBanner : _bannerUnit;
   static String get rewardedUnit =>
       FlavorConfig.isDev ? _testRewarded : _rewardedUnit;
-  static bool get bannerConfigured =>
-      Platform.isAndroid && bannerUnit.isNotEmpty;
   static bool get rewardedConfigured =>
       Platform.isAndroid && rewardedUnit.isNotEmpty;
   static String get nativeUnit =>
@@ -42,7 +36,7 @@ abstract final class AdSdk {
 
   /// Refreshes consent once per launch and shows a required form. Never throws.
   static Future<void> consent() {
-    if (!bannerConfigured && !rewardedConfigured && !nativeConfigured) {
+    if (!rewardedConfigured && !nativeConfigured) {
       return Future.value();
     }
     return _consent ??= _refreshConsent();

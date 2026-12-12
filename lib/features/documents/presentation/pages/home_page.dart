@@ -30,7 +30,6 @@ import 'package:flash_dox/features/scanner/data/draft_service.dart';
 import 'package:flash_dox/features/scanner/data/import_pipeline.dart';
 import 'package:flash_dox/features/scanner/data/import_service.dart';
 import 'package:flash_dox/features/scanner/presentation/pages/camera_page.dart';
-import 'package:flash_dox/shared/widgets/ad_banner.dart';
 import 'package:flash_dox/shared/widgets/list_native_ads.dart';
 import 'package:flash_dox/shared/widgets/widgets.dart';
 import 'package:flutter/material.dart';
@@ -383,6 +382,7 @@ class _HomeViewState extends State<_HomeView> {
         final cubit = context.read<HomeCubit>();
         final showEmpty = !s.loading && s.all.isEmpty && s.search.isEmpty;
         final plain = !_searching && !s.selecting;
+        final bottomPad = MediaQuery.paddingOf(context).bottom;
         // Recent rows: a document index, or -1 - slot for a loaded native ad.
         // No ads in search results. They stay while selecting so rows don't
         // jump under the finger.
@@ -513,62 +513,57 @@ class _HomeViewState extends State<_HomeView> {
         return AppScaffold(
           body: SafeArea(
             bottom: false,
-            child: AdBannerFrame(
-              child: Stack(
-                children: [
-                  Column(
-                    children: [
-                      if (s.selecting)
-                        _SelectionBar(
-                          count: s.selected.length,
-                          all: s.documents.isNotEmpty && s.selected.length == s.documents.length,
-                          onClose: cubit.clearSelection,
-                          onSelectAll: cubit.selectAll,
-                          onDeselectAll: cubit.selectNone,
-                        )
-                      else if (_searching)
-                        _SearchBar(controller: _searchCtrl, onChanged: cubit.search, onBack: _closeSearch)
-                      else
-                        _Header(
-                          divider: _scrolled,
-                          onSearch: _openSearch,
-                          onSettings: () => context.push(Routes.settings),
-                        ),
-                      Expanded(
-                        child: CustomScrollView(
-                          controller: _scroll,
-                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                          slivers: list,
-                        ),
+            child: Stack(
+              children: [
+                Column(
+                  children: [
+                    if (s.selecting)
+                      _SelectionBar(
+                        count: s.selected.length,
+                        all: s.documents.isNotEmpty && s.selected.length == s.documents.length,
+                        onClose: cubit.clearSelection,
+                        onSelectAll: cubit.selectAll,
+                        onDeselectAll: cubit.selectNone,
+                      )
+                    else if (_searching)
+                      _SearchBar(controller: _searchCtrl, onChanged: cubit.search, onBack: _closeSearch)
+                    else
+                      _Header(
+                        divider: _scrolled,
+                        onSearch: _openSearch,
+                        onSettings: () => context.push(Routes.settings),
                       ),
-                    ],
+                    Expanded(
+                      child: CustomScrollView(
+                        controller: _scroll,
+                        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                        slivers: list,
+                      ),
+                    ),
+                  ],
+                ),
+                if (plain)
+                  Positioned(
+                    right: 20,
+                    bottom: 24 + bottomPad,
+                    child: ScanFab(onPressed: () => _scan(context, ScanMode.document)),
                   ),
-                  if (plain)
-                    // The inset inside the banner frame: 0 while a banner shows.
-                    Builder(
-                      builder: (inner) => Positioned(
-                        right: 20,
-                        bottom: 24 + MediaQuery.paddingOf(inner).bottom,
-                        child: ScanFab(onPressed: () => _scan(context, ScanMode.document)),
-                      ),
+                if (s.selecting)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: SelectionActionBar(
+                      enabled: s.selected.isNotEmpty,
+                      actions: [
+                        SelectionAction(AppIcons.delete, l.commonDelete, () => _deleteSelected(context), danger: true),
+                        SelectionAction(AppIcons.share, l.viewerShare, () => _shareSelected(context)),
+                        SelectionAction(AppIcons.files, l.viewerMove, () => _moveSelected(context)),
+                      ],
                     ),
-                  if (s.selecting)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: SelectionActionBar(
-                        enabled: s.selected.isNotEmpty,
-                        actions: [
-                          SelectionAction(AppIcons.delete, l.commonDelete, () => _deleteSelected(context), danger: true),
-                          SelectionAction(AppIcons.share, l.viewerShare, () => _shareSelected(context)),
-                          SelectionAction(AppIcons.files, l.viewerMove, () => _moveSelected(context)),
-                        ],
-                      ),
-                    ),
-                  if (_importing) ProgressOverlay(label: l.sharePreparing),
-                ],
-              ),
+                  ),
+                if (_importing) ProgressOverlay(label: l.sharePreparing),
+              ],
             ),
           ),
         );
