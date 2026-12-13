@@ -29,5 +29,13 @@
   },
   "remoteconfig": {
     "template": "remoteconfig.template.json"
+  },
+  "hosting": {
+    "site": "flashdox",
+    "public": "site",
+    "ignore": [
+      "README.md",
+      "**/.*"
+    ]
   }
 }

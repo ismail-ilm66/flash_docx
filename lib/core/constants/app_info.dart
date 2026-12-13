@@ -7,7 +7,7 @@ abstract final class AppInfo {
   static const String iosBundleId = 'com.swtnoa.flashdox';
 
   /// GitHub Pages, from `site/` in this repo (see site/README.md).
-  static const String siteUrl = 'https://ismail-ilm66.github.io/flash-dox-site';
+  static const String siteUrl = 'https://flashdox.web.app';
   static const String privacyPolicyUrl = '$siteUrl/privacy.html';
   static const String faqUrl = '$siteUrl/faq.html';
   static const String playStoreUrl =

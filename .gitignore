@@ -56,3 +56,7 @@ android/.kotlin/
 /android/app/google-services.json
 /ios/Runner/GoogleService-Info.plist
 /lib/firebase_options.dart
+
+# Firebase CLI deploy cache
+/.firebase/
+/.crashlytics/

@@ -5,7 +5,7 @@ Placeholders to replace before a store release.
 | Item | Where |
 |---|---|
 | App ID | final: `com.swtnoa.flashdox` (2026-11-09) in `android/app/build.gradle.kts`, `ios/Runner.xcodeproj`, `core/constants/app_info.dart` |
-| Privacy / FAQ / store URLs | privacy and FAQ done: `site/` published to GitHub Pages (`site/README.md`), `siteUrl` in `core/constants/app_info.dart`; App Store URL still a placeholder |
+| Privacy / FAQ / store URLs | privacy and FAQ done: `site/` published to Firebase Hosting at https://flashdox.web.app (`site/README.md`), `siteUrl` in `core/constants/app_info.dart`; App Store URL still a placeholder |
 | Firebase and AdMob | Configure the matching Android project, app, native unit and rewarded unit using the steps below. |
 | App icon | round 11 (option C: scan corners + page with a bolt): sources in `assets/icon/`, regenerate with `dart run flutter_launcher_icons` (then put `ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS` back to `YES` in `ios/Runner.xcodeproj/project.pbxproj`: the tool writes an invalid value). Splash mark `assets/splash/splash_mark_1152.png` (`dart run flutter_native_splash:create`). The owner uploads the new 512 px store icon and feature graphic when v1.1 goes live |
 | Design icons | done: the canvas's stroke set is in `assets/icons/`; entries still on Material fallbacks in `shared/widgets/app_icons.dart` have no `asset:` |
