@@ -1,0 +1,104 @@
+"""Dumps the R2-10 reference (flashdox_reference_r2_10.py, part D: Auto with
+colour protection) for the Dart parity tests.
+
+For each reference/<name>_warp.png (the shared inputs of dump_reference.py)
+and two synthetic pages (a crayon drawing and a printed cover, no private
+photos; their input is reference/<name>_page.png):
+  * reference/<name>_auto_v2.png    auto_v2(warp)
+  * reference/<name>_boost_v2.png   auto_v2(warp, chroma=1.35)
+  * reference/<name>_v2.json        colour share and path (protected / gentle)
+
+The app decides the path on its cleaned (denoised) page, so here the colour
+share is measured on R._denoise(warp) too; everything else is the reference.
+Part F (detection) needs flashdox_reference_r2.py, which is not here yet: a
+stub stands in so the module imports.
+Run: python3 tool/reference/dump_r2_10.py
+"""
+import glob, json, os, sys, types
+import cv2 as cv
+import numpy as np
+
+here = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, here)
+if 'flashdox_reference_r2' not in sys.modules:
+    try:
+        import flashdox_reference_r2  # noqa: F401
+    except ImportError:
+        stub = types.ModuleType('flashdox_reference_r2')
+        stub._touches = lambda *a, **k: 0.0
+        sys.modules['flashdox_reference_r2'] = stub
+import flashdox_reference as R  # noqa: E402
+import flashdox_reference_r2_10 as D  # noqa: E402
+
+out = os.path.join(here, '..', '..', 'test', 'fixtures', 'reference')
+
+
+def synthetic_crayon():
+    """A workbook page: cream paper, black outlines, crayon fills (strokes
+    with paper between them), a light one too, and a line of text."""
+    rng = np.random.default_rng(7)
+    h, w = 1400, 1000
+    img = np.full((h, w, 3), (222, 236, 243), np.uint8)   # cream (BGR)
+    shades = [((150, 120, 235), (500, 420), 170),         # pink apple
+              ((60, 200, 240), (300, 900), 150),          # yellow
+              ((80, 170, 90), (720, 950), 140),           # green leaf
+              ((175, 200, 245), (520, 1180), 120)]        # pale peach (light crayon)
+    for colour, (cx, cy), r in shades:
+        mask = np.zeros((h, w), np.uint8)
+        cv.circle(mask, (cx, cy), r, 255, -1)
+        strokes = np.zeros((h, w), np.uint8)
+        for _ in range(260):
+            x0, y0 = rng.integers(cx - r, cx + r), rng.integers(cy - r, cy + r)
+            ang = rng.uniform(-0.5, 0.5) + 0.8
+            L = rng.integers(20, 80)
+            cv.line(strokes, (int(x0), int(y0)), (int(x0 + L * np.cos(ang)), int(y0 + L * np.sin(ang))), 255, int(rng.integers(3, 7)))
+        fill = (strokes > 0) & (mask > 0)
+        img[fill] = colour
+        cv.circle(img, (cx, cy), r, (25, 25, 25), 5)
+    for i, word in enumerate(['Colour the apple red', 'and the leaf green.']):
+        cv.putText(img, word, (90, 120 + 60 * i), cv.FONT_HERSHEY_SIMPLEX, 1.4, (30, 30, 30), 3, cv.LINE_AA)
+    # A soft shadow from the top left.
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    light = 0.78 + 0.22 * np.clip((xx + yy) / (w + h) * 1.6, 0, 1)
+    return np.clip(img * light[..., None], 0, 255).astype(np.uint8)
+
+
+def synthetic_cover():
+    """A printed cover: colour nearly everywhere, a title."""
+    h, w = 1400, 1000
+    img = np.zeros((h, w, 3), np.uint8)
+    img[:] = (190, 120, 40)                                  # blue sky
+    img[700:] = (60, 150, 70)                                # green field
+    cv.rectangle(img, (0, 1150), (w, h), (60, 110, 170), -1) # brown floor
+    cv.circle(img, (760, 260), 120, (60, 210, 250), -1)      # sun
+    cv.rectangle(img, (80, 60), (920, 200), (245, 245, 245), -1)
+    cv.putText(img, 'MY WORKBOOK', (120, 160), cv.FONT_HERSHEY_SIMPLEX, 2.6, (40, 40, 200), 7, cv.LINE_AA)
+    # Black print: outlines and a line of text, as on a real cover.
+    cv.circle(img, (760, 260), 120, (20, 20, 20), 6)
+    cv.rectangle(img, (300, 820), (700, 1100), (20, 20, 20), 8)
+    cv.putText(img, 'Class 2 - Book 1', (300, 1280), cv.FONT_HERSHEY_SIMPLEX, 1.8, (15, 15, 15), 5, cv.LINE_AA)
+    return img
+
+
+inputs = {os.path.basename(p)[:-len('_warp.png')]: cv.imread(p) for p in sorted(glob.glob(os.path.join(out, '*_warp.png')))}
+inputs['synthetic_crayon'] = synthetic_crayon()
+inputs['synthetic_cover'] = synthetic_cover()
+for name, img in inputs.items():
+    if name.startswith('synthetic_'):
+        cv.imwrite(os.path.join(out, f'{name}_page.png'), img)  # not *_warp: no round-12 outputs
+    share = D.colour_share(R._denoise(img))
+    path = 'gentle' if share >= D.CP_GENTLE else 'protected'
+
+    def v2(chroma):
+        if path == 'gentle':
+            return D.gentle_colour(img)
+        R._paper_background, R._whiten_paper = D._paper_background, D._whiten_paper
+        try:
+            return R.filter_auto_color(img, chroma=chroma)
+        finally:
+            R._paper_background, R._whiten_paper = D._orig_bg, D._orig_whiten
+
+    cv.imwrite(os.path.join(out, f'{name}_auto_v2.png'), v2(1.10))
+    cv.imwrite(os.path.join(out, f'{name}_boost_v2.png'), v2(1.35))
+    json.dump({'colour_share': round(share, 4), 'path': path}, open(os.path.join(out, f'{name}_v2.json'), 'w'), indent=1)
+    print(f'{name}: colour areas {share:.1%} -> {path}')

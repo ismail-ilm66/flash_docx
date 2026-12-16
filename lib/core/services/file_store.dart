@@ -455,10 +455,11 @@ class FileStore {
 
   /// Bumped when the look of a rendered page changes (round 8: the border
   /// clean-up; 9, round 11: shadow vs object rule, bent pages; 10, round
-  /// 11f / reference round 12: shadows, specks, coloured borders). R2-01:
+  /// 11f / reference round 12: shadows, specks, coloured borders; 11, R2-10:
+  /// colour protection on Auto and Colour boost). R2-01:
   /// part of [resultKey] only. Saved pages keep the look they were made
   /// with until the user edits them; nothing is deleted on an update.
-  static const int renderVersion = 10;
+  static const int renderVersion = 11;
 
   /// Export temp + the documents' export page caches (Settings → Clear
   /// temp). R2-01: the pages' display images and thumbnails stay: they

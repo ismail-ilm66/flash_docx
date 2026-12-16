@@ -64,7 +64,11 @@ void main() {
         'auto': (pipe.autoFilter, cv.IMREAD_COLOR),
         'id': (pipe.idColorFilter, cv.IMREAD_COLOR),
         'bw': (pipe.bwPrintFilter, cv.IMREAD_COLOR),
-        'boost': (pipe.colorBoostFilter, cv.IMREAD_COLOR),
+        // Round 12 Colour boost, without R2-10's colour protection.
+        'boost': ((m) => pipe.autoFilter(m, chroma: 1.35), cv.IMREAD_COLOR),
+        // R2-10 A (tool/reference/dump_r2_10.py): Auto and Colour boost.
+        'auto_v2': ((m) => pipe.autoFilter(m, protect: true), cv.IMREAD_COLOR),
+        'boost_v2': (pipe.colorBoostFilter, cv.IMREAD_COLOR),
         'gray': (pipe.grayscaleFilter, cv.IMREAD_COLOR),
         'border': ((m) {
           final auto = pipe.autoFilter(m);

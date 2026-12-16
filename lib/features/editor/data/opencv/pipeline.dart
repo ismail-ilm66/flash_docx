@@ -2785,9 +2785,9 @@ cv.Mat levelsL(cv.Mat bgr, double loPct, double hiPct, {double span = 252}) {
 /// Rounding between steps and then stretching contrast is what drew grey
 /// "marble" patches and contour lines on plain paper. [chroma] scales the
 /// colour (Colour boost 1.35, Grayscale 0).
-cv.Mat autoFilter(cv.Mat bgr, {double chroma = 1.10}) {
+cv.Mat autoFilter(cv.Mat bgr, {double chroma = 1.10, bool protect = false}) {
   final dn = denoise(bgr);
-  final out = autoFrom(dn, chroma: chroma);
+  final out = autoFrom(dn, chroma: chroma, protect: protect);
   dn.dispose();
   return out;
 }
@@ -2796,7 +2796,13 @@ cv.Mat autoFilter(cv.Mat bgr, {double chroma = 1.10}) {
 /// balance, then shadow removal by dividing by the paper background. Text
 /// pages get the full effect; photo-heavy pages keep 25 % of the original
 /// light. Float32 BGR (0..255+), not rounded.
-cv.Mat flattenPage(cv.Mat dn, {String? cacheKey}) {
+cv.Mat flattenPage(cv.Mat dn, {String? cacheKey}) => _flatten(dn, cacheKey: cacheKey).flat;
+
+/// [flattenPage]; with [protect] (R2-10 A, Auto and Colour boost) the
+/// paper under colour areas is filled in from the paper around them
+/// ([paperBackgroundColour]), and the colour-area mask comes back too
+/// (the reference's `_LAST_COLOUR_AREAS`, 500 px), or null.
+({cv.Mat flat, cv.Mat? colourAreas}) _flatten(cv.Mat dn, {String? cacheKey, bool protect = false}) {
   // Round 11c: the gray-world means on every 4th row and column.
   final means = _subMeans3(dn);
   final avg = (means[0] + means[1] + means[2]) / 3;
@@ -2811,7 +2817,14 @@ cv.Mat flattenPage(cv.Mat dn, {String? cacheKey}) {
   for (final x in fc) {
     x.dispose();
   }
-  final (bg, shadowEdges) = paperBackground(f, cacheKey: cacheKey);
+  cv.Mat bg;
+  cv.Mat? shadowEdges;
+  cv.Mat? colour;
+  if (protect) {
+    (bg, shadowEdges, colour) = paperBackgroundColour(f, cacheKey: cacheKey);
+  } else {
+    (bg, shadowEdges) = paperBackground(f, cacheKey: cacheKey);
+  }
   final floor = cv.Mat.fromScalar(bg.rows, bg.cols, bg.type, cv.Scalar.all(30));
   final bgc = cv.max(bg, floor);
   var flat = cv.divide(f, bgc, scale: 245);
@@ -2844,8 +2857,9 @@ cv.Mat flattenPage(cv.Mat dn, {String? cacheKey}) {
   final out = cv.addWeighted(flat, blend, f, 1 - blend, 0);
   flat.dispose();
   f.dispose();
-  return out;
+  return (flat: out, colourAreas: colour);
 }
+
 
 /// Reference `_paper_background` (round 9, round 11 P0-9): paper brightness
 /// per channel (float32, full size), following shadows closely. At 500 px a
@@ -3149,11 +3163,38 @@ double textPageStrength(cv.Mat gray) {
 /// P0-2: each page is cleaned once and every filter starts from that).
 /// [cacheKey] names [dn] (a cleaned page file and size) so its paper
 /// background is worked out once for every filter.
-cv.Mat autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey}) {
-  final merged = flattenPage(dn, cacheKey: cacheKey);
+///
+/// R2-10 A, [protect] (Auto and Colour boost, reference `auto_v2`): a page
+/// mostly covered by colour (a cover, a poster, a photo) takes the gentle
+/// colour path ([gentleColour]); any other page keeps its colour areas
+/// (crayon fills, printed colour) out of the background division and the
+/// paper whitening. A result much darker than the page also takes the
+/// gentle path (R2-04's safety net).
+cv.Mat autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect = false}) {
+  if (!protect) return _autoFrom(dn, chroma: chroma, cacheKey: cacheKey);
+  final share = colourShare(dn);
+  if (share >= kCpGentle) {
+    PerfLog.tagged('PAGE', {'colour_areas': share.toStringAsFixed(2), 'path': 'gentle'}, isolate: 'worker');
+    return gentleColour(dn);
+  }
+  final out = _autoFrom(dn, chroma: chroma, cacheKey: cacheKey, protect: true);
+  PerfLog.tagged('PAGE', {'colour_areas': share.toStringAsFixed(2), 'path': 'protected'}, isolate: 'worker');
+  if (tooDark(out, dn)) {
+    PerfLog.tagged('PAGE', {'fallback': 'too_dark', 'path': 'gentle'}, isolate: 'worker');
+    out.dispose();
+    return gentleColour(dn);
+  }
+  return out;
+}
+
+cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect = false}) {
+  final flattened = _flatten(dn, cacheKey: cacheKey, protect: protect);
+  final merged = flattened.flat;
+  final colourAreas = flattened.colourAreas;
   // Round 11n, P0-50: the slow half is done; an outdated job stops here.
   if (JobAbort.requested) {
     merged.dispose();
+    colourAreas?.dispose();
     throw const JobAborted('filter (flatten)');
   }
   // To float Lab (L 0..100).
@@ -3177,7 +3218,8 @@ cv.Mat autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey}) {
   );
   final l = _clip(stretched, 0, 100);
   stretched.dispose();
-  final w = whitenPaper(l, labCh[1], labCh[2]);
+  final w = protect ? whitenPaperColour(l, labCh[1], labCh[2], colourAreas) : whitenPaper(l, labCh[1], labCh[2]);
+  colourAreas?.dispose();
   if (!identical(w.l, l)) l.dispose();
   // Round 11b: dim-light grain, on text pages only.
   final mag = cv.magnitude(labCh[1], labCh[2]);
@@ -3384,6 +3426,429 @@ cv.Mat _matOf(Float32List v, int h, int w) => cv.Mat.fromList(h, w, cv.MatType.C
   if (!identical(cc, chroma)) cc.dispose();
   chroma.dispose();
   return (l: _matOf(l2, h, w), chroma: _matOf(k, h, w), strength: strength);
+}
+
+// ---------------------------------------------------------------------------
+// R2-10 A: colour protection (reference flashdox_reference_r2_10.py, part D)
+// ---------------------------------------------------------------------------
+
+/// Colour distance from the paper's own tint (Lab a, b): below [kCpChromaLo]
+/// paper or ink, above [kCpChromaHi] colour.
+const double kCpChromaLo = 4.0;
+const double kCpChromaHi = 9.0;
+
+/// At 500 px: thinner marks (text, ink, outlines) are not colour areas.
+const int kCpOpen = 5;
+
+/// Of the page: smaller coloured blobs are ink, not areas.
+const double kCpMinArea = 4e-4;
+
+/// Colour areas above this share: no background fill (gentle path anyway).
+const double kCpMax = 0.75;
+
+/// Colour areas at least this share: the gentle colour path.
+const double kCpGentle = 0.60;
+
+/// An outlined region whose mean colour distance is above this is a
+/// coloured-in area; regions above [kCpRegionMax] of the page are not.
+const double kCpRegionDc = 5.0;
+const double kCpRegionMax = 0.30;
+
+/// Reference `paper_tint`: the median a, b of the paper (bright pixels, the
+/// top 35 % of L, that are not strongly coloured), on every 2nd row and
+/// column. Cream paper or warm light is "paper", not "colour".
+(double, double) paperTint(Float32List l, Float32List a, Float32List b, int w, int h) {
+  final ls = <double>[];
+  final as = <double>[];
+  final bs = <double>[];
+  for (var y = 0; y < h; y += 2) {
+    for (var x = 0; x < w; x += 2) {
+      final i = y * w + x;
+      ls.add(l[i]);
+      as.add(a[i]);
+      bs.add(b[i]);
+    }
+  }
+  final p65 = _percentileOf(Float32List.fromList(ls), 65);
+  final pa = <double>[];
+  final pb = <double>[];
+  for (var i = 0; i < ls.length; i++) {
+    if (ls[i] >= p65 && math.sqrt(as[i] * as[i] + bs[i] * bs[i]) < 15) {
+      pa.add(as[i]);
+      pb.add(bs[i]);
+    }
+  }
+  if (pa.length < 50) return (0.0, 0.0);
+  return (_percentileOf(Float32List.fromList(pa), 50), _percentileOf(Float32List.fromList(pb), 50));
+}
+
+/// Reference `colour_areas`: 8-bit BGR, white-balanced, ~500 px in; an
+/// 8-bit mask out (255 = a coloured area). Two ways in: pixels clearly
+/// coloured (distance > 9 from the paper tint; a closing joins crayon
+/// strokes into one fill, an opening drops thin lines and ink), and regions
+/// enclosed by dark lines (a drawing's outline) whose average colour
+/// distance is > 5: light crayon leaves paper between its strokes, so pixel
+/// by pixel it looks like paper.
+cv.Mat colourAreas(cv.Mat small) {
+  final h = small.rows;
+  final w = small.cols;
+  final n = h * w;
+  final mb = cv.medianBlur(small, 5);
+  final lab = cv.cvtColor(mb, cv.COLOR_BGR2Lab);
+  mb.dispose();
+  final ld = lab.isContinuous ? lab.data : lab.clone().data;
+  final lv = Float32List(n);
+  final av = Float32List(n);
+  final bv = Float32List(n);
+  for (var i = 0; i < n; i++) {
+    lv[i] = ld[3 * i].toDouble();
+    av[i] = ld[3 * i + 1] - 128.0;
+    bv[i] = ld[3 * i + 2] - 128.0;
+  }
+  lab.dispose();
+  final (pa, pb) = paperTint(lv, av, bv, w, h);
+  final c = Float32List(n);
+  final m0 = Uint8List(n);
+  for (var i = 0; i < n; i++) {
+    final da = av[i] - pa;
+    final db = bv[i] - pb;
+    c[i] = math.sqrt(da * da + db * db);
+    if (c[i] > kCpChromaHi) m0[i] = 255;
+  }
+  final k = cv.getStructuringElement(cv.MORPH_ELLIPSE, (kCpOpen, kCpOpen));
+  final mM = cv.Mat.fromList(h, w, cv.MatType.CV_8UC1, m0);
+  final closed = _morph(mM, cv.MORPH_CLOSE, k);
+  mM.dispose();
+  final clear = _morph(closed, cv.MORPH_OPEN, k);
+  closed.dispose();
+  // (2) Outlined regions.
+  final gray = cv.cvtColor(small, cv.COLOR_BGR2GRAY);
+  final k9 = cv.getStructuringElement(cv.MORPH_RECT, (9, 9));
+  final gc = _morph(gray, cv.MORPH_CLOSE, k9);
+  k9.dispose();
+  final paperL = cv.medianBlur(gc, 9);
+  gc.dispose();
+  final gd = gray.data;
+  final pd = paperL.data;
+  final l0 = Uint8List(n);
+  for (var i = 0; i < n; i++) {
+    if (pd[i] - gd[i] > 35) l0[i] = 1;
+  }
+  gray.dispose();
+  paperL.dispose();
+  final l0M = cv.Mat.fromList(h, w, cv.MatType.CV_8UC1, l0);
+  final k3 = cv.getStructuringElement(cv.MORPH_RECT, (3, 3));
+  final linesM = _dilate(l0M, k3);
+  l0M.dispose();
+  k3.dispose();
+  final lines = Uint8List.fromList(linesM.data);
+  linesM.dispose();
+  final inv = Uint8List(n);
+  for (var i = 0; i < n; i++) {
+    inv[i] = 1 - lines[i];
+  }
+  final invM = cv.Mat.fromList(h, w, cv.MatType.CV_8UC1, inv);
+  final labels = cv.Mat.empty();
+  final stats = cv.Mat.empty();
+  final centroids = cv.Mat.empty();
+  final nr = cv.connectedComponentsWithStats(invM, labels, stats, centroids, 4, cv.MatType.CV_32S, -1);
+  invM.dispose();
+  centroids.dispose();
+  final lbl = Int32List.fromList(labels.data.buffer.asInt32List(labels.data.offsetInBytes, n));
+  labels.dispose();
+  final st = _statsOf(stats, nr);
+  stats.dispose();
+  final sums = Float64List(nr);
+  final cnt = Int32List(nr);
+  for (var i = 0; i < n; i++) {
+    sums[lbl[i]] += c[i];
+    cnt[lbl[i]]++;
+  }
+  final ok = List<bool>.generate(nr, (r) {
+    final area = st[r * 5 + 4];
+    return area >= 1e-3 * n && area <= kCpRegionMax * n && sums[r] / math.max(cnt[r], 1) > kCpRegionDc;
+  });
+  if (nr > 0 && lines[0] != 0) ok[0] = false;
+  final r0 = Uint8List(n);
+  for (var i = 0; i < n; i++) {
+    if (ok[lbl[i]]) r0[i] = 255;
+  }
+  final r0M = cv.Mat.fromList(h, w, cv.MatType.CV_8UC1, r0);
+  final reg = _morph(r0M, cv.MORPH_CLOSE, k); // the outline's inner edge too
+  r0M.dispose();
+  final both = cv.bitwiseOR(clear, reg);
+  clear.dispose();
+  reg.dispose();
+  // Keep blobs of at least 0.04 % of the page.
+  final labels2 = cv.Mat.empty();
+  final stats2 = cv.Mat.empty();
+  final centroids2 = cv.Mat.empty();
+  final nb = cv.connectedComponentsWithStats(both, labels2, stats2, centroids2, 8, cv.MatType.CV_32S, -1);
+  both.dispose();
+  centroids2.dispose();
+  final lbl2 = Int32List.fromList(labels2.data.buffer.asInt32List(labels2.data.offsetInBytes, n));
+  labels2.dispose();
+  final st2 = _statsOf(stats2, nb);
+  stats2.dispose();
+  final keep = Uint8List(nb);
+  for (var r = 1; r < nb; r++) {
+    if (st2[r * 5 + 4] >= kCpMinArea * n) keep[r] = 255;
+  }
+  final o0 = Uint8List(n);
+  for (var i = 0; i < n; i++) {
+    o0[i] = keep[lbl2[i]];
+  }
+  final o0M = cv.Mat.fromList(h, w, cv.MatType.CV_8UC1, o0);
+  final out = _dilate(o0M, k);
+  o0M.dispose();
+  k.dispose();
+  return out;
+}
+
+/// Reference R2-10 `_paper_background`: the round 12 background
+/// ([paperBackground]), then under colour areas the paper level is filled
+/// in from the paper around them (`inpaint` at 500 px, like protected
+/// photos) with a soft edge. Dividing then removes the shadows but leaves
+/// the colour as it is. Also returns the colour areas (500 px) when they
+/// cover more than nothing and at most [kCpMax] of the page, else null.
+(cv.Mat, cv.Mat?, cv.Mat?) paperBackgroundColour(cv.Mat f, {String? cacheKey}) {
+  final h = f.rows;
+  final w = f.cols;
+  final s = 500.0 / math.max(h, w);
+  final sw = math.max(1, (w * s).toInt());
+  final sh = math.max(1, (h * s).toInt());
+  final f8 = f.convertTo(cv.MatType.CV_8UC3, beta: _trunc);
+  final small = cv.resize(f8, (sw, sh), interpolation: cv.INTER_AREA);
+  f8.dispose();
+  final col = colourAreas(small);
+  small.dispose();
+  final share = cv.countNonZero(col) / (sw * sh);
+  final (bg, edges) = paperBackground(f, cacheKey: cacheKey);
+  if (share == 0 || share > kCpMax) {
+    col.dispose();
+    return (bg, edges, null);
+  }
+  final bgs = cv.resize(bg, (sw, sh), interpolation: cv.INTER_AREA);
+  final bgs8 = bgs.convertTo(cv.MatType.CV_8UC3, beta: _trunc);
+  bgs.dispose();
+  final filled8 = cv.inpaint(bgs8, col, 15, cv.INPAINT_TELEA);
+  bgs8.dispose();
+  final filledF = filled8.convertTo(cv.MatType.CV_32FC3);
+  filled8.dispose();
+  final filled = cv.gaussianBlur(filledF, (0, 0), 2.5);
+  filledF.dispose();
+  final colF = col.convertTo(cv.MatType.CV_32FC1, alpha: 1 / 255);
+  final wSmall = cv.gaussianBlur(colF, (0, 0), 2);
+  colF.dispose();
+  final w1 = cv.resize(wSmall, (w, h), interpolation: cv.INTER_LINEAR);
+  wSmall.dispose();
+  final up = cv.resize(filled, (w, h), interpolation: cv.INTER_CUBIC);
+  filled.dispose();
+  final wgt = cv.merge(cv.VecMat.fromList([w1, w1, w1]));
+  w1.dispose();
+  // wf · up + (1 − wf) · bg
+  final diff = cv.subtract(up, bg);
+  up.dispose();
+  final part = cv.multiply(wgt, diff);
+  wgt.dispose();
+  diff.dispose();
+  final out = cv.add(bg, part);
+  part.dispose();
+  bg.dispose();
+  return (out, edges, col);
+}
+
+/// Reference R2-10 `_whiten_paper`: [whitenPaper] with two changes. The
+/// text-page gate counts mid-tones on plain (non-colour) pixels only, and
+/// coloured pixels keep their L and their chroma: each pixel's whitening
+/// is multiplied by 1 − keep, keep a smoothstep of the colour distance
+/// from the paper tint (4 → 9), and 1 inside a colour area ([areas], soft
+/// edge), so the paper between crayon strokes stays as it is.
+({cv.Mat l, cv.Mat? chroma, double strength}) whitenPaperColour(cv.Mat l, cv.Mat a, cv.Mat b, cv.Mat? areas) {
+  final chroma = cv.magnitude(a, b);
+  final ls = _subF(l);
+  final cs = _subF(chroma);
+  chroma.dispose();
+  final p40 = _percentileOf(Float32List.fromList(ls), 40);
+  final paper = Float32List.fromList([
+    for (var i = 0; i < ls.length; i++)
+      if (cs[i] < 12 && ls[i] > p40) ls[i],
+  ]);
+  if (paper.isEmpty) return (l: l, chroma: null, strength: 0.0);
+  final pL = _percentileOf(paper, 15);
+  final (h, w) = (l.rows, l.cols);
+  final lv = _floats(l);
+  final av = _floats(a);
+  final bv = _floats(b);
+  final (pa, pb) = paperTint(lv, av, bv, w, h);
+  final dc = Float32List(h * w);
+  for (var i = 0; i < h * w; i++) {
+    final da = av[i] - pa;
+    final db = bv[i] - pb;
+    dc[i] = math.sqrt(da * da + db * db);
+  }
+  // The gate, on plain pixels (the same every-4th grid as [ls]).
+  var plain = 0;
+  var mid = 0;
+  var j = 0;
+  for (var y = 0; y < h; y += 4) {
+    for (var x = 0; x < w; x += 4) {
+      if (dc[y * w + x] < kCpChromaLo) {
+        plain++;
+        final v = ls[j];
+        if (v > 0.35 * pL && v < 0.80 * pL) mid++;
+      }
+      j++;
+    }
+  }
+  if (plain < 0.2 * ls.length) return (l: l, chroma: null, strength: 0.0);
+  final strength = ((0.10 - mid / plain) / 0.03).clamp(0.0, 1.0);
+  if (strength == 0) return (l: l, chroma: null, strength: 0.0);
+  final t0 = 0.70 * pL;
+  final span = math.max(1e-3, pL - t0);
+  final sTab = Float32List(1001);
+  for (var i = 0; i <= 1000; i++) {
+    final g = i / 10.0;
+    final x = ((g - t0) / span).clamp(0.0, 1.0);
+    sTab[i] = x * x * (3 - 2 * x) * strength;
+  }
+  Float32List? area;
+  if (areas != null) {
+    final af = areas.convertTo(cv.MatType.CV_32FC1, alpha: 1 / 255);
+    final up = cv.resize(af, (w, h), interpolation: cv.INTER_LINEAR);
+    af.dispose();
+    final blur = cv.gaussianBlur(up, (0, 0), math.max(1.0, 0.004 * math.max(h, w)));
+    up.dispose();
+    area = _floats(blur);
+    blur.dispose();
+  }
+  final l2 = Float32List(h * w);
+  final k = Float32List(h * w);
+  for (var i = 0; i < h * w; i++) {
+    final idx = (lv[i] * 10.0 + 0.5).clamp(0.0, 1000.0).toInt();
+    final xc = ((dc[i] - kCpChromaLo) / (kCpChromaHi - kCpChromaLo)).clamp(0.0, 1.0);
+    var keep = xc * xc * (3 - 2 * xc);
+    if (area != null && area[i] > keep) keep = area[i];
+    final st = sTab[idx] * (1 - keep);
+    l2[i] = lv[i] + st * (100.0 - lv[i]);
+    k[i] = 1.0 - 0.8 * st;
+  }
+  return (l: _matOf(l2, h, w), chroma: _matOf(k, h, w), strength: strength);
+}
+
+/// Reference `colour_share`: the share of the page covered by colour areas,
+/// at 500 px after a gray-world balance.
+double colourShare(cv.Mat bgr) {
+  final h = bgr.rows;
+  final w = bgr.cols;
+  final s = 500 / math.max(h, w);
+  final small = cv.resize(bgr, (math.max(1, (w * s).toInt()), math.max(1, (h * s).toInt())), interpolation: cv.INTER_AREA);
+  final mean = cv.mean(small);
+  final means = [mean.val1, mean.val2, mean.val3];
+  final avg = (means[0] + means[1] + means[2]) / 3;
+  final ch = cv.split(small);
+  small.dispose();
+  final balanced = [
+    for (var i = 0; i < 3; i++) ch[i].convertTo(cv.MatType.CV_8UC1, alpha: 1 + 0.6 * (avg / math.max(means[i], 1.0) - 1), beta: _trunc),
+  ];
+  ch.dispose();
+  final merged = cv.merge(cv.VecMat.fromList(balanced));
+  for (final m in balanced) {
+    m.dispose();
+  }
+  final col = colourAreas(merged);
+  merged.dispose();
+  final share = cv.countNonZero(col) / (col.rows * col.cols);
+  col.dispose();
+  return share;
+}
+
+/// Reference `gentle_colour` (colour pages: a cover, a poster, a photo),
+/// from an already cleaned page: white point from the brightest
+/// near-neutral pixels, levels 0.5–99.5 % on L, colour × 1.08, a light
+/// unsharp. No background division, no whitening, no despeckle.
+cv.Mat gentleColour(cv.Mat dn) {
+  final unit = dn.convertTo(cv.MatType.CV_32FC3, alpha: 1 / 255);
+  final lab = cv.cvtColor(unit, cv.COLOR_BGR2Lab);
+  unit.dispose();
+  final ch = cv.split(lab);
+  lab.dispose();
+  final lv = _floats(ch[0]);
+  final av = _floats(ch[1]);
+  final bv = _floats(ch[2]);
+  final (h, w) = (dn.rows, dn.cols);
+  final p85 = _percentileOf(lv, 85);
+  final ba = <double>[];
+  final bb = <double>[];
+  for (var i = 0; i < lv.length; i++) {
+    if (lv[i] > p85 && math.sqrt(av[i] * av[i] + bv[i] * bv[i]) < 15) {
+      ba.add(av[i]);
+      bb.add(bv[i]);
+    }
+  }
+  var shiftA = 0.0;
+  var shiftB = 0.0;
+  if (ba.length > 200) {
+    shiftA = 0.8 * _percentileOf(Float32List.fromList(ba), 50);
+    shiftB = 0.8 * _percentileOf(Float32List.fromList(bb), 50);
+  }
+  final lSub = _subF(ch[0]);
+  final lo = _percentileOf(lSub, 0.5);
+  final hi = _percentileOf(lSub, 99.5);
+  ch.dispose();
+  final kL = 98.0 / math.max(1e-3, hi - lo);
+  final l2 = Float32List(lv.length);
+  final a2 = Float32List(lv.length);
+  final b2 = Float32List(lv.length);
+  for (var i = 0; i < lv.length; i++) {
+    l2[i] = ((lv[i] - lo) * kL + 1.0).clamp(0.0, 100.0);
+    a2[i] = (av[i] - shiftA) * 1.08;
+    b2[i] = (bv[i] - shiftB) * 1.08;
+  }
+  final lM = _matOf(l2, h, w);
+  final aM = _matOf(a2, h, w);
+  final bM = _matOf(b2, h, w);
+  final lab2 = cv.merge(cv.VecMat.fromList([lM, aM, bM]));
+  for (final m in [lM, aM, bM]) {
+    m.dispose();
+  }
+  final bgrF = cv.cvtColor(lab2, cv.COLOR_Lab2BGR);
+  lab2.dispose();
+  final f255 = bgrF.convertTo(cv.MatType.CV_32FC3, alpha: 255);
+  bgrF.dispose();
+  final blur = cv.gaussianBlur(f255, (0, 0), 1.2);
+  final sharp = cv.addWeighted(f255, 1.30, blur, -0.30, 0);
+  final out = sharp.convertTo(cv.MatType.CV_8UC3);
+  for (final m in [f255, blur, sharp]) {
+    m.dispose();
+  }
+  return out;
+}
+
+/// R2-04's safety net: a result whose mean L is more than 25 below the
+/// page's, or with more than 40 % of its pixels below L 20 (at 500 px).
+bool tooDark(cv.Mat result, cv.Mat page) {
+  ({double mean, double darkShare}) lOf(cv.Mat m) {
+    final s = 500 / math.max(m.rows, m.cols);
+    final small = s < 1 ? cv.resize(m, ((m.cols * s).toInt(), (m.rows * s).toInt()), interpolation: cv.INTER_AREA) : m;
+    final gray = cv.cvtColor(small, cv.COLOR_BGR2Lab);
+    if (!identical(small, m)) small.dispose();
+    final d = gray.data;
+    var sum = 0.0;
+    var dark = 0;
+    final n = gray.rows * gray.cols;
+    for (var i = 0; i < n; i++) {
+      final l = d[3 * i] * 100 / 255;
+      sum += l;
+      if (l < 20) dark++;
+    }
+    gray.dispose();
+    return (mean: sum / n, darkShare: dark / n);
+  }
+
+  final r = lOf(result);
+  final p = lOf(page);
+  return r.mean < p.mean - 25 || r.darkShare > 0.40;
 }
 
 /// Clamps a float Mat to [lo, hi].
@@ -3607,17 +4072,17 @@ extension on cv.Mat {
 }
 
 /// "Colour boost": Auto with stronger colours (stamps, highlighter).
-cv.Mat colorBoostFilter(cv.Mat bgr) => autoFilter(bgr, chroma: 1.35);
+cv.Mat colorBoostFilter(cv.Mat bgr) => autoFilter(bgr, chroma: 1.35, protect: true);
 
 /// [colorBoostFilter] from an already cleaned page.
-cv.Mat colorBoostFrom(cv.Mat dn, {String? cacheKey}) => autoFrom(dn, chroma: 1.35, cacheKey: cacheKey);
+cv.Mat colorBoostFrom(cv.Mat dn, {String? cacheKey}) => autoFrom(dn, chroma: 1.35, cacheKey: cacheKey, protect: true);
 
 /// Filters whose Enhance result is cached between renders (the Auto look).
 bool usesAutoBase(FilterType f) => f == FilterType.auto;
 
 cv.Mat applyFilter(cv.Mat bgr, FilterType filter) => switch (filter) {
   FilterType.original => bgr.clone(),
-  FilterType.auto => autoFilter(bgr),
+  FilterType.auto => autoFilter(bgr, protect: true),
   FilterType.idColor => idColorFilter(bgr),
   FilterType.colorBoost => colorBoostFilter(bgr),
   FilterType.grayscale => grayscaleFilter(bgr),
@@ -3644,7 +4109,7 @@ cv.Mat cleanPage(cv.Mat warped, {bool card = false, bool quick = false}) {
 /// render it from the original instead; here it is just a copy.
 cv.Mat applyFilterFromClean(cv.Mat clean, FilterType filter, {String? cacheKey}) => switch (filter) {
   FilterType.original => clean.clone(),
-  FilterType.auto => autoFrom(clean, cacheKey: cacheKey),
+  FilterType.auto => autoFrom(clean, cacheKey: cacheKey, protect: true),
   FilterType.idColor => idColorFrom(clean),
   FilterType.colorBoost => colorBoostFrom(clean, cacheKey: cacheKey),
   FilterType.grayscale => grayscaleFrom(clean, cacheKey: cacheKey),
@@ -5502,7 +5967,7 @@ cv.Mat _autoBase(cv.Mat work, String path, StepTimer? timer, {bool cleaned = fal
     }
     m.dispose();
   }
-  final auto = cleaned ? autoFrom(work, cacheKey: cacheKey) : autoFilter(work);
+  final auto = cleaned ? autoFrom(work, cacheKey: cacheKey, protect: true) : autoFilter(work, protect: true);
   timer?.lap(cleaned ? 'auto' : 'auto base (denoise)');
   // Round 11c (A4): JPEG q95, not PNG; renamed so a half-written file is
   // never read.
