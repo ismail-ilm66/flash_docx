@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
+import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -260,6 +261,10 @@ class FileStore {
   String cropStandInPath(String docId, String pageId) => p.join(docDir(docId).path, 'thumb', '${pageId}_crop.jpg');
 
   static bool isCropStandIn(String? path) => path != null && path.endsWith('_crop.jpg');
+
+  /// R2-09: goes up when a PDF file's thumbnail is written after its row
+  /// (the row doesn't change, so Home's tile listens to this).
+  static final pdfThumbs = ValueNotifier<int>(0);
 
   /// Round 11h, P0-34: a page's viewer caches by (page, result key, size):
   /// the display image and the 240 px thumbnail. The same look always has

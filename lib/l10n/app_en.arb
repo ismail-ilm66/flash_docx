@@ -1107,6 +1107,8 @@
   "pdfSaveCopy": "Save as copy",
   "pdfSaved": "Saved",
   "pdfSavedSnack": "Saved to Flash Dox",
+  "pdfSavedView": "View",
+  "pdfSaving": "Saving…",
   "pdfFileInfo": "File info",
   "pdfInfoName": "Name",
   "pdfInfoPages": "Pages",

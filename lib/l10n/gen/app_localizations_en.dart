@@ -2064,6 +2064,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pdfSavedSnack => 'Saved to Flash Dox';
 
   @override
+  String get pdfSavedView => 'View';
+
+  @override
+  String get pdfSaving => 'Saving…';
+
+  @override
   String get pdfFileInfo => 'File info';
 
   @override

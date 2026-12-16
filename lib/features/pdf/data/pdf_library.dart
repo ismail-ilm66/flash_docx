@@ -1,11 +1,13 @@
 import 'dart:io';
 
 import 'package:flash_dox/core/error/failures.dart';
+import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/utils/date_format.dart';
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
+import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/pdf/data/pdf_engine.dart';
 import 'package:flash_dox/features/pdf/domain/page_ranges.dart';
 import 'package:flash_dox/features/pdf/domain/pdf_error.dart';
@@ -19,11 +21,17 @@ import 'package:path/path.dart' as p;
 /// once (the documents stream).
 @lazySingleton
 class PdfLibrary {
-  PdfLibrary(this._engine, this._files, this._add);
+  PdfLibrary(this._engine, this._files, this._add, this._processor);
 
   final PdfEngine _engine;
   final FileStore _files;
   final AddPdfFile _add;
+  final ImageProcessor _processor;
+
+  /// R2-09: [path] is in the app's own storage (its cache, where PDFs from
+  /// other apps are copied, or its files), so saving can move it.
+  bool owns(String path) =>
+      p.isWithin(p.dirname(_files.captureTemp.path), path) || p.isWithin(_files.root.path, path);
 
   /// Tool outputs and unlocked copies for the viewer, until they're saved
   /// (cleared on launch).
@@ -50,6 +58,11 @@ class PdfLibrary {
   /// [path] into the library as [title] ("(2)" when taken): copied, or
   /// moved when it's a tool's own output ([move]). A locked file is saved
   /// locked (its password is never stored).
+  ///
+  /// R2-09: [info] is what the caller already knows (the viewer: pages,
+  /// locked, size), so the file isn't opened again; the row goes in first
+  /// and the thumbnail follows in the background, from [firstPage] (page 1
+  /// as the viewer drew it) when given.
   Future<Either<Failure, ScanDocument>> save(
     String path, {
     required String title,
@@ -57,30 +70,62 @@ class PdfLibrary {
     DocFolder? folder,
     bool move = false,
     int? pages,
+    PdfInfo? info,
+    String? firstPage,
   }) async {
-    final PdfInfo info;
+    final total = Stopwatch()..start();
+    final PdfInfo known;
     try {
-      info = await _engine.info(path);
+      known = info ?? await _engine.info(path);
     } on PdfException catch (e) {
       return Left(PdfFailure(e.error.name));
     }
+    final infoMs = total.elapsedMilliseconds;
+    var moveMs = 0;
+    var dbMs = 0;
     final r = await _add(
       filePath: path,
       title: title,
-      info: PdfFileInfo(path: path, pageCount: info.pages > 0 ? info.pages : (pages ?? 0), fileSize: info.size, locked: info.locked, source: source),
+      info: PdfFileInfo(path: path, pageCount: known.pages > 0 ? known.pages : (pages ?? 0), fileSize: known.size, locked: known.locked, source: source),
       folder: folder,
       move: move,
+      onTimings: (m, d) => (moveMs, dbMs) = (m, d),
     );
+    final rowMs = total.elapsedMilliseconds;
     return r.map((doc) {
-      if (!info.locked) _thumb(doc);
+      if (!known.locked) {
+        _thumb(doc, firstPage: firstPage).whenComplete(() {
+          FileStore.pdfThumbs.value++;
+          PerfLog.tagged('PDF', {
+            'op': 'save',
+            'info_ms': info == null ? infoMs : 0,
+            'move_ms': moveMs,
+            'db_ms': dbMs,
+            'thumb_ms': total.elapsedMilliseconds - rowMs,
+            'total_ms': total.elapsedMilliseconds,
+            'moved': move,
+          });
+        }).ignore();
+      }
       return doc;
     });
   }
 
   /// Page 1 at 360 px, in the background (Home shows a PDF tile until then).
-  Future<void> _thumb(ScanDocument doc) async {
+  Future<void> _thumb(ScanDocument doc, {String? firstPage}) async {
     final pdf = doc.pdf;
     if (pdf == null) return;
+    // R2-09: page 1 as the viewer drew it, scaled to 360 px on the light
+    // worker; drawn again only when the viewer never drew it.
+    final page = firstPage == null ? null : await _processor.imageSize(firstPage).then<({int width, int height})?>((s) => s, onError: (_) => null);
+    if (page != null && page.width > 0) {
+      try {
+        await _processor.resizeExact(firstPage!, 360, (360 * page.height / page.width).round(), outputPath: thumbPath(doc), jpegQuality: 80);
+        return;
+      } on Object {
+        // Drawn from the file below.
+      }
+    }
     try {
       await _engine.render(pdf.path, 0, width: 360, out: thumbPath(doc), quality: 80);
       await _engine.closeRenderer(pdf.path);

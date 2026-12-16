@@ -81,11 +81,17 @@ class DocumentTile extends StatelessWidget {
                   : SizedBox(
                       width: isCard ? 42 : 36,
                       height: isCard ? 27 : 48,
-                      child: PageImage(
-                        path: pdfThumb ?? _shown(cover),
-                        cacheKey: pdfThumb ?? cover?.thumbPath ?? cover?.processedPath,
-                        cacheWidth: 120,
-                        radius: isCard ? 4 : 3,
+                      // R2-09: a PDF's thumbnail is written after its row.
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: FileStore.pdfThumbs,
+                        builder: (context, _, _) => pdfThumb != null && !File(pdfThumb).existsSync()
+                            ? Center(child: AppIcon(AppIcons.pdf, size: 22, color: c.muted))
+                            : PageImage(
+                          path: pdfThumb ?? _shown(cover),
+                          cacheKey: pdfThumb ?? cover?.thumbPath ?? cover?.processedPath,
+                          cacheWidth: 120,
+                          radius: isCard ? 4 : 3,
+                        ),
                       ),
                     ),
             ),

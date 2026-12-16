@@ -351,6 +351,7 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i794.PdfEngine>(),
         gh<_i626.FileStore>(),
         gh<_i310.AddPdfFile>(),
+        gh<_i618.ImageProcessor>(),
       ),
     );
     gh.lazySingleton<_i748.DocumentFixups>(

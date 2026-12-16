@@ -245,9 +245,11 @@ class DocumentRepositoryImpl implements DocumentRepository {
     required PdfFileInfo info,
     DocFolder? folder,
     bool move = false,
+    void Function(int moveMs, int dbMs)? onTimings,
   }) async {
     final docId = newId();
     final now = DateTime.now();
+    final sw = Stopwatch()..start();
     try {
       final docTitle = await _uniqueTitle(title);
       // The file goes into the document's own folder (deleted with it).
@@ -264,6 +266,7 @@ class DocumentRepositoryImpl implements DocumentRepository {
         await File(filePath).copy(dest.path);
       }
       final pdf = info.copyWith(path: dest.path, fileSize: dest.lengthSync());
+      final moveMs = sw.elapsedMilliseconds;
       final docFolder = folder ?? DocFolder.other;
       await _db.transaction(() async {
         await _db.into(_db.documents).insert(
@@ -279,6 +282,7 @@ class DocumentRepositoryImpl implements DocumentRepository {
             );
         await _insertActivity(docId, ActivityType.created, now);
       });
+      onTimings?.call(moveMs, sw.elapsedMilliseconds - moveMs);
       return Right(
         ScanDocument(
           id: docId,

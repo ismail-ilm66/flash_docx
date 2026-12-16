@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flash_dox/app/di/injection.dart';
+import 'package:flash_dox/app/router/routes.dart';
 import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
@@ -378,18 +379,49 @@ class _PdfViewerPageState extends State<PdfViewerPage> with SingleTickerProvider
 
   Future<void> _share({required bool whatsApp}) => sharePdfFile(context, _input.path, _input.name, whatsApp: whatsApp);
 
+  bool _saving = false;
+
+  /// R2-09: Save is quick. What the viewer knows (pages, locked, size) is
+  /// passed on, a file in the app's own storage (from another app, copied
+  /// to cache) is moved, not copied, the row goes in at once and the
+  /// thumbnail is made afterwards from the page 1 already drawn. The
+  /// button reads "Saving…" meanwhile, never a progress sheet.
   Future<void> _saveCopy() async {
+    if (_saving) return;
     final l = context.l10n;
-    final r = await runPdfTask<ScanDocument>(
-      context,
-      getIt<PdfLibrary>().save(_input.path, title: _input.name).then((e) => e.fold((f) => throw const PdfException(PdfError.noSpace), (d) => d)),
-      label: (_, _, _) => l.pdfProgressWorking,
-    );
-    final doc = r.value;
-    if (doc == null || !mounted) return;
-    setState(() => _input = _input.copyWith(document: doc, name: doc.title));
+    final lib = getIt<PdfLibrary>();
+    final from = _input.path;
+    final known = _sizes == null ? null : (pages: _input.pages, locked: _input.locked, size: _input.size > 0 ? _input.size : _kb(from) * 1024);
+    final move = lib.owns(from) && !_input.saved;
+    setState(() => _saving = true);
+    final r = await lib.save(from, title: _input.name, info: known, move: move, firstPage: _base[0]);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    final doc = r.toNullable();
+    if (doc == null) {
+      context.showSnack(l.pdfErrNoSpace);
+      return;
+    }
+    setState(() {
+      _input = _input.copyWith(document: doc, name: doc.title, path: move ? doc.pdf!.path : null);
+      // The open renderer keeps the moved file; later pages are drawn
+      // from its new place.
+      if (move && _renderPath == from) {
+        unawaited(_engine.closeRenderer(from));
+        _renderPath = doc.pdf!.path;
+      }
+    });
     _watchSaved();
-    context.showSnack(l.pdfSavedSnack);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(l.pdfSavedSnack),
+          persist: false, // Flutter keeps snacks with an action open otherwise.
+          // Home, with the new file at the top of Recent.
+          action: SnackBarAction(label: l.pdfSavedView, onPressed: () => context.go(Routes.home)),
+        ),
+      );
   }
 
   Future<void> _menu() async {
@@ -597,9 +629,9 @@ class _PdfViewerPageState extends State<PdfViewerPage> with SingleTickerProvider
                   Expanded(
                     child: ToolbarAction(
                       icon: saved ? AppIcons.check : AppIcons.save,
-                      label: saved ? l.pdfSaved : l.pdfSaveCopy,
+                      label: saved ? l.pdfSaved : (_saving ? l.pdfSaving : l.pdfSaveCopy),
                       iconSize: 22,
-                      onPressed: saved ? null : _saveCopy,
+                      onPressed: saved || _saving ? null : _saveCopy,
                     ),
                   ),
                 ],

@@ -13,13 +13,15 @@ abstract interface class DocumentRepository {
   });
   /// Update 2, U2-02: [filePath] (a PDF) into the library as a new
   /// document titled [title] (" (2)" etc. when taken); the file is copied
-  /// (or moved, [move]) into the document's folder.
+  /// (or moved, [move]) into the document's folder. R2-09: [onTimings]
+  /// gets how long the file and the row took.
   Future<Either<Failure, ScanDocument>> createPdf({
     required String filePath,
     required String title,
     required PdfFileInfo info,
     DocFolder? folder,
     bool move = false,
+    void Function(int moveMs, int dbMs)? onTimings,
   });
 
   Future<Either<Failure, Unit>> rename(String id, String title);

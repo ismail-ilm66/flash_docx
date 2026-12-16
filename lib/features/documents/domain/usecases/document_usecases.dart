@@ -41,8 +41,9 @@ class AddPdfFile {
     required PdfFileInfo info,
     DocFolder? folder,
     bool move = false,
+    void Function(int moveMs, int dbMs)? onTimings,
   }) =>
-      _repo.createPdf(filePath: filePath, title: title, info: info, folder: folder, move: move);
+      _repo.createPdf(filePath: filePath, title: title, info: info, folder: folder, move: move, onTimings: onTimings);
 }
 
 @injectable

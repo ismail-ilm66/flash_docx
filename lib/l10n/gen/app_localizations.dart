@@ -3640,6 +3640,18 @@ abstract class AppLocalizations {
   /// **'Saved to Flash Dox'**
   String get pdfSavedSnack;
 
+  /// No description provided for @pdfSavedView.
+  ///
+  /// In en, this message translates to:
+  /// **'View'**
+  String get pdfSavedView;
+
+  /// No description provided for @pdfSaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving…'**
+  String get pdfSaving;
+
   /// No description provided for @pdfFileInfo.
   ///
   /// In en, this message translates to:
