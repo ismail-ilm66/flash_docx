@@ -1426,7 +1426,7 @@ Quad fallbackQuad({Quad? guide}) => guide ?? Quad.full(inset: 0.05);
 ///
 /// [ranked]: the page candidates ingest already found on this image (round
 /// 11l, P1-25: detecting them again took 2–4.6 s on the test phone).
-({List<(Pt, Pt)> lines, List<Pt> corners}) snapCandidates(
+({List<(Pt, Pt)> lines, List<Pt> corners, List<Pt> pageCorners}) snapCandidates(
   cv.Mat bgr, {
   double? aspectHint,
   List<Quad>? ranked,
@@ -1517,6 +1517,7 @@ Quad fallbackQuad({Quad? guide}) => guide ?? Quad.full(inset: 0.05);
       for (final (a, b) in lines) (Pt(a.x / w, a.y / h), Pt(b.x / w, b.y / h)),
     ],
     corners: out,
+    pageCorners: [for (final q in known) ...q.points],
   );
 }
 

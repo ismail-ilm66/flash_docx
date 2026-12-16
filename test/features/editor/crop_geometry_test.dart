@@ -43,51 +43,55 @@ void main() {
     });
   });
 
-  group('magnetic edges (P1-3)', () {
+  group('magnetic edges (P1-3, R2-11)', () {
     Offset toScreen(Pt p) => Offset(p.x * 400, p.y * 400);
-    // A line along y = 200 (x 50..350) and a corner at (300, 100).
+    // A line along y = 200 (x 50..350), a page corner at (300, 100) and a
+    // line crossing (text, a table) at (120, 200).
     const candidates = SnapCandidates(
       lines: [(Pt(50 / 400, 0.5), Pt(350 / 400, 0.5))],
-      corners: [Pt(0.75, 0.25)],
+      corners: [Pt(0.75, 0.25), Pt(0.3, 0.5)],
+      pageCorners: [Pt(0.75, 0.25)],
     );
 
-    test('a corner snaps to a candidate corner within 16 dp and holds until 24 dp', () {
+    test('R2-11: a released corner snaps only onto a page corner within 6 dp', () {
       final s = Snapper(candidates, toScreen);
-      final r1 = s.corner(const Offset(310, 110)); // 14.1 dp away
-      expect(r1.snapped, isTrue);
-      expect(r1.justSnapped, isTrue);
-      expectOffset(r1.value, const Offset(300, 100));
-      final r2 = s.corner(const Offset(318, 112)); // 21.6 dp: still held
-      expect(r2.justSnapped, isFalse);
-      expectOffset(r2.value, const Offset(300, 100));
-      final r3 = s.corner(const Offset(330, 100)); // 30 dp: broken
-      expect(r3.snapped, isFalse);
-      expectOffset(r3.value, const Offset(330, 100));
+      expectOffset(s.cornerOnRelease(const Offset(304, 104))!, const Offset(300, 100)); // 5.7 dp
+      expect(s.cornerOnRelease(const Offset(305, 105)), isNull, reason: '7.1 dp');
+      expect(s.cornerOnRelease(const Offset(120, 202)), isNull, reason: 'never onto a line or a line crossing');
     });
 
-    test('otherwise a corner snaps onto the nearest line within 10 dp', () {
+    test('R2-11: a side snaps onto a parallel line within 16 dp and 10°, holds until 20 dp', () {
       final s = Snapper(candidates, toScreen);
-      final r = s.corner(const Offset(120, 208));
-      expect(r.snapped, isTrue);
-      expectOffset(r.value, const Offset(120, 200));
-      expect(s.corner(const Offset(120, 240)).snapped, isFalse, reason: '40 dp is past the break-away');
-      s.reset();
-      expect(s.corner(const Offset(120, 215)).snapped, isFalse, reason: '15 dp > 10 dp');
-    });
-
-    test('an edge snaps to a parallel line within 12 dp, not to one at 8°+', () {
-      final s = Snapper(candidates, toScreen);
-      // Bottom edge of a quad near y = 200.
-      const q = [Offset(100, 50), Offset(300, 50), Offset(300, 191), Offset(100, 191)];
+      // Bottom edge of a quad 15 dp above y = 200.
+      const q = [Offset(100, 50), Offset(300, 50), Offset(300, 185), Offset(100, 185)];
       final r = s.edge(q, 2);
-      expect(r.snapped, isTrue);
+      expect((r.snapped, r.justSnapped), (true, true));
       expect(r.value[2].dy, closeTo(200, 1e-6));
       expect(r.value[3].dy, closeTo(200, 1e-6));
+      // 19 dp away: still held, no second tick.
+      const q2 = [Offset(100, 50), Offset(300, 50), Offset(300, 181), Offset(100, 181)];
+      final r2 = s.edge(q2, 2);
+      expect((r2.snapped, r2.justSnapped), (true, false));
+      // 25 dp: broken.
+      const q3 = [Offset(100, 50), Offset(300, 50), Offset(300, 175), Offset(100, 175)];
+      expect(s.edge(q3, 2).snapped, isFalse);
 
       final s2 = Snapper(candidates, toScreen);
       // Tilted ~11°: close but not parallel.
       const tilted = [Offset(100, 50), Offset(300, 50), Offset(300, 210), Offset(100, 171)];
       expect(s2.edge(tilted, 2).snapped, isFalse);
+    });
+
+    test('R2-11: lines under 30 % of the side are ignored; the line nearest the finger wins', () {
+      const two = SnapCandidates(lines: [
+        (Pt(150 / 400, 190 / 400), Pt(190 / 400, 190 / 400)), // 40 dp: a word
+        (Pt(50 / 400, 0.5), Pt(350 / 400, 0.5)), // y = 200
+        (Pt(50 / 400, 210 / 400), Pt(350 / 400, 210 / 400)), // y = 210
+      ]);
+      final s = Snapper(two, toScreen);
+      const q = [Offset(100, 50), Offset(300, 50), Offset(300, 198), Offset(100, 198)];
+      final r = s.edge(q, 2, finger: const Offset(200, 209));
+      expect(r.value[2].dy, closeTo(210, 1e-6), reason: 'nearest the finger, not the 40 dp word at 190');
     });
   });
 }

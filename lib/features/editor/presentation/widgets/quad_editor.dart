@@ -151,14 +151,14 @@ class _QuadEditorState extends State<QuadEditor> with SingleTickerProviderStateM
     if (a == null || start == null) return;
     setState(() => _touch = at);
     if (a < 4) {
-      final r = _snapper?.corner(at);
-      if (r != null && r.justSnapped) _onSnap();
-      widget.onCornerMoved(a, _toNorm(r?.value ?? at, rect));
+      // R2-11: a corner follows the finger exactly; it snaps only on
+      // release ([_endDrag]).
+      widget.onCornerMoved(a, _toNorm(at, rect));
       return;
     }
     final edge = a - 4;
     var q = CropGeometry.moveEdge(start, edge, at - _dragStart!);
-    final r = _snapper?.edge(q, edge);
+    final r = _snapper?.edge(q, edge, finger: at);
     if (r != null) {
       q = r.value;
       if (r.justSnapped) _onSnap();
@@ -188,7 +188,7 @@ class _QuadEditorState extends State<QuadEditor> with SingleTickerProviderStateM
           behavior: HitTestBehavior.opaque,
           onPanStart: (d) => _start(d.localPosition, pts, rect),
           onPanUpdate: (d) => _update(d.localPosition, rect),
-          onPanEnd: (_) => _endDrag(),
+          onPanEnd: (_) => _endDrag(rect: rect),
           onPanCancel: _endDrag,
           child: Stack(
             fit: StackFit.expand,
@@ -227,8 +227,19 @@ class _QuadEditorState extends State<QuadEditor> with SingleTickerProviderStateM
     );
   }
 
-  void _endDrag() {
-    if (_active == null) return;
+  void _endDrag({Rect? rect}) {
+    final a = _active;
+    if (a == null) return;
+    // R2-11: a released corner snaps onto a detected page corner within
+    // 6 dp, with one tick.
+    final touch = _touch;
+    if (a < 4 && rect != null && touch != null) {
+      final c = _snapper?.cornerOnRelease(touch);
+      if (c != null) {
+        widget.onCornerMoved(a, _toNorm(c, rect));
+        _onSnap();
+      }
+    }
     _snapper?.reset();
     setState(() {
       _active = null;

@@ -538,7 +538,7 @@ class OpenCvImageProcessor implements ImageProcessor {
       DetectMsg(previewPath, aspectHint, _candidates[previewPath]),
       debugLabel: 'snap',
     );
-    return SnapCandidates(lines: r.lines, corners: r.corners);
+    return SnapCandidates(lines: r.lines, corners: r.corners, pageCorners: r.pageCorners);
   }
 
   @override
@@ -937,7 +937,7 @@ DetectResult detectInIsolate(DetectMsg m) {
   }
 }
 
-({List<(Pt, Pt)> lines, List<Pt> corners}) snapInIsolate(DetectMsg m) {
+({List<(Pt, Pt)> lines, List<Pt> corners, List<Pt> pageCorners}) snapInIsolate(DetectMsg m) {
   final img = pipe.readUpright(m.path);
   try {
     return pipe.snapCandidates(img, aspectHint: m.snapAspect, ranked: m.ranked);
