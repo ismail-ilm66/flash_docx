@@ -5437,9 +5437,9 @@ void writeJpeg(cv.Mat img, String path, {int quality = 90}) {
   if (!ok) throw StateError('Could not write $path');
 }
 
-/// Round 11d, section E: [page] with a white strip 5.7 % of its width
-/// added underneath, and the footer badge ([badge], BGRA, the height of
-/// its square) in it: the square 3.8 % of the width, right-aligned 3.8 %
+/// Round 11d, section E (R2-02 sizes): [page] with a white strip 4.8 % of
+/// its width added underneath, and the footer badge ([badge], BGRA, the
+/// height of its square) in it: the square 3.1 % of the width, right-aligned 3.8 %
 /// of the width from the edge, centred in the strip (the A4 sizes, scaled
 /// by the width, so it looks the same on every page). Returns a new Mat.
 /// [inside] (round 11d, E2: a passport photo sheet keeps its paper size):

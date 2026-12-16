@@ -106,9 +106,9 @@ class _PagesMsg {
   final FooterArt? footer;
 }
 
-/// The footer badge (round 11d, section E): an 8 mm black rounded square
-/// with the 5.5 mm white mark in it, a 2 mm gap, then "Flash Dox: Document
-/// Scanner" in 12 pt Manrope SemiBold #111111, all for an A4-wide page and
+/// The footer badge (R2-02): a 6.5 mm black rounded square with the
+/// 4.5 mm white mark in it, a 1.6 mm gap, then "FD Scanner" in 10 pt
+/// Manrope SemiBold #111111, all for an A4-wide page and
 /// scaled by [scale] for others. Vector; the whole of it links to the store
 /// page.
 pw.Widget pdfFooter(FooterFonts fonts, String markSvg, {double scale = 1}) => pw.UrlLink(

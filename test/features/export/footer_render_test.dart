@@ -45,7 +45,7 @@ void main() {
     return path;
   }
 
-  testWidgets('round 11d: a JPG page gets a white strip (5.7 % of the width) with the badge, the scan untouched', (tester) async {
+  testWidgets('R2-02: a JPG page gets a white strip (4.8 % of the width) with the badge, the scan untouched', (tester) async {
     final out = await tester.runAsync(() async {
       // The app's fonts, as on the phone (tests default to Ahem boxes).
       for (final w in [600, 800]) {
@@ -66,10 +66,10 @@ void main() {
       // The strip is white on the left, the black square on the right.
       final mid = 2828 + strip ~/ 2;
       expect(stamped.at<cv.Vec3b>(mid, 100).val1, greaterThan(240));
-      // The badge: its square 3.8 % of the width, 3.8 % from the right.
+      // The badge: its square 3.1 % of the width, 3.8 % from the right.
       final k = 2000 * PageFooter.squareOfWidth / footer.rows;
       final squareLeft = 2000 - (2000 * PageFooter.rightOfWidth).round() - footer.cols * k;
-      expect(footer.rows * k, closeTo(76, 1), reason: '8 mm on an A4-wide page');
+      expect(footer.rows * k, closeTo(62, 1), reason: '6.5 mm on an A4-wide page');
       expect(stamped.at<cv.Vec3b>(mid, (squareLeft + 3).round()).val1, lessThan(40), reason: 'black square');
       for (final m in [footer, src, stamped]) {
         m.dispose();

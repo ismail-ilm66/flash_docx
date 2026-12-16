@@ -10,7 +10,7 @@ import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
 
 /// The footer badge for JPG / PNG pages (round 11 style): the black
-/// rounded square with the white mark and "Flash Dox: Document Scanner",
+/// rounded square with the white mark and "FD Scanner",
 /// drawn once with the app's own text engine (Manrope) and kept as a PNG
 /// (transparent around it); the worker scales it into the white strip under
 /// each page (`ImageProcessor.stampFooter`).
