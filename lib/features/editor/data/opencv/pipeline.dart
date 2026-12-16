@@ -467,9 +467,10 @@ typedef XY = ({double x, double y});
 /// [searchArea] is given (normalised; the guide frame in ID / passport
 /// modes) that area plus a 20 % margin is searched first, then the photo.
 ///
-/// [imported] (gallery, Files, share-in; round 11, P0-5): a page needs paper
-/// on 2 sides of the image, not 3, to count as already filling it. With
-/// [fillsFrame] false that check is skipped (snap targets want real lines).
+/// [imported] (gallery, Files, share-in; R2-05): detection runs first; the
+/// "page already fills the photo" check (3 sides) only when it finds
+/// nothing. With [fillsFrame] false that check is skipped (snap targets
+/// want real lines).
 DetectionReport detectDocument(
   cv.Mat bgr, {
   double? aspectHint,
@@ -549,9 +550,10 @@ DetectionReport _detect(cv.Mat bgr, double? target, {bool imported = false, bool
   // Round 11, P0-5: a page that already fills the photo (an import cropped
   // before, or a page shot close up). Detection would only find lines
   // inside it (a header box, a table) and crop wrongly.
-  final fills = target == null && fillsFrame && pageFillsFrame(bgr, imported: imported);
-  lap('fills');
-  if (fills) {
+  // R2-05: imports run detection first (a page lying on other papers
+  // passed the 2-side test); for them the check is only the fallback when
+  // nothing is found, and needs 3 sides like a camera photo.
+  DetectionReport fillsReport() {
     final full = Quad.full();
     return DetectionReport(
       quad: full,
@@ -562,6 +564,11 @@ DetectionReport _detect(cv.Mat bgr, double? target, {bool imported = false, bool
       ranked: [full],
     );
   }
+
+  final fills = target == null && fillsFrame && !imported && pageFillsFrame(bgr);
+  lap('fills');
+  if (fills) return fillsReport();
+  final fallbackFills = target == null && fillsFrame && imported;
   var scale = kDetectLongEdge / math.max(hFull, wFull);
   final cv.Mat small;
   if (scale < 1) {
@@ -732,6 +739,7 @@ DetectionReport _detect(cv.Mat bgr, double? target, {bool imported = false, bool
   lap('score=${scored.length}');
 
   if (scored.isEmpty) {
+    if (fallbackFills && pageFillsFrame(bgr)) return fillsReport();
     return DetectionReport(
       quad: null,
       score: 0,
