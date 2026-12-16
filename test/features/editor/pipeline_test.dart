@@ -405,4 +405,28 @@ void main() {
     m.dispose();
     back.dispose();
   });
+
+  group('R2-08 a: never a broken quad', () {
+    test('orderCorners never picks a point twice', () {
+      // One point is both min(y−x) and min(x+y) for the old rule.
+      final pts = <pipe.XY>[(x: 10, y: 0), (x: 0, y: 50), (x: 60, y: 90), (x: 100, y: 40)];
+      final q = pipe.orderCorners(pts);
+      expect(q.toSet().length, 4);
+      expect(q.first, (x: 10.0, y: 0.0), reason: 'smallest x+y first');
+      // Clockwise on screen: TL, TR, BR, BL.
+      expect(q, [(x: 10.0, y: 0.0), (x: 100.0, y: 40.0), (x: 60.0, y: 90.0), (x: 0.0, y: 50.0)]);
+      final rect = pipe.orderCorners([(x: 90, y: 90), (x: 10, y: 10), (x: 10, y: 90), (x: 90, y: 10)]);
+      expect(rect, [(x: 10.0, y: 10.0), (x: 90.0, y: 10.0), (x: 90.0, y: 90.0), (x: 10.0, y: 90.0)]);
+    });
+
+    test('quadSane: triangles, slivers, sharp corners and small quads fail', () {
+      bool sane(List<pipe.XY> q) => pipe.quadSane(q, 100, 100);
+      expect(sane([(x: 10, y: 10), (x: 90, y: 10), (x: 90, y: 90), (x: 10, y: 90)]), isTrue);
+      expect(sane([(x: 10, y: 10), (x: 10, y: 10), (x: 90, y: 90), (x: 10, y: 90)]), isFalse, reason: 'two corners on one point');
+      expect(sane([(x: 10, y: 10), (x: 90, y: 10), (x: 90, y: 22), (x: 10, y: 22)]), isFalse, reason: 'a side under 18 %');
+      expect(sane([(x: 0, y: 10), (x: 100, y: 10), (x: 60, y: 60), (x: 40, y: 60)]), isFalse, reason: 'a corner under 55°');
+      expect(sane([(x: 40, y: 40), (x: 75, y: 40), (x: 75, y: 75), (x: 40, y: 75)]), isFalse, reason: 'under 15 % of the photo');
+      expect(sane([(x: 10, y: 10), (x: 90, y: 90), (x: 90, y: 10), (x: 10, y: 90)]), isFalse, reason: 'not convex');
+    });
+  });
 }

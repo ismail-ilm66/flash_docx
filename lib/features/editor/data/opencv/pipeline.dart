@@ -495,7 +495,8 @@ DetectionReport detectDocument(
       roi.dispose();
       final inner = _detect(local, aspectHint);
       local.dispose();
-      if (inner.found) {
+      // R2-08 a: checked again before it is returned (on the searched area).
+      if (inner.found && quadSaneOn(inner.quad!, rw, rh)) {
         Quad toFull(Quad q) => Quad(
           tl: Pt((rx + q.tl.x * rw) / bgr.cols, (ry + q.tl.y * rh) / bgr.rows),
           tr: Pt((rx + q.tr.x * rw) / bgr.cols, (ry + q.tr.y * rh) / bgr.rows),
@@ -516,13 +517,17 @@ DetectionReport detectDocument(
   }
   final r = _detect(bgr, aspectHint, imported: imported, fillsFrame: fillsFrame);
   sw.stop();
+  // R2-08 a: checked again before it is returned; else the next ranked
+  // one; else none ("Couldn't find the edges", the default inset frame).
+  final sane = [for (final q in r.ranked) if (quadSaneOn(q, bgr.cols, bgr.rows)) q];
+  final keep = r.quad != null && quadSaneOn(r.quad!, bgr.cols, bgr.rows) ? r.quad : (sane.isEmpty ? null : sane.first);
   return DetectionReport(
-    quad: r.quad,
-    score: r.score,
+    quad: keep,
     elapsed: sw.elapsed,
-    strategy: r.strategy,
+    strategy: keep == null && r.quad != null ? 'none (not sane)' : r.strategy,
+    score: keep == null ? 0 : r.score,
     candidates: r.candidates,
-    ranked: r.ranked,
+    ranked: sane,
   );
 }
 
@@ -640,6 +645,7 @@ DetectionReport _detect(cv.Mat bgr, double? target, {bool imported = false, bool
   final paper = cv.bitwiseOR(byName['bright']!, byName['lowsat']!);
   for (final raw in _houghQuads(grayBlur, wi, hi)) {
     final q = orderCorners(raw);
+    if (!quadSane(q, w, h)) continue;
     final frac = _polyArea(q) / imgArea;
     if (frac > 0.98 || frac < kMinAreaFrac) continue;
     final rect = cornerAnglesScore(q);
@@ -681,6 +687,7 @@ DetectionReport _detect(cv.Mat bgr, double? target, {bool imported = false, bool
           // crop); still clipped to the photo like the reference.
           q = [for (final p in q) (x: p.x.clamp(0.0, w - 1), y: p.y.clamp(0.0, h - 1))];
         }
+        if (!quadSane(q, w, h)) continue;
         final qa = _polyArea(q);
         final frac = qa / imgArea;
         if (frac > 0.98 || frac < kMinAreaFrac) continue;
@@ -1251,18 +1258,53 @@ List<XY>? _quadFromContour(cv.VecPoint c) {
   }
 }
 
-/// TL, TR, BR, BL exactly as the reference: argmin(x+y), argmin(y−x),
-/// argmax(x+y), argmax(y−x).
+/// TL, TR, BR, BL. R2-08 a: the 4 points sorted by their angle around
+/// their centre (clockwise on screen), then turned so the top-left
+/// (smallest x+y) comes first. The reference's argmin(x+y), argmin(y−x)…
+/// could pick the same point twice, which made a triangle.
 List<XY> orderCorners(List<XY> pts) {
-  XY by(double Function(XY) f, {required bool min}) =>
-      pts.reduce((a, b) => (min ? f(b) < f(a) : f(b) > f(a)) ? b : a);
-  return [
-    by((p) => p.x + p.y, min: true),
-    by((p) => p.y - p.x, min: true),
-    by((p) => p.x + p.y, min: false),
-    by((p) => p.y - p.x, min: false),
-  ];
+  final cx = pts.fold(0.0, (s, p) => s + p.x) / pts.length;
+  final cy = pts.fold(0.0, (s, p) => s + p.y) / pts.length;
+  final sorted = [...pts]..sort((a, b) => math.atan2(a.y - cy, a.x - cx).compareTo(math.atan2(b.y - cy, b.x - cx)));
+  var first = 0;
+  for (var i = 1; i < sorted.length; i++) {
+    if (sorted[i].x + sorted[i].y < sorted[first].x + sorted[first].y) first = i;
+  }
+  return [for (var i = 0; i < sorted.length; i++) sorted[(first + i) % sorted.length]];
 }
+
+/// R2-08 a: the one shape check for every quad (TL, TR, BR, BL, in pixels
+/// of a [w] × [h] photo) from every strategy, before it is scored and
+/// again before it is returned: 4 different points, convex, every side at
+/// least 18 % of the photo's short side, every corner between 55° and
+/// 125°, and at least 15 % of the photo.
+bool quadSane(List<XY> q, double w, double h) {
+  if (q.length != 4) return false;
+  final minSide = 0.18 * math.min(w, h);
+  for (var i = 0; i < 4; i++) {
+    final a = q[i];
+    final b = q[(i + 1) % 4];
+    if (math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)) < minSide) return false;
+  }
+  if (!_isConvex(q)) return false;
+  for (var i = 0; i < 4; i++) {
+    final a = q[(i + 3) % 4];
+    final b = q[i];
+    final c = q[(i + 1) % 4];
+    final v1x = a.x - b.x;
+    final v1y = a.y - b.y;
+    final v2x = c.x - b.x;
+    final v2y = c.y - b.y;
+    final cos = (v1x * v2x + v1y * v2y) / (math.sqrt(v1x * v1x + v1y * v1y) * math.sqrt(v2x * v2x + v2y * v2y));
+    final deg = math.acos(cos.clamp(-1.0, 1.0)) * 180 / math.pi;
+    if (deg < 55 || deg > 125) return false;
+  }
+  return _polyArea(q).abs() >= 0.15 * w * h;
+}
+
+/// [quadSane] for a normalised quad on a [w] × [h] photo.
+bool quadSaneOn(Quad q, num w, num h) =>
+    quadSane([for (final p in q.points) (x: p.x * w, y: p.y * h)], w.toDouble(), h.toDouble());
 
 /// 1.0 = perfect rectangle, lower = more skewed.
 double cornerAnglesScore(List<XY> q) {
@@ -5066,7 +5108,8 @@ Quad? refineQuad(cv.Mat bgr, Quad start) {
     out.add(Pt((x / w).clamp(0.0, 1.0), (y / h).clamp(0.0, 1.0)));
   }
   final q = Quad(tl: out[0], tr: out[1], br: out[2], bl: out[3]);
-  return q.isConvex && q.area > 0.01 ? q : null;
+  // R2-08 a: the live outline gets the same shape check as every quad.
+  return q.isConvex && quadSaneOn(q, w, h) ? q : null;
 }
 
 /// Ingest: one decode per captured / imported photo. The original file is
