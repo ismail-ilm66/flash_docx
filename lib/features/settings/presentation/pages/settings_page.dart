@@ -11,6 +11,7 @@ import 'package:flash_dox/core/perf/perf_run_dialog.dart';
 import 'package:flash_dox/core/services/ad_sdk.dart';
 import 'package:flash_dox/core/services/device_profile.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
+import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/export/domain/entities/export_options.dart';
@@ -254,17 +255,7 @@ class _SettingsView extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: Space.x1),
-                Center(
-                  // Round 11c (section 0, C2): long-press for the test panel
-                  // (debug, profile and test builds only).
-                  child: GestureDetector(
-                    onLongPress: PerfLog.enabled ? () => _TestPanel.show(context) : null,
-                    child: Text(
-                      l.settingsVersion(s.version),
-                      style: context.text.bodySmall?.copyWith(color: c.muted),
-                    ),
-                  ),
-                ),
+                Center(child: _VersionLabel(version: s.version)),
                 const SizedBox(height: Space.x1),
                 Center(
                   child: Text(
@@ -392,6 +383,73 @@ class _Row extends StatelessWidget {
 /// Round 11c, section 0 and C2: the [FD-PERF] log and the four feature
 /// switches for timing runs on the test phone. Never in a normal release
 /// build ([PerfLog.enabled]).
+/// The version line. Round 11c (section 0, C2): long-press for the test
+/// panel (debug, profile and test builds only). R2-08 e: 7 taps for the
+/// "Save detection test files" switch (every build; off by default).
+class _VersionLabel extends StatefulWidget {
+  const _VersionLabel({required this.version});
+
+  final String version;
+
+  @override
+  State<_VersionLabel> createState() => _VersionLabelState();
+}
+
+class _VersionLabelState extends State<_VersionLabel> {
+  int _taps = 0;
+  DateTime _last = DateTime(0);
+
+  void _tap() {
+    final now = DateTime.now();
+    _taps = now.difference(_last) < const Duration(seconds: 2) ? _taps + 1 : 1;
+    _last = now;
+    if (_taps < 7) return;
+    _taps = 0;
+    _DetectTestSheet.show(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: _tap,
+    onLongPress: PerfLog.enabled ? () => _TestPanel.show(context) : null,
+    child: Text(
+      context.l10n.settingsVersion(widget.version),
+      style: context.text.bodySmall?.copyWith(color: context.colors.muted),
+    ),
+  );
+}
+
+/// R2-08 e: the hidden "Save detection test files" switch.
+class _DetectTestSheet extends StatefulWidget {
+  const _DetectTestSheet();
+
+  static Future<void> show(BuildContext context) => AppBottomSheet.show<void>(context, builder: (_) => const _DetectTestSheet());
+
+  @override
+  State<_DetectTestSheet> createState() => _DetectTestSheetState();
+}
+
+class _DetectTestSheetState extends State<_DetectTestSheet> {
+  final PrefsService _prefs = getIt<PrefsService>();
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return AppBottomSheet(
+      title: l.detectTestTitle,
+      subtitle: l.detectTestBody,
+      child: SwitchListTile(
+        title: Text(l.detectTestSwitch),
+        value: _prefs.detectTestFiles,
+        onChanged: (v) async {
+          await _prefs.setDetectTestFiles(v);
+          if (mounted) setState(() {});
+        },
+      ),
+    );
+  }
+}
+
 class _TestPanel extends StatefulWidget {
   const _TestPanel();
 

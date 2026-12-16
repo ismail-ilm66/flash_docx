@@ -43,6 +43,14 @@ class OpenCvImageProcessor implements ImageProcessor {
   }
 
   @override
+  Future<void> drawDetectionTest(String photo, Quad? crop, String label, {required String outputPath}) => _runner.run(
+    _drawDetectionTestInIsolate,
+    (photo, crop, label, outputPath),
+    debugLabel: 'detectTest',
+    priority: JobPriority.background,
+  );
+
+  @override
   Future<AutoEditsResult> ingest(
     String sourcePath, {
     required String previewOut,
@@ -80,7 +88,8 @@ class OpenCvImageProcessor implements ImageProcessor {
       edits: PageEdits(
         // Round 11c, B2/B3: the corners found on the work copy, else the
         // live outline at the shutter, else the fallback.
-        crop: r.quad ?? live ?? (whole ? Quad.full() : pipe.fallbackQuad(guide: guide)),
+        // R2-08 a: the live outline only when it passes the shape check.
+        crop: r.quad ?? (live != null && pipe.quadSaneOn(live, r.width, r.height) ? live : null) ?? (whole ? Quad.full() : pipe.fallbackQuad(guide: guide)),
         filter: filter,
         outputAspect: outputAspect,
       ),
@@ -93,6 +102,7 @@ class OpenCvImageProcessor implements ImageProcessor {
       width: r.width,
       height: r.height,
       candidates: r.ranked,
+      detectLine: r.detectLine,
     );
   }
 
@@ -613,8 +623,10 @@ class IngestResult {
     required this.orientation,
     this.cardSharpness,
     this.blurryCells = const [],
+    this.detectLine = '',
   });
   final String orientation;
+  final String detectLine;
   final List<(int, int)> blurryCells;
   final Quad? quad;
   final List<Quad> ranked;
@@ -642,6 +654,8 @@ class CachesMsg {
   final String processedOut;
   final String thumbOut;
 }
+
+void _drawDetectionTestInIsolate((String, Quad?, String, String) m) => pipe.drawDetectionTest(m.$1, m.$2, m.$3, m.$4);
 
 IngestResult ingestInIsolate(IngestMsg m) {
   final sw = Stopwatch()..start();
@@ -674,6 +688,7 @@ IngestResult ingestInIsolate(IngestMsg m) {
     brightness: r.brightness,
     width: r.width,
     height: r.height,
+    detectLine: r.detectLine,
     log:
         '${r.width}×${r.height} (${(r.width * r.height / 1e6).toStringAsFixed(1)} MP, '
         '${mb.toStringAsFixed(1)} MB) decode 1/${r.decodeScale}; ${r.detection}; '

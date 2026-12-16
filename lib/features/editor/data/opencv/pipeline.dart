@@ -4979,9 +4979,13 @@ class IngestReport {
     required this.orientation,
     this.cardSharpness,
     this.blurryCells = const [],
+    this.detectLine = '',
   });
 
   final DetectionReport detection;
+
+  /// R2-08: the `[FD-DETECT]` line of this detection.
+  final String detectLine;
 
   /// Document camera shots (round 6, P1-1): the 3 × 3 cells of the page
   /// much blurrier than its sharpest part ([blurryRegions]).
@@ -5120,6 +5124,52 @@ Quad? refineQuad(cv.Mat bgr, Quad start) {
   return q.isConvex && quadSaneOn(q, w, h) ? q : null;
 }
 
+/// R2-08 e: the photo (at most 1600 px) with the corners [crop] drawn in
+/// green and [label] written on it, for the hidden "Save detection test
+/// files" switch.
+void drawDetectionTest(String src, Quad? crop, String label, String out) {
+  final img = readUprightAtMost(src, 1600);
+  final small = fitLongEdge(img, 1600);
+  disposeUnless(img, small);
+  try {
+    final w = small.cols;
+    final h = small.rows;
+    final t = math.max(2, (0.004 * math.max(w, h)).round());
+    if (crop != null) {
+      final pts = cv.VecVecPoint.fromList([
+        [for (final p in crop.points) cv.Point((p.x * w).round(), (p.y * h).round())],
+      ]);
+      cv.polylines(small, pts, true, cv.Scalar(0, 220, 0), thickness: t);
+      pts.dispose();
+      for (final p in crop.points) {
+        cv.circle(small, cv.Point((p.x * w).round(), (p.y * h).round()), t * 4, cv.Scalar(0, 220, 0), thickness: t);
+      }
+    }
+    final scale = math.max(0.5, w / 1400);
+    final words = label.split(' ');
+    final lines = <String>[];
+    var line = '';
+    for (final word in words) {
+      if (line.isNotEmpty && (line.length + word.length) * 11 * scale > w - 20) {
+        lines.add(line);
+        line = word;
+      } else {
+        line = line.isEmpty ? word : '$line $word';
+      }
+    }
+    if (line.isNotEmpty) lines.add(line);
+    for (final (i, l) in lines.indexed) {
+      final org = cv.Point(10, ((i + 1) * 30 * scale).round());
+      cv.putText(small, l, org, cv.FONT_HERSHEY_SIMPLEX, 0.7 * scale, cv.Scalar.all(255), thickness: (4 * scale).round());
+      cv.putText(small, l, org, cv.FONT_HERSHEY_SIMPLEX, 0.7 * scale, cv.Scalar(0, 0, 200), thickness: math.max(1, (1.5 * scale).round()));
+    }
+    File(out).parent.createSync(recursive: true);
+    writeJpeg(small, out, quality: 85);
+  } finally {
+    small.dispose();
+  }
+}
+
 /// Ingest: one decode per captured / imported photo. The original file is
 /// NOT touched (no re-encode, no downscale); this writes the editor's
 /// preview, detects the document on it and measures sharpness / brightness.
@@ -5184,6 +5234,17 @@ IngestReport ingest({
             imported: capture == null,
           );
     lap('detect');
+    // R2-08: one line per detection. v2 joins when its reference is ported.
+    final detectMs = sw.elapsedMilliseconds;
+    final detectFields = <String, Object?>{
+      'v2': '-',
+      'old': detection.score.toStringAsFixed(3),
+      'chose': detection.quad == null ? 'none' : 'old',
+      'ms': detectMs,
+      'branch': detection.strategy.replaceAll(' ', '_'),
+    };
+    PerfLog.tagged('DETECT', detectFields, isolate: 'worker');
+    final detectLine = '[FD-DETECT] ${[for (final e in detectFields.entries) '${e.key}=${e.value}'].join(' ')}';
     PerfLog.step(
       'detect',
       sw.elapsedMilliseconds,
@@ -5243,6 +5304,7 @@ IngestReport ingest({
       orientation: orientation,
       cardSharpness: cardSharpness,
       blurryCells: blurryCells,
+      detectLine: detectLine,
     );
   } finally {
     disposeUnless(preview, img);

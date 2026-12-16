@@ -279,6 +279,10 @@ abstract interface class ImageProcessor {
     CancelToken? cancel,
   });
 
+  /// R2-08 e: [photo] with [crop] drawn on it and [label] written on it
+  /// (the light worker), for the hidden detection test files.
+  Future<void> drawDetectionTest(String photo, Quad? crop, String label, {required String outputPath});
+
   /// The fast placeholder (P0-4): crop + rotate only, 600 px, no filter,
   /// interactive lane. Never the uncropped photo.
   Future<String> renderQuick(
@@ -354,7 +358,11 @@ class AutoEditsResult {
     this.candidates = const [],
     this.orientation,
     this.blurry = false,
+    this.detectLine = '',
   });
+
+  /// R2-08: the `[FD-DETECT]` line of this page's detection.
+  final String detectLine;
 
   final PageEdits edits;
 

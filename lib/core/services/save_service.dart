@@ -91,7 +91,18 @@ class SaveService {
     _ => 'image/jpeg',
   };
 
-  Future<Either<Failure, Unit>> _saveAndroid(List<File> files, {required bool image}) async {
+  /// R2-08 e: detection test files into Pictures/Flash Dox/[sub] (images)
+  /// or Download/Flash Dox/[sub] (text, which Pictures does not take).
+  /// Android only.
+  Future<Either<Failure, Unit>> saveTestFiles(List<File> files, {required String sub}) async {
+    if (!Platform.isAndroid) return const Right(unit);
+    final last = lastSaved;
+    final r = await _saveAndroid(files, image: true, sub: sub);
+    lastSaved = last; // the user's last "Save to phone" stays the snackbar's
+    return r;
+  }
+
+  Future<Either<Failure, Unit>> _saveAndroid(List<File> files, {required bool image, String? sub}) async {
     try {
       for (final f in files) {
         final mime = mimeOf(f.path);
@@ -100,6 +111,7 @@ class SaveService {
           'name': p.basename(f.path),
           'mime': mime,
           'image': image && mime.startsWith('image/'),
+          'sub': ?sub,
         });
         lastSaved = (folder: r?['folder'] ?? '', uri: r?['uri'] ?? '', mime: mime);
       }

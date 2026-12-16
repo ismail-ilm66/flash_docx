@@ -432,6 +432,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pagePreparing => 'Preparing…';
 
   @override
+  String get detectTestTitle => 'Detection test';
+
+  @override
+  String get detectTestBody =>
+      'Each import or scan saves the photo and the corners found to Pictures/Flash Dox/Test, and the detection line to Download/Flash Dox/Test. These are often private papers: turn it off when you are done.';
+
+  @override
+  String get detectTestSwitch => 'Save detection test files';
+
+  @override
   String get shareWatchVideo => 'Video';
 
   @override

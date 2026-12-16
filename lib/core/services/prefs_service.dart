@@ -21,6 +21,7 @@ class PrefsService {
   static const _defaultQuality = 'default_export_quality';
   static const _signatureInk = 'signature_ink';
   static const _shareMoreOpen = 'share_more_open';
+  static const _detectTestFiles = 'detect_test_files';
   static const _exportFooter = 'export_footer';
   static const _photoBackground = 'photo_background';
   static const _autoCapture = 'camera_auto_capture';
@@ -55,6 +56,11 @@ class PrefsService {
   String? get defaultPageSize => _prefs.getString(_defaultPageSize);
   Future<void> setDefaultPageSize(String v) =>
       _prefs.setString(_defaultPageSize, v);
+
+  /// R2-08 e: the hidden "Save detection test files" switch (Settings →
+  /// tap the version 7 times). Off by default.
+  bool get detectTestFiles => _prefs.getBool(_detectTestFiles) ?? false;
+  Future<void> setDetectTestFiles(bool on) => _prefs.setBool(_detectTestFiles, on);
 
   bool get flashOn => _prefs.getBool(_flashOn) ?? false;
   Future<void> setFlashOn(bool v) => _prefs.setBool(_flashOn, v);

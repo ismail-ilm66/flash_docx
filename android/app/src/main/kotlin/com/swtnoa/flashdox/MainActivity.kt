@@ -191,9 +191,10 @@ class MainActivity : FlutterActivity() {
                         val name = call.argument<String>("name")!!
                         val mime = call.argument<String>("mime")!!
                         val image = call.argument<Boolean>("image") ?: true
+                        val sub = call.argument<String>("sub")
                         val run = {
                             try {
-                                result.success(saveFile(path, name, mime, image))
+                                result.success(saveFile(path, name, mime, image, sub))
                             } catch (e: Exception) {
                                 result.error("save", e.message, null)
                             }
@@ -253,10 +254,12 @@ class MainActivity : FlutterActivity() {
             })
     }
 
-    /// Writes [path] into Pictures/Flash Dox or Download/Flash Dox; returns
-    /// the content uri and the folder shown to the user.
-    private fun saveFile(path: String, name: String, mime: String, image: Boolean): Map<String, String> {
-        val folder = if (image) "${Environment.DIRECTORY_PICTURES}/Flash Dox" else "${Environment.DIRECTORY_DOWNLOADS}/Flash Dox"
+    /// Writes [path] into Pictures/Flash Dox or Download/Flash Dox (R2-08 e:
+    /// or a [sub] folder of it); returns the content uri and the folder
+    /// shown to the user.
+    private fun saveFile(path: String, name: String, mime: String, image: Boolean, sub: String? = null): Map<String, String> {
+        val root = if (image) "${Environment.DIRECTORY_PICTURES}/Flash Dox" else "${Environment.DIRECTORY_DOWNLOADS}/Flash Dox"
+        val folder = if (sub.isNullOrEmpty()) root else "$root/$sub"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -278,7 +281,7 @@ class MainActivity : FlutterActivity() {
         }
         @Suppress("DEPRECATION")
         val base = Environment.getExternalStoragePublicDirectory(if (image) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DOWNLOADS)
-        val dir = File(base, "Flash Dox").apply { mkdirs() }
+        val dir = File(base, if (sub.isNullOrEmpty()) "Flash Dox" else "Flash Dox/$sub").apply { mkdirs() }
         var out = File(dir, name)
         var n = 2
         while (out.exists()) {

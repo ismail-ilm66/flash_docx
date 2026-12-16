@@ -131,7 +131,7 @@ class IsolateRunner {
   /// run. No filter, detect or finger search, and one small image at a
   /// time, so its memory stays small; the heavy worker still runs one job
   /// at a time.
-  static const lightJobs = {'thumb', 'strip', 'turn', 'quick', 'pdfPages', 'pdfPhotos', 'pdfSheet', 'exactSize', 'footer'};
+  static const lightJobs = {'thumb', 'strip', 'turn', 'quick', 'pdfPages', 'pdfPhotos', 'pdfSheet', 'exactSize', 'footer', 'detectTest'};
 
   final _light = <_Pending>[];
   bool _lightBusy = false;

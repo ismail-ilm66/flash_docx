@@ -898,6 +898,24 @@ abstract class AppLocalizations {
   /// **'Preparing…'**
   String get pagePreparing;
 
+  /// No description provided for @detectTestTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Detection test'**
+  String get detectTestTitle;
+
+  /// No description provided for @detectTestBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Each import or scan saves the photo and the corners found to Pictures/Flash Dox/Test, and the detection line to Download/Flash Dox/Test. These are often private papers: turn it off when you are done.'**
+  String get detectTestBody;
+
+  /// No description provided for @detectTestSwitch.
+  ///
+  /// In en, this message translates to:
+  /// **'Save detection test files'**
+  String get detectTestSwitch;
+
   /// No description provided for @shareWatchVideo.
   ///
   /// In en, this message translates to:

@@ -18,6 +18,7 @@ import 'package:flash_dox/core/services/isolate_runner.dart' as _i448;
 import 'package:flash_dox/core/services/night_mode_service.dart' as _i990;
 import 'package:flash_dox/core/services/prefs_service.dart' as _i567;
 import 'package:flash_dox/core/services/save_service.dart' as _i792;
+import 'package:flash_dox/features/scanner/data/detect_test_files.dart' as _i1001;
 import 'package:flash_dox/core/services/share_in_service.dart' as _i742;
 import 'package:flash_dox/core/services/share_service.dart' as _i856;
 import 'package:flash_dox/core/services/storage_service.dart' as _i114;
@@ -242,6 +243,14 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i626.FileStore>(),
         gh<_i567.PrefsService>(),
         gh<_i855.ImageFormatService>(),
+        gh<_i1001.DetectTestFiles>(),
+      ),
+    );
+    gh.lazySingleton<_i1001.DetectTestFiles>(
+      () => _i1001.DetectTestFiles(
+        gh<_i618.ImageProcessor>(),
+        gh<_i792.SaveService>(),
+        gh<_i626.FileStore>(),
       ),
     );
     gh.factory<_i904.RewardCubit>(

@@ -9,6 +9,7 @@ import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
+import 'package:flash_dox/features/scanner/data/detect_test_files.dart';
 import 'package:flash_dox/features/scanner/domain/capture_orientation_log.dart';
 import 'package:flash_dox/features/scanner/domain/entities/capture_meta.dart';
 import 'package:flash_dox/features/scanner/domain/entities/scan_mode_rules.dart';
@@ -20,12 +21,13 @@ import 'package:injectable/injectable.dart';
 /// filter from Settings → draft [ScanPage] ready for Adjust edges.
 @injectable
 class PreparePages {
-  PreparePages(this._processor, this._files, this._prefs, [ImageFormatService? formats]) : _formats = formats ?? ImageFormatService();
+  PreparePages(this._processor, this._files, this._prefs, [ImageFormatService? formats, this._testFiles]) : _formats = formats ?? ImageFormatService();
 
   final ImageProcessor _processor;
   final FileStore _files;
   final PrefsService _prefs;
   final ImageFormatService _formats;
+  final DetectTestFiles? _testFiles;
 
   FilterType get _cardFilter =>
       FilterType.values.where((f) => f.name == _prefs.lastCardFilter).firstOrNull ?? FilterType.idColor;
@@ -116,6 +118,10 @@ class PreparePages {
           _processor.noteCandidates(base, auto.candidates);
         }
         if (auto.orientation != null) CaptureOrientationLog.record(id, auto.orientation!);
+        // R2-08 e: the hidden test switch (off by default).
+        if (_prefs.detectTestFiles) {
+          _testFiles?.save(original: original, crop: auto.detected ? auto.edits.crop : null, line: auto.detectLine, camera: camera).ignore();
+        }
         var edits = auto.edits;
         // Round 11, P1-6: "Auto crop" off: a Document camera shot starts on
         // Adjust edges with the whole photo.
