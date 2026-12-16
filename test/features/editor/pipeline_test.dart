@@ -273,7 +273,7 @@ void main() {
       for (final (f, direct) in [
         (FilterType.colorBoost, bordered(pipe.colorBoostFilter(page))),
         (FilterType.grayscale, bordered(pipe.grayscaleFilter(page))),
-        (FilterType.auto, bordered(pipe.autoFilter(page))),
+        (FilterType.auto, bordered(pipe.autoFilter(page, protect: true))),
       ]) {
         final viaBase = look(f); // the first one writes the base, the rest read it
         final diff = cv.absDiff(viaBase, direct);
@@ -303,15 +303,17 @@ void main() {
       out.dispose();
     });
 
-    test('Auto whitens a coloured page; ID colour keeps the card colour', () {
-      // Reference behaviour: Auto normalises each channel's background to
-      // paper white ("a clean, bright page"); ID colour does no whitening.
+    test('R2-10 A: Auto keeps a coloured page coloured (gentle path), like ID colour', () {
+      // Round 12 Auto normalised each channel's background to paper white,
+      // which turned a green page white; a page that is mostly colour now
+      // takes the gentle colour path.
       final (path, quad) = makeSample(tmp, name: 'green', page: cv.Scalar(120, 200, 120), shadow: false);
       final auto = pipe.renderEdits(path, PageEdits(crop: quad), maxLongEdge: 800);
       final id = pipe.renderEdits(path, PageEdits(crop: quad, filter: FilterType.idColor), maxLongEdge: 800);
       final ma = cv.mean(auto);
       final mi = cv.mean(id);
-      expect([ma.val1, ma.val2, ma.val3].every((v) => v > 200), isTrue, reason: 'auto $ma');
+      expect(ma.val2, greaterThan(ma.val1 + 30), reason: 'auto $ma');
+      expect(ma.val2, greaterThan(ma.val3 + 30), reason: 'auto $ma');
       expect(mi.val2, greaterThan(mi.val1 + 30), reason: 'id $mi');
       expect(mi.val2, greaterThan(mi.val3 + 30), reason: 'id $mi');
       auto.dispose();
