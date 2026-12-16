@@ -400,7 +400,10 @@ class _ViewerViewState extends State<_ViewerView> {
                                         Space.x10,
                                         Space.x3,
                                       ),
-                                      child: Center(
+                                      child: Stack(
+                                        alignment: Alignment.center,
+                                        children: [
+                                      Center(
                                         child: DecoratedBox(
                                           decoration: BoxDecoration(
                                             borderRadius: BorderRadius.circular(
@@ -452,6 +455,11 @@ class _ViewerViewState extends State<_ViewerView> {
                                                   ),
                                           ),
                                         ),
+                                      ),
+                                      // R2-01: the page's crop stands in
+                                      // while its lost images are made.
+                                      if (s.preparing(pages[i])) Positioned(top: Space.x3, child: PreparingChip(label: l.pagePreparing)),
+                                        ],
                                       ),
                                     );
                                   },

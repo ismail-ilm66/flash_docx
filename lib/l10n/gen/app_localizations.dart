@@ -892,6 +892,12 @@ abstract class AppLocalizations {
   /// **'Preparing…'**
   String get sharePreparing;
 
+  /// No description provided for @pagePreparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing…'**
+  String get pagePreparing;
+
   /// No description provided for @shareWatchVideo.
   ///
   /// In en, this message translates to:

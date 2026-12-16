@@ -246,12 +246,20 @@ class FileStore {
 
   /// Round 11h, P0-34 / P0-37: the key of one result of a page: its
   /// original (size and time, like [exportPagePath]) and all its edits. The
-  /// same on every launch, so a cache file is found by name.
+  /// same on every launch, so a cache file is found by name. R2-01: the
+  /// [renderVersion] is part of it, so new work never reuses a result of
+  /// an older pipeline; saved pages keep their images (stored by path).
   String resultKey(String originalPath, PageEdits edits) {
     final f = File(originalPath);
     final st = f.existsSync() ? f.statSync() : null;
-    return stableKey('${st?.size}|${st?.modified.microsecondsSinceEpoch}|${jsonEncode(edits.toJson())}');
+    return stableKey('r$renderVersion|${st?.size}|${st?.modified.microsecondsSinceEpoch}|${jsonEncode(edits.toJson())}');
   }
+
+  /// R2-01: a saved page whose images are missing shows its crop (no
+  /// filter, 600 px) from here until they are made again.
+  String cropStandInPath(String docId, String pageId) => p.join(docDir(docId).path, 'thumb', '${pageId}_crop.jpg');
+
+  static bool isCropStandIn(String? path) => path != null && path.endsWith('_crop.jpg');
 
   /// Round 11h, P0-34: a page's viewer caches by (page, result key, size):
   /// the display image and the 240 px thumbnail. The same look always has
@@ -343,7 +351,7 @@ class FileStore {
       await for (final f in dir.list()) {
         if (f is! File || keep.contains(f.path)) continue;
         final name = p.basename(f.path);
-        if (name == '$pageId.jpg' || name.startsWith('${pageId}_v') || name.startsWith('${pageId}_k')) {
+        if (name == '$pageId.jpg' || name == '${pageId}_crop.jpg' || name.startsWith('${pageId}_v') || name.startsWith('${pageId}_k')) {
           await f.delete().catchError((_) => f);
         }
       }
@@ -442,19 +450,21 @@ class FileStore {
 
   /// Bumped when the look of a rendered page changes (round 8: the border
   /// clean-up; 9, round 11: shadow vs object rule, bent pages; 10, round
-  /// 11f / reference round 12: shadows, specks, coloured borders). On the
-  /// first launch after, the documents' cached page
-  /// images are dropped and rebuild on demand ([clearCaches]).
+  /// 11f / reference round 12: shadows, specks, coloured borders). R2-01:
+  /// part of [resultKey] only. Saved pages keep the look they were made
+  /// with until the user edits them; nothing is deleted on an update.
   static const int renderVersion = 10;
 
-  /// Export temp + processed/thumb caches. They rebuild on demand.
+  /// Export temp + the documents' export page caches (Settings → Clear
+  /// temp). R2-01: the pages' display images and thumbnails stay: they
+  /// are the document as it was made.
   Future<void> clearCaches() async {
     await clearExportTemp();
     final docs = Directory(p.join(_root.path, 'docs'));
     if (!docs.existsSync()) return;
     await for (final doc in docs.list()) {
       if (doc is! Directory) continue;
-      for (final sub in ['processed', 'thumb', 'export']) {
+      for (final sub in ['export']) {
         final d = Directory(p.join(doc.path, sub));
         if (d.existsSync()) {
           await d.delete(recursive: true);

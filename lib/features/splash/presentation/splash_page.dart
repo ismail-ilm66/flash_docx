@@ -13,7 +13,6 @@ import 'package:flash_dox/core/services/device_profile.dart';
 import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
-import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/services/share_in_service.dart';
 import 'package:flash_dox/core/services/shortcut_service.dart';
 import 'package:flash_dox/features/documents/data/services/document_fixups.dart';
@@ -91,14 +90,11 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
     }
   }
 
-  /// Temp files from the last run go; so do the documents' cached page
-  /// images when pages now render differently ([FileStore.renderVersion]).
-  Future<void> _refreshPageCaches(FileStore files) async {
-    final prefs = getIt<PrefsService>();
-    if (prefs.renderVersion >= FileStore.renderVersion) return files.clearExportTemp();
-    await files.clearCaches();
-    await prefs.setRenderVersion(FileStore.renderVersion);
-  }
+  /// Temp files from the last run go. R2-01: the documents' page images
+  /// never do, also when pages now render differently
+  /// ([FileStore.renderVersion]); deleting them left Recent and the viewer
+  /// on spinners after every update.
+  Future<void> _refreshPageCaches(FileStore files) => files.clearExportTemp();
 
   Future<void> _start() async {
     final minimum = Future<void>.delayed(_hold);
@@ -148,7 +144,7 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
     }).ignore();
     // Round 10, P0-3: display images missing from older documents are made
     // in the background, once Home has settled.
-    Future<void>.delayed(const Duration(seconds: 3), () => getIt<PageRenderService>().ensureAllCaches()).catchError((Object e) {
+    Future<void>.delayed(const Duration(seconds: 1), () => getIt<PageRenderService>().ensureAllCaches()).catchError((Object e) {
       debugPrint('[cache] $e');
     }).ignore();
     // Ads SDK + consent when rewarded ads are on (a no-op in v1); never

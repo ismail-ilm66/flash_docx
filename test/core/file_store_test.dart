@@ -66,8 +66,12 @@ void main() {
     final again = File(path(const PageEdits()))
       ..parent.createSync(recursive: true)
       ..writeAsBytesSync([4]);
+    final shown = File(files.viewerCachePaths('d1', 'p1', original, const PageEdits()).processed)
+      ..parent.createSync(recursive: true)
+      ..writeAsBytesSync([5]);
     await files.clearCaches();
     expect(again.existsSync(), isFalse, reason: 'Settings → clear cache empties it');
+    expect(shown.existsSync(), isTrue, reason: 'R2-01: a page keeps the images it was made with');
   });
 
   test('editor caches still match after Done moves the original (round 6)', () async {

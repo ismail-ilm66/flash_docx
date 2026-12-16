@@ -429,6 +429,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sharePreparing => 'Preparing…';
 
   @override
+  String get pagePreparing => 'Preparing…';
+
+  @override
   String get shareWatchVideo => 'Video';
 
   @override

@@ -44,6 +44,15 @@ void main() {
     expect(empty.imageFor(page(processed: p.join(tmp.path, 'gone.jpg'))), isNull);
   });
 
+  test('R2-01: a lost page shows its crop, sharp, with "Preparing…"', () {
+    const empty = ViewerState();
+    final crop = file('p_crop.jpg');
+    final pg = page(processed: p.join(tmp.path, 'gone.jpg'), thumb: crop);
+    expect(empty.imageFor(pg), (path: crop, blurred: false));
+    expect(empty.preparing(pg), isTrue);
+    expect(empty.preparing(page(processed: file('display.jpg'), thumb: crop)), isFalse);
+  });
+
   test('round 11, P0-7: Enhance hands its images to the viewer on Done, for exactly that look', () {
     final cache = PreviewCache(_Proc(), FileStore());
     final shown = file('instant.jpg');

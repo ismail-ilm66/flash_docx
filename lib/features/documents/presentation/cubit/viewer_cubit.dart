@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:equatable/equatable.dart';
 import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
@@ -64,9 +65,13 @@ class ViewerState extends Equatable {
     final look = quickVersions[p.id] == versionOf(p) ? quick[p.id] : null;
     if (look != null) return (path: look, blurred: false);
     final thumb = p.thumbPath;
-    if (thumb != null && File(thumb).existsSync()) return (path: thumb, blurred: true);
+    // R2-01: a page's crop, while its lost images are made again, sharp.
+    if (thumb != null && File(thumb).existsSync()) return (path: thumb, blurred: !FileStore.isCropStandIn(thumb));
     return null;
   }
+
+  /// R2-01: [p] shows its crop ("Preparing…") until its images are made.
+  bool preparing(ScanPage p) => FileStore.isCropStandIn(imageFor(p)?.path);
 
   static int versionOf(ScanPage p) => Object.hash(p.originalPath, p.edits);
 
@@ -196,7 +201,7 @@ class ViewerCubit extends Cubit<ViewerState> {
     emit(state.copyWith(index: i));
     final cur = state.current;
     if (cur == null || isClosed) return;
-    if (state.imageFor(cur) case final img? when !img.blurred) return;
+    if (state.imageFor(cur) case final img? when !img.blurred && !state.preparing(cur)) return;
     unawaited(
       _render
           .ensurePageCache(cur, card: PageRenderService.isCard(state.document!.mode), priority: JobPriority.interactive)

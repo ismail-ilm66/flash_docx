@@ -81,8 +81,14 @@ class PageRenderService {
   /// Round 10, P0-3: documents whose display images are missing (made
   /// before this update, or after the cache was cleared) get them in the
   /// background, most recent first, so opening one never waits.
+  /// R2-01: pages whose images went missing (Android, a failed write) get
+  /// their crop as a stand-in first, for every document, so Recent never
+  /// waits for another document's full render.
   Future<void> ensureAllCaches() async {
     final docs = await _repo.watchAll().first;
+    for (final doc in docs) {
+      if (doc.pages.any((pg) => !_hasCaches(pg))) await _quickThumbs(doc.sortedPages, card: isCard(doc.mode));
+    }
     for (final doc in docs) {
       final missing = doc.pages.any((pg) => !_hasCaches(pg));
       if (!missing) continue;
@@ -98,16 +104,20 @@ class PageRenderService {
   ({String processed, String thumb}) _cachePaths(ScanPage p) =>
       _files.viewerCachePaths(p.documentId, p.id, p.originalPath, p.edits);
 
+  /// R2-01: stored images that exist are the page, whatever their name (an
+  /// edit clears a page's cache paths, `withEdits`, so what's stored is its
+  /// look). A page made with an older pipeline keeps it until it is edited.
   bool _hasCaches(ScanPage page) {
     final processed = page.processedPath;
     final thumb = page.thumbPath;
-    if (processed == null || thumb == null) return false;
-    if (!File(processed).existsSync() || !File(thumb).existsSync()) return false;
-    final want = _cachePaths(page);
-    // Caches made before round 11h (other names) still count: an edit
-    // clears a page's cache paths (`withEdits`), so what's stored is its look.
-    final legacy = !p.basename(processed).startsWith('${page.id}_k');
-    return legacy || (processed == want.processed && thumb == want.thumb);
+    if (processed == null || thumb == null || FileStore.isCropStandIn(thumb)) return false;
+    return File(processed).existsSync() && File(thumb).existsSync();
+  }
+
+  /// R2-01: the page had images and lost them (else it was edited or is new).
+  static bool _lost(ScanPage page) {
+    bool gone(String? path) => path != null && !FileStore.isCropStandIn(path) && !File(path).existsSync();
+    return gone(page.processedPath) || gone(page.thumbPath) || FileStore.isCropStandIn(page.thumbPath);
   }
 
   /// Warm-up renders queued or running, by output path.
@@ -202,6 +212,7 @@ class PageRenderService {
   }) async {
     final has = File(paths.processed).existsSync();
     if (!has || !File(paths.thumb).existsSync()) {
+      PerfLog.tagged('PAGE', {'id': PerfLog.shortId(page.id), 'state': 'rebuilt', 'reason': _lost(page) ? 'missing' : 'edited'});
       // Round 10, P0-3: the display image is the finished page. Round 11h,
       // P0-37: the page's one finished result (made while shooting or in
       // Enhance, else now), copied; never filtered again.
@@ -240,12 +251,17 @@ class PageRenderService {
   /// what Enhance showed or the finished result, so the viewer never
   /// shows a blank page or a placeholder while the display images are
   /// made. Pages with neither wait for [ensurePageCache].
+  ///
+  /// R2-01: a saved page whose images are gone shows its crop meanwhile
+  /// (600 px, the light worker), never a spinner; its display image is
+  /// then made again in the background.
   Future<void> _quickThumbs(List<ScanPage> pages, {required bool card}) async {
     for (final page in pages) {
       final thumb = page.thumbPath;
       if (thumb != null && File(thumb).existsSync()) continue;
       try {
-        final out = _cachePaths(page).thumb;
+        var out = _cachePaths(page).thumb;
+        var processed = page.processedPath;
         if (!File(out).existsSync()) {
           final finished = _finisher.ready(page)?.thumb;
           final look = _files.lookPath(page.id, page.originalPath, page.edits);
@@ -255,11 +271,19 @@ class PageRenderService {
             await File(finished).copy(out);
           } else if (shown != null) {
             await _thumbFrom(shown, out, page);
+          } else if (_lost(page) && File(page.originalPath).existsSync()) {
+            out = _files.cropStandInPath(page.documentId, page.id);
+            if (!File(out).existsSync()) {
+              await File(out).parent.create(recursive: true);
+              await _processor.renderQuick(page.originalPath, page.edits, outputPath: out);
+            }
+            // A display image that is gone too stops being shown.
+            if (processed != null && !File(processed).existsSync()) processed = null;
           } else {
             continue;
           }
         }
-        await _repo.setPageCaches(page.copyWith(thumbPath: out));
+        await _repo.setPageCaches(page.copyWith(thumbPath: out, processedPath: processed));
       } on Object catch (e) {
         debugPrint('[cache] quick thumb ${page.id}: $e');
       }

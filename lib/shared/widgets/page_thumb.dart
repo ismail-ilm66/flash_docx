@@ -162,3 +162,21 @@ class _BlankPage extends StatelessWidget {
     );
   }
 }
+
+/// R2-01: on a page whose images are being made again (its crop is shown
+/// meanwhile). Text only: never a spinner that could run forever.
+class PreparingChip extends StatelessWidget {
+  const PreparingChip({required this.label, super.key});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Space.x3, vertical: 4),
+      decoration: BoxDecoration(color: c.chip, borderRadius: Radii.pillR),
+      child: Text(label, style: context.text.labelSmall?.copyWith(fontWeight: FontWeight.w700)),
+    );
+  }
+}

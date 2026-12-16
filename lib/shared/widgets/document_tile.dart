@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
+import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/utils/bytes.dart';
 import 'package:flash_dox/core/utils/date_format.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -46,7 +49,10 @@ class DocumentTile extends StatelessWidget {
     // added (next to the file).
     final pdfThumb = d.pdf == null ? null : p.join(p.dirname(d.pdf!.path), 'thumb.jpg');
     // Round 11: the date joins the meta line.
-    final meta = '${documentMeta(context, d)} · ${_when(context, d.updatedAt)}';
+    // R2-01: a cover whose images were lost shows its crop while they are
+    // made again ("Preparing…"); the thumbnail box is too small for a chip.
+    final preparing = FileStore.isCropStandIn(cover?.thumbPath);
+    final meta = [documentMeta(context, d), _when(context, d.updatedAt), if (preparing) l.pagePreparing].join(' · ');
     final ticked = selecting && selected;
 
     return InkWell(
@@ -76,7 +82,7 @@ class DocumentTile extends StatelessWidget {
                       width: isCard ? 42 : 36,
                       height: isCard ? 27 : 48,
                       child: PageImage(
-                        path: pdfThumb ?? cover?.listImagePath,
+                        path: pdfThumb ?? _shown(cover),
                         cacheKey: pdfThumb ?? cover?.thumbPath ?? cover?.processedPath,
                         cacheWidth: 120,
                         radius: isCard ? 4 : 3,
@@ -138,6 +144,13 @@ class DocumentTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The cover's thumbnail, else its display image if only that is there.
+String? _shown(ScanPage? cover) {
+  final thumb = cover?.thumbPath;
+  if (thumb != null && File(thumb).existsSync()) return thumb;
+  return cover?.processedPath ?? thumb;
 }
 
 /// "Today", "Yesterday", "Nov 23" (round 11 meta line).
