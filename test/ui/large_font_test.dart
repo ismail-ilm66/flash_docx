@@ -77,6 +77,9 @@ class _PendingProcessor implements ImageProcessor {
 class _NoFace implements FaceLocator {
   @override
   Future<List<double>?> faceBox(String photoPath) async => null;
+
+  @override
+  Future<double?> faceShareOnPage(String original, PageEdits edits) async => null;
 }
 
 /// Answers what the passport photo screens ask; the rest stays pending.

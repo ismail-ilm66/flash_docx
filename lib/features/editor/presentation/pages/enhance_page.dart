@@ -12,6 +12,7 @@ import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/documents/presentation/tools/tool_target.dart';
 import 'package:flash_dox/features/editor/presentation/bloc/page_editor_bloc.dart';
+import 'package:flash_dox/features/photo/domain/face_locator.dart';
 import 'package:flash_dox/shared/widgets/widgets.dart';
 import 'package:flash_dox/shared/widgets/zoomable_pages.dart';
 import 'package:flutter/material.dart';
@@ -396,6 +397,12 @@ class _EnhanceViewState extends State<_EnhanceView> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              // R2-10 B: why this page opened on ID colour.
+                              if (page != null && edits.filter == FilterType.idColor && FacePicks.pages.contains(page.id))
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 12, right: 12, bottom: 10),
+                                  child: _FacePickChip(label: l.enhanceFacePicked),
+                                ),
                               SizedBox(
                                 height: _FilterSwatch.heightFor(context),
                                 child: ListView.separated(
@@ -416,6 +423,8 @@ class _EnhanceViewState extends State<_EnhanceView> {
                                           ? null
                                           : s.filterThumbs[page.id]?[f],
                                       onTap: () {
+                                        // R2-10 B: the user's choice from now on.
+                                        if (page != null) FacePicks.pages.remove(page.id);
                                         bloc.add(EditorFilterChanged(f));
                                         // Update 2, U2-22: new scans of
                                         // this kind start with it.
@@ -714,6 +723,38 @@ class _EnhancingChip extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// R2-10 B: "ID colour picked – photo on page", over the filter row.
+class _FacePickChip extends StatelessWidget {
+  const _FacePickChip({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.12), borderRadius: Radii.pillR),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppIcon(AppIcons.idCard, size: 16, color: c.accent),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                style: context.text.labelMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -898,6 +898,12 @@ abstract class AppLocalizations {
   /// **'Preparing…'**
   String get pagePreparing;
 
+  /// No description provided for @enhanceFacePicked.
+  ///
+  /// In en, this message translates to:
+  /// **'ID colour picked – photo on page'**
+  String get enhanceFacePicked;
+
   /// No description provided for @detectTestTitle.
   ///
   /// In en, this message translates to:

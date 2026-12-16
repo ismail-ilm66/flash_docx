@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flash_dox/core/error/failures.dart';
+import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/image_format_service.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
@@ -9,6 +10,7 @@ import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
+import 'package:flash_dox/features/photo/domain/face_locator.dart';
 import 'package:flash_dox/features/scanner/data/detect_test_files.dart';
 import 'package:flash_dox/features/scanner/domain/capture_orientation_log.dart';
 import 'package:flash_dox/features/scanner/domain/entities/capture_meta.dart';
@@ -21,13 +23,14 @@ import 'package:injectable/injectable.dart';
 /// filter from Settings → draft [ScanPage] ready for Adjust edges.
 @injectable
 class PreparePages {
-  PreparePages(this._processor, this._files, this._prefs, [ImageFormatService? formats, this._testFiles]) : _formats = formats ?? ImageFormatService();
+  PreparePages(this._processor, this._files, this._prefs, [ImageFormatService? formats, this._testFiles, this._faces]) : _formats = formats ?? ImageFormatService();
 
   final ImageProcessor _processor;
   final FileStore _files;
   final PrefsService _prefs;
   final ImageFormatService _formats;
   final DetectTestFiles? _testFiles;
+  final FaceLocator? _faces;
 
   FilterType get _cardFilter =>
       FilterType.values.where((f) => f.name == _prefs.lastCardFilter).firstOrNull ?? FilterType.idColor;
@@ -130,6 +133,17 @@ class PreparePages {
           edits = edits.copyWith(
             quarterTurns: await _cardTurns(id, original, edits, auto),
           );
+        }
+        // R2-10 B: a face on a Document page (a passport, an ID card): its
+        // photo and security print aren't paper, so it opens on ID colour.
+        final faces = _faces;
+        if (mode == ScanMode.document && edits.filter == FilterType.auto && faces != null) {
+          final share = await faces.faceShareOnPage(original, edits).timeout(const Duration(seconds: 3), onTimeout: () => null);
+          if (share != null && share >= 0.01) {
+            edits = edits.copyWith(filter: FilterType.idColor);
+            FacePicks.pages.add(id);
+            PerfLog.tagged('PAGE', {'id': PerfLog.shortId(id), 'face': 'yes', 'share': share.toStringAsFixed(3), 'default': 'id_colour'});
+          }
         }
         pages.add(
           ScanPage(

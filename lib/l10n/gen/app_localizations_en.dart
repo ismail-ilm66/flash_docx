@@ -432,6 +432,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pagePreparing => 'Preparing…';
 
   @override
+  String get enhanceFacePicked => 'ID colour picked – photo on page';
+
+  @override
   String get detectTestTitle => 'Detection test';
 
   @override
