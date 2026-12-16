@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import 'package:flash_dox/core/error/app_exception.dart';
 import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/services/file_store.dart';
+import 'package:flash_dox/core/utils/date_format.dart';
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/data/db/app_database.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -216,7 +217,6 @@ class DocumentRepositoryImpl implements DocumentRepository {
     ScanMode.idCard || ScanMode.passport => DocFolder.ids,
   };
 
-  /// "Flash Scan - 05 Nov 2026", then "… (2)", "… (3)" on the same day.
   static PdfFileInfo? _pdfOf(String? json) {
     if (json == null) return null;
     try {
@@ -311,11 +311,9 @@ class DocumentRepositoryImpl implements DocumentRepository {
     return '$base ($n)';
   }
 
-  static String defaultTitleFor(DateTime at) {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    final day = at.day.toString().padLeft(2, '0');
-    return 'Flash Scan - $day ${months[at.month - 1]} ${at.year}';
-  }
+  /// R2-07: "FD Scanner – 10 Dec, 9.30 PM" ("… 21.30" with the phone's
+  /// 24-hour setting); a second one in the same minute gets " (2)".
+  static String defaultTitleFor(DateTime at, {bool? use24}) => 'FD Scanner – ${DateFmt.fileStamp(at, use24: use24)}';
 
   @override
   Future<Either<Failure, Unit>> setFolder(String id, DocFolder folder) => guard(

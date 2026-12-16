@@ -1681,7 +1681,7 @@ abstract class AppLocalizations {
   /// No description provided for @defaultDocName.
   ///
   /// In en, this message translates to:
-  /// **'Flash Scan'**
+  /// **'FD Scanner'**
   String get defaultDocName;
 
   /// No description provided for @cameraRetake.
@@ -3529,32 +3529,44 @@ abstract class AppLocalizations {
   /// No description provided for @pdfSuffixLocked.
   ///
   /// In en, this message translates to:
-  /// **'locked'**
+  /// **'Locked'**
   String get pdfSuffixLocked;
 
   /// No description provided for @pdfSuffixUnlocked.
   ///
   /// In en, this message translates to:
-  /// **'unlocked'**
+  /// **'Unlocked'**
   String get pdfSuffixUnlocked;
 
   /// No description provided for @pdfSuffixSigned.
   ///
   /// In en, this message translates to:
-  /// **'signed'**
+  /// **'Signed'**
   String get pdfSuffixSigned;
 
   /// No description provided for @pdfSuffixEdited.
   ///
   /// In en, this message translates to:
-  /// **'(edited)'**
+  /// **'Edited'**
   String get pdfSuffixEdited;
 
   /// No description provided for @pdfSuffixSplit.
   ///
   /// In en, this message translates to:
-  /// **'split'**
+  /// **'Split'**
   String get pdfSuffixSplit;
+
+  /// No description provided for @pdfSuffixMerged.
+  ///
+  /// In en, this message translates to:
+  /// **'Merged'**
+  String get pdfSuffixMerged;
+
+  /// No description provided for @pdfSuffixReduced.
+  ///
+  /// In en, this message translates to:
+  /// **'Reduced'**
+  String get pdfSuffixReduced;
 
   /// No description provided for @pdfPagesAndSize.
   ///

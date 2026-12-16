@@ -53,7 +53,7 @@ class ReduceService {
       var fits = true;
       for (final (i, src) in paths.indexed) {
         final base = p.basenameWithoutExtension(src);
-        final out = p.join(dir.path, '${base.isEmpty ? 'image_${i + 1}' : base}_small.${format.extension}');
+        final out = p.join(dir.path, '${base.isEmpty ? 'image_${i + 1}' : base} – Reduced.${format.extension}');
         final r = await _processor.reduceImage(
           src,
           outputPath: out,
@@ -120,7 +120,8 @@ class ReduceService {
         outcome = await shrink(smallest + overhead);
         fits = false;
       }
-      final name = '${p.basenameWithoutExtension(path)}_small.pdf';
+      // R2-07: "<name> – Reduced".
+      final name = '${p.basenameWithoutExtension(path)} – Reduced.pdf';
       final out = await _pdf.fromPages(
         outputs,
         PdfOptions(pageSize: PdfPageSize.fit, title: p.basenameWithoutExtension(path), footer: _prefs.exportFooter),
@@ -138,7 +139,7 @@ class ReduceService {
   /// search (the Max file size export).
   Future<Either<Failure, ReduceResult>> document(ScanDocument doc, {required int maxBytes, bool anyway = false}) async {
     final before = doc.pages.fold(0, (s, pg) => s + _size(pg.originalPath));
-    var options = ExportOptions(format: ExportFormat.pdf, layout: ExportLayout.separate, maxBytes: maxBytes, fileName: doc.title, footer: _prefs.exportFooter);
+    var options = ExportOptions(format: ExportFormat.pdf, layout: ExportLayout.separate, maxBytes: maxBytes, fileName: '${doc.title} – Reduced', footer: _prefs.exportFooter);
     var r = await _export.prepare(doc, options);
     // Too big in colour: black and white first, then (when asked) the
     // smallest it can be.

@@ -45,7 +45,9 @@ class _MergePageState extends State<MergePage> {
   static const _maxPages = 1000;
 
   final _items = <_Item>[];
-  late final _name = TextEditingController(text: PdfLibrary.mergedName(DateTime.now()));
+  /// R2-07: "(first file's name) – Merged" until the user types a name.
+  final _name = TextEditingController();
+  bool _nameTyped = false;
   late final Directory _thumbs = Directory(p.join(getIt<PdfLibrary>().work.path, 'merge_${newId()}'));
   bool _merging = false;
 
@@ -73,9 +75,15 @@ class _MergePageState extends State<MergePage> {
   }
 
   void _add(_Item item) {
-    setState(() => _items.add(item));
+    _change(() => _items.add(item));
     unawaited(_thumb(item));
   }
+
+  /// A change to the list; the suggested name follows the first file.
+  void _change(VoidCallback f) => setState(() {
+    f();
+    if (!_nameTyped) _name.text = _items.isEmpty ? '' : PdfLibrary.withSuffix(_items.first.input.name, context.l10n.pdfSuffixMerged);
+  });
 
   Future<void> _thumb(_Item item) async {
     final engine = getIt<PdfEngine>();
@@ -156,7 +164,7 @@ class _MergePageState extends State<MergePage> {
                     padding: const EdgeInsets.fromLTRB(Space.x4, Space.x2, Space.x4, Space.x4),
                     buildDefaultDragHandles: false,
                     itemCount: _items.length,
-                    onReorder: (from, to) => setState(() {
+                    onReorder: (from, to) => _change(() {
                       final item = _items.removeAt(from);
                       _items.insert(to > from ? to - 1 : to, item);
                     }),
@@ -165,7 +173,7 @@ class _MergePageState extends State<MergePage> {
                       return Dismissible(
                         key: ValueKey(item.key),
                         direction: DismissDirection.endToStart,
-                        onDismissed: (_) => setState(() => _items.remove(item)),
+                        onDismissed: (_) => _change(() => _items.remove(item)),
                         background: Container(
                           alignment: Alignment.centerRight,
                           padding: const EdgeInsets.only(right: Space.x5),
@@ -175,7 +183,7 @@ class _MergePageState extends State<MergePage> {
                         child: _Row(
                           item: item,
                           index: i,
-                          onRemove: () => setState(() => _items.remove(item)),
+                          onRemove: () => _change(() => _items.remove(item)),
                         ),
                       );
                     },
@@ -205,6 +213,7 @@ class _MergePageState extends State<MergePage> {
               children: [
                 TextField(
                   controller: _name,
+                  onChanged: (_) => _nameTyped = true,
                   textInputAction: TextInputAction.done,
                   decoration: InputDecoration(labelText: l.mergeFileName, suffixText: '.pdf'),
                 ),

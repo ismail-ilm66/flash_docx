@@ -97,7 +97,7 @@ class _SplitPageState extends State<SplitPage> {
     final lib = getIt<PdfLibrary>();
     final names = [
       for (final g in groups)
-        _mode == _SplitMode.everyN && groups.length > 1 ? PdfLibrary.splitName(input.name, g).replaceAll(' – page ', ' – page ') : PdfLibrary.splitName(input.name, g),
+        PdfLibrary.splitName(input.name, g),
     ];
     final outs = [for (final n in names) await lib.workFile(n)];
     if (!mounted) return;

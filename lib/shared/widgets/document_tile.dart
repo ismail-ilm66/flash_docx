@@ -13,7 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 /// Home / search row: thumb, title, one meta line ("Other · 4 pages ·
-/// 1.6 MB · Today", round 11), ⋮. [compact] (the "Pick a document" sheet)
+/// 1.6 MB · Today · 1:19 PM", round 11, R2-06), ⋮. [compact] (the "Pick a document" sheet)
 /// is the same row without ⋮ or selection.
 class DocumentTile extends StatelessWidget {
   const DocumentTile({
@@ -153,15 +153,11 @@ String? _shown(ScanPage? cover) {
   return cover?.processedPath ?? thumb;
 }
 
-/// "Today", "Yesterday", "Nov 23" (round 11 meta line).
+/// R2-06: "Today · 1:19 PM", "Yesterday · 9:30 PM", "10 Dec · 9:30 PM",
+/// "10 Dec 2025", in the phone's 12 / 24 hour setting.
 String _when(BuildContext context, DateTime d) {
   final l = context.l10n;
-  final now = DateTime.now();
-  final day = DateTime(d.year, d.month, d.day);
-  final today = DateTime(now.year, now.month, now.day);
-  if (day == today) return l.dateToday;
-  if (day == today.subtract(const Duration(days: 1))) return l.dateYesterday;
-  return DateFmt.day(d);
+  return DateFmt.recent(d, use24: MediaQuery.alwaysUse24HourFormatOf(context), today: l.dateToday, yesterday: l.dateYesterday);
 }
 
 String folderLabel(BuildContext context, DocFolder f) {

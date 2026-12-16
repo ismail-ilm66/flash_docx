@@ -220,7 +220,7 @@ class _PageManagerPageState extends State<PageManagerPage> {
     }
     final engine = getIt<PdfEngine>();
     final lib = getIt<PdfLibrary>();
-    final title = '${widget.input.name} ${l.pdfSuffixEdited}';
+    final title = PdfLibrary.withSuffix(widget.input.name, l.pdfSuffixEdited);
     final out = await lib.workFile(title);
     if (!mounted) return;
     setState(() => _saving = true);

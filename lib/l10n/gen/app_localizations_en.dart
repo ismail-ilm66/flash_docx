@@ -917,7 +917,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shareLayoutSeparate => 'Separate images';
 
   @override
-  String get defaultDocName => 'Flash Scan';
+  String get defaultDocName => 'FD Scanner';
 
   @override
   String get cameraRetake => 'Retake';
@@ -1988,19 +1988,25 @@ class AppLocalizationsEn extends AppLocalizations {
       'Type the current password. An unlocked copy is saved; the original keeps its password.';
 
   @override
-  String get pdfSuffixLocked => 'locked';
+  String get pdfSuffixLocked => 'Locked';
 
   @override
-  String get pdfSuffixUnlocked => 'unlocked';
+  String get pdfSuffixUnlocked => 'Unlocked';
 
   @override
-  String get pdfSuffixSigned => 'signed';
+  String get pdfSuffixSigned => 'Signed';
 
   @override
-  String get pdfSuffixEdited => '(edited)';
+  String get pdfSuffixEdited => 'Edited';
 
   @override
-  String get pdfSuffixSplit => 'split';
+  String get pdfSuffixSplit => 'Split';
+
+  @override
+  String get pdfSuffixMerged => 'Merged';
+
+  @override
+  String get pdfSuffixReduced => 'Reduced';
 
   @override
   String pdfPagesAndSize(int pages, String size) {

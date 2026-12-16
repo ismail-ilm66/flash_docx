@@ -53,12 +53,12 @@ void main() {
     expect(await e.text('a.pdf').result, ['one', 'two']);
   });
 
-  test('U2-02 names', () {
+  test('U2-02 / R2-07 names', () {
     expect(PdfLibrary.rangesOf([5, 0, 1, 2]), '1-3, 6');
-    expect(PdfLibrary.splitName('Rent agreement', [0, 1, 2, 5]), 'Rent agreement (1-3, 6)');
-    expect(PdfLibrary.splitName('Rent agreement', [3]), 'Rent agreement – page 4');
+    expect(PdfLibrary.splitName('Rent agreement', [0, 1, 2, 5]), 'Rent agreement – Split (1-3, 6)');
+    expect(PdfLibrary.splitName('Rent agreement', [3]), 'Rent agreement – Split (p. 4)');
     expect(PdfLibrary.withSuffix('Rent agreement', 'A4'), 'Rent agreement – A4');
-    expect(PdfLibrary.mergedName(DateTime(2026, 12, 6)), 'Merged – 6 Dec 2026');
+    expect(PdfLibrary.mergedName(DateTime(2026, 12, 10, 21, 30), use24: false), 'FD Scanner – Merged – 10 Dec, 9.30 PM');
     expect(PdfLibrary.safeName('a/b:c'), 'a_b_c');
     expect(PdfLibrary.safeName('  '), 'Document');
   });

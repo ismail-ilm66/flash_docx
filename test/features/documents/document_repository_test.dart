@@ -69,17 +69,24 @@ void main() {
 
     final all = await repo.watchAll().first;
     expect(all.single.id, doc.id);
-    expect(all.single.title, startsWith('Flash Scan - '));
+    expect(all.single.title, startsWith('FD Scanner – '));
   });
 
-  test('default names are "Flash Scan - DD Mon YYYY", then (2), (3)', () async {
+  test('R2-07: default names are "FD Scanner – 10 Dec, 9.30 PM", then (2), (3) in the same minute', () async {
+    expect(DocumentRepositoryImpl.defaultTitleFor(DateTime(2026, 12, 10, 21, 30), use24: false), 'FD Scanner – 10 Dec, 9.30 PM');
+    expect(DocumentRepositoryImpl.defaultTitleFor(DateTime(2026, 12, 10, 21, 30), use24: true), 'FD Scanner – 10 Dec, 21.30');
+    expect(DocumentRepositoryImpl.defaultTitleFor(DateTime(2026, 1, 3, 0, 5), use24: false), 'FD Scanner – 3 Jan, 12.05 AM');
+    // Not across a minute change.
+    while (DateTime.now().second > 55) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
     final titles = <String>[];
     for (var i = 0; i < 3; i++) {
       final d = (await repo.create(mode: ScanMode.document, pages: [draft('p$i')])).getOrElse((f) => fail('$f'));
       titles.add(d.title);
     }
     final base = DocumentRepositoryImpl.defaultTitleFor(DateTime.now());
-    expect(base, matches(RegExp(r'^Flash Scan - \d{2} [A-Z][a-z]{2} \d{4}$')));
+    expect(base, isNot(contains(':')));
     expect(titles, [base, '$base (2)', '$base (3)']);
   });
 

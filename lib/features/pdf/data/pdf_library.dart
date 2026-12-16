@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/services/file_store.dart';
+import 'package:flash_dox/core/utils/date_format.dart';
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
@@ -94,21 +95,19 @@ class PdfLibrary {
     return s.isEmpty ? 'Document' : (s.length > 80 ? s.substring(0, 80) : s);
   }
 
-  /// U2-02 names: "Rent agreement – A4", "– locked", "– signed"…
+  /// U2-02 / R2-07 names: "Rent agreement – A4", "– Locked", "– Signed"…
   static String withSuffix(String name, String suffix) => '$name – $suffix';
 
-  /// U2-10: "Rent agreement (1-3, 6)" or "Rent agreement – page 4".
+  /// R2-07: "Rent agreement – Split (1-3, 6)" or "… – Split (p. 4)".
   static String splitName(String name, List<int> pages) {
-    if (pages.length == 1) return '$name – page ${pages.first + 1}';
-    return '$name (${rangesOf(pages)})';
+    if (pages.length == 1) return '$name – Split (p. ${pages.first + 1})';
+    return '$name – Split (${rangesOf(pages)})';
   }
 
   /// 0-based pages as 1-based ranges: [0,1,2,5] → "1-3, 6".
   static String rangesOf(List<int> pages) => formatPageRanges(pages);
 
-  /// "Merged – 6 Dec 2026".
-  static String mergedName(DateTime at) {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return 'Merged – ${at.day} ${months[at.month - 1]} ${at.year}';
-  }
+  /// R2-07: a merge the user gave no name: "FD Scanner – Merged – 10 Dec,
+  /// 9.30 PM".
+  static String mergedName(DateTime at, {bool? use24}) => 'FD Scanner – Merged – ${DateFmt.fileStamp(at, use24: use24)}';
 }
