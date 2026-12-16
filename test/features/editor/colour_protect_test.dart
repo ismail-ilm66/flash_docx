@@ -76,4 +76,18 @@ void main() {
       m.dispose();
     }
   });
+
+  // R2-10 C (reference part E): skin-coloured print along an edge is not a
+  // finger: a long, shallow band, and a floor of 16 % of the page.
+  for (final name in ['synthetic_band', 'synthetic_floor']) {
+    test('$name: no "Fingers found", as the reference', () {
+      final page = cv.imread(p.join(refDir.path, '${name}_page.png'));
+      final meta = jsonDecode(File(p.join(refDir.path, '${name}_v2.json')).readAsStringSync()) as Map<String, dynamic>;
+      expect(meta['fingers'], isTrue, reason: 'round 12 took it for a finger');
+      final mask = pipe.findFingers(page);
+      expect(mask != null, meta['fingers_v2']);
+      mask?.dispose();
+      page.dispose();
+    });
+  }
 }

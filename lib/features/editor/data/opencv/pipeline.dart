@@ -2126,6 +2126,12 @@ List<double> _invert3(List<double> m) {
 /// red cloth, clearly different from the paper colour, and comes in from
 /// one edge like a finger (touching at most half that side, reaching 3 %+
 /// in).
+/// R2-10 C: the largest finger region, as a share of the page.
+const double kFingerMaxArea = 0.10;
+
+/// R2-10 C: a finger reaches at least this × its contact width into the page.
+const double kFingerMinPoke = 0.3;
+
 cv.Mat? findFingers(cv.Mat page) {
   final hFull = page.rows;
   final wFull = page.cols;
@@ -2160,7 +2166,9 @@ cv.Mat? findFingers(cv.Mat page) {
       final bw = st[i * 5 + 2];
       final bh = st[i * 5 + 3];
       final a = st[i * 5 + 4];
-      if (!(0.002 * h * w < a && a < 0.20 * h * w)) continue;
+      // R2-10 C (reference part E, `find_fingers_v2`): at most 10 % of the
+      // page (was 20 %): a printed floor or band was taken for a finger.
+      if (!(0.002 * h * w < a && a < kFingerMaxArea * h * w)) continue;
       // Which edge does it come in from, how wide, how deep?
       final touch = {
         'top': List<bool>.filled(w, false),
@@ -2187,6 +2195,8 @@ cv.Mat? findFingers(cv.Mat page) {
         }
       }
       int sum(List<bool> v) => v.where((b) => b).length;
+      // R2-10 C: touching two opposite sides, it spans the page: no finger.
+      if ((sum(touch['top']!) > 0 && sum(touch['bottom']!) > 0) || (sum(touch['left']!) > 0 && sum(touch['right']!) > 0)) continue;
       var edge = 'top';
       for (final k in const ['bottom', 'left', 'right']) {
         if (sum(touch[k]!) > sum(touch[edge]!)) edge = k;
@@ -2201,7 +2211,9 @@ cv.Mat? findFingers(cv.Mat page) {
         'left' => x + bw,
         _ => w - x,
       };
-      if (depth < 0.03 * short) continue;
+      // R2-10 C: it pokes in: at least 0.3 × its contact width deep. A border
+      // band is long and shallow; a thumb is not.
+      if (depth < 0.03 * short || depth < kFingerMinPoke * contact) continue;
       final l = sl / cnt;
       final aa = sa / cnt;
       final bb = sb / cnt;

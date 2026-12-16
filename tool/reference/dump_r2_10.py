@@ -6,7 +6,12 @@ and two synthetic pages (a crayon drawing and a printed cover, no private
 photos; their input is reference/<name>_page.png):
   * reference/<name>_auto_v2.png    auto_v2(warp)
   * reference/<name>_boost_v2.png   auto_v2(warp, chroma=1.35)
-  * reference/<name>_v2.json        colour share and path (protected / gentle)
+  * reference/<name>_v2.json        colour share and path (protected / gentle),
+                                    find_fingers_v2 (part E) found anything
+  * reference/synthetic_thumb_mask_v2.png   find_fingers_v2 on the synthetic thumb
+  * reference/synthetic_band_page.png, synthetic_floor_page.png  skin-coloured
+                                    print along an edge (no finger), with
+                                    find_fingers / _v2 results in _v2.json
 
 The app decides the path on its cleaned (denoised) page, so here the colour
 share is measured on R._denoise(warp) too; everything else is the reference.
@@ -100,5 +105,26 @@ for name, img in inputs.items():
 
     cv.imwrite(os.path.join(out, f'{name}_auto_v2.png'), v2(1.10))
     cv.imwrite(os.path.join(out, f'{name}_boost_v2.png'), v2(1.35))
-    json.dump({'colour_share': round(share, 4), 'path': path}, open(os.path.join(out, f'{name}_v2.json'), 'w'), indent=1)
+    json.dump({'colour_share': round(share, 4), 'path': path, 'fingers_v2': D.find_fingers_v2(img) is not None},
+              open(os.path.join(out, f'{name}_v2.json'), 'w'), indent=1)
     print(f'{name}: colour areas {share:.1%} -> {path}')
+
+# Part E: the synthetic thumb is still found; skin-coloured print is not.
+thumb = cv.imread(os.path.join(out, 'synthetic_thumb.png'))
+mask = D.find_fingers_v2(thumb)
+assert mask is not None, 'find_fingers_v2 misses the synthetic thumb'
+cv.imwrite(os.path.join(out, 'synthetic_thumb_mask_v2.png'), mask)
+H, W = 1400, 1000
+letter = np.full((H, W, 3), (236, 241, 244), np.uint8)   # clean paper with text lines
+for i in range(14):
+    cv.putText(letter, 'The quick brown fox jumps over', (80, 260 + 70 * i), cv.FONT_HERSHEY_SIMPLEX, 1.2, (40, 40, 40), 2, cv.LINE_AA)
+band = letter.copy()
+cv.rectangle(band, (int(W * 0.3), 0), (int(W * 0.75), int(H * 0.05)), (150, 165, 230), -1)  # a pink band: long, shallow
+floor = letter.copy()
+cv.rectangle(floor, (0, int(H * 0.65)), (int(W * 0.45), H), (95, 130, 185), -1)             # a brown floor: 16 % of the page
+for name, img in [('synthetic_band', band), ('synthetic_floor', floor)]:
+    img = cv.GaussianBlur(img, (0, 0), 1.0)
+    cv.imwrite(os.path.join(out, f'{name}_page.png'), img)
+    res = {'fingers': R.find_fingers(img) is not None, 'fingers_v2': D.find_fingers_v2(img) is not None}
+    json.dump(res, open(os.path.join(out, f'{name}_v2.json'), 'w'), indent=1)
+    print(name, res)

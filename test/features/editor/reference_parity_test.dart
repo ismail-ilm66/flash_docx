@@ -163,8 +163,10 @@ void main() {
 
       test('round 11: finger check and "page fills the photo" match', () {
         final expected = jsonDecode(File(p.join(refDir.path, '${name}_r11.json')).readAsStringSync()) as Map<String, dynamic>;
+        // R2-10 C: the fingers check is the reference's find_fingers_v2.
+        final v2 = jsonDecode(File(p.join(refDir.path, '${name}_v2.json')).readAsStringSync()) as Map<String, dynamic>;
         final fingers = pipe.findFingers(warp);
-        expect(fingers != null, expected['fingers']);
+        expect(fingers != null, v2['fingers_v2']);
         fingers?.dispose();
         expect(pipe.pageFillsFrame(warp, imported: true), expected['fills_imported']);
         final img = cv.imread('test/fixtures/edges/$name.jpg');
@@ -270,7 +272,7 @@ void main() {
       final thumb = cv.imread(p.join(refDir.path, 'synthetic_thumb.png'));
       final mask = pipe.findFingers(thumb);
       expect(mask, isNotNull);
-      final expectedMask = cv.imread(p.join(refDir.path, 'synthetic_thumb_mask.png'), flags: cv.IMREAD_GRAYSCALE);
+      final expectedMask = cv.imread(p.join(refDir.path, 'synthetic_thumb_mask_v2.png'), flags: cv.IMREAD_GRAYSCALE);
       final diff = cv.absDiff(mask!, expectedMask);
       final (_, flips) = cv.threshold(diff, 127, 255, cv.THRESH_BINARY);
       expect(cv.countNonZero(flips) / cv.countNonZero(expectedMask), lessThan(0.02));
