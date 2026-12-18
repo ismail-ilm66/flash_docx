@@ -28,6 +28,12 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
 import flashdox_reference as ref  # noqa: E402
+import flashdox_reference_r2_wiring as wiring  # noqa: E402
+
+# R2-03 (18 Dec): the app's whitening has part A (faint text protection), so
+# the round-12 filters here have it too. dump_r2_ab.py rewrites just those
+# outputs from the existing warps.
+wiring.install_part_a()
 
 root = os.path.join(os.path.dirname(__file__), '..', '..', 'test', 'fixtures')
 edges = os.path.join(root, 'edges')

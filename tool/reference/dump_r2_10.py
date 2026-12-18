@@ -15,6 +15,10 @@ photos; their input is reference/<name>_page.png):
 
 The app decides the path on its cleaned (denoised) page, so here the colour
 share is measured on R._denoise(warp) too; everything else is the reference.
+Since 18 Dec the paper path also has R2-03 / R2-04 (faint text, ink colour),
+wired as the app does in flashdox_reference_r2_wiring.py, with two more
+synthetic pages: synthetic_faint (grey 8 pt labels) and synthetic_ink (blue
+ballpoint).
 Part F (detection) imports flashdox_reference_r2.py; when it is missing, a
 stub stands in so parts D and E still run.
 Run: python3 tool/reference/dump_r2_10.py
@@ -34,6 +38,7 @@ if 'flashdox_reference_r2' not in sys.modules:
         sys.modules['flashdox_reference_r2'] = stub
 import flashdox_reference as R  # noqa: E402
 import flashdox_reference_r2_10 as D  # noqa: E402
+import flashdox_reference_r2_wiring as W  # noqa: E402  (R2-03 / R2-04 parts A, B)
 
 out = os.path.join(here, '..', '..', 'test', 'fixtures', 'reference')
 
@@ -85,9 +90,50 @@ def synthetic_cover():
     return img
 
 
+def synthetic_faint():
+    """A photocopied form (R2-03): grey 8 pt labels, dark entries, grain."""
+    rng = np.random.default_rng(3)
+    h, w = 1400, 1000
+    img = np.full((h, w, 3), 232, np.uint8)
+    for i in range(16):
+        y = 120 + 75 * i
+        cv.putText(img, 'Name of applicant / Father name', (70, y), cv.FONT_HERSHEY_SIMPLEX, 0.55, (178, 178, 178), 1, cv.LINE_AA)
+        cv.putText(img, 'Muhammad Ali 4512', (560, y), cv.FONT_HERSHEY_SIMPLEX, 0.9, (45, 45, 45), 2, cv.LINE_AA)
+        cv.line(img, (60, y + 14), (940, y + 14), (200, 200, 200), 1)
+    img = np.clip(img.astype(np.float32) + rng.normal(0, 5, (h, w, 1)), 0, 255)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    light = 0.84 + 0.16 * np.clip((xx + yy) / (w + h) * 1.4, 0, 1)
+    return np.clip(img * light[..., None], 0, 255).astype(np.uint8)
+
+
+def synthetic_ink():
+    """Blue ballpoint handwriting on lined paper (R2-04), a red tick, black print."""
+    rng = np.random.default_rng(5)
+    h, w = 1400, 1000
+    img = np.full((h, w, 3), (228, 234, 238), np.uint8)
+    for i in range(18):
+        cv.line(img, (40, 140 + 66 * i), (960, 140 + 66 * i), (215, 205, 190), 1)
+    cv.putText(img, 'Homework - Unit 4', (70, 95), cv.FONT_HERSHEY_SIMPLEX, 1.3, (30, 30, 30), 3, cv.LINE_AA)
+    for i in range(14):
+        y, x = 195 + 66 * i, 80
+        while x < 880:
+            n = int(rng.integers(3, 8))
+            pts = np.array([[x + 9 * k, y - int(rng.integers(5, 26))] if k % 2 else [x + 9 * k, y] for k in range(n)], np.int32)
+            cv.polylines(img, [pts], False, (120, 55, 40), 2, cv.LINE_AA)
+            x += 9 * n + int(rng.integers(14, 30))
+    cv.line(img, (850, 1250), (880, 1290), (40, 40, 200), 4, cv.LINE_AA)
+    cv.line(img, (880, 1290), (940, 1200), (40, 40, 200), 4, cv.LINE_AA)
+    img = cv.GaussianBlur(img, (0, 0), 0.8)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    light = 0.8 + 0.2 * np.clip((xx + yy) / (w + h) * 1.5, 0, 1)
+    return np.clip(img * light[..., None], 0, 255).astype(np.uint8)
+
+
 inputs = {os.path.basename(p)[:-len('_warp.png')]: cv.imread(p) for p in sorted(glob.glob(os.path.join(out, '*_warp.png')))}
 inputs['synthetic_crayon'] = synthetic_crayon()
 inputs['synthetic_cover'] = synthetic_cover()
+inputs['synthetic_faint'] = synthetic_faint()
+inputs['synthetic_ink'] = synthetic_ink()
 for name, img in inputs.items():
     if name.startswith('synthetic_'):
         cv.imwrite(os.path.join(out, f'{name}_page.png'), img)  # not *_warp: no round-12 outputs
@@ -97,11 +143,7 @@ for name, img in inputs.items():
     def v2(chroma):
         if path == 'gentle':
             return D.gentle_colour(img)
-        R._paper_background, R._whiten_paper = D._paper_background, D._whiten_paper
-        try:
-            return R.filter_auto_color(img, chroma=chroma)
-        finally:
-            R._paper_background, R._whiten_paper = D._orig_bg, D._orig_whiten
+        return W.auto_paper(img, chroma)
 
     cv.imwrite(os.path.join(out, f'{name}_auto_v2.png'), v2(1.10))
     cv.imwrite(os.path.join(out, f'{name}_boost_v2.png'), v2(1.35))

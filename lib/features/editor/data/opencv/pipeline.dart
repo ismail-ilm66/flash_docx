@@ -2701,6 +2701,15 @@ List<(int, int)> blurryRegions(cv.Mat warped, {int grid = 3, double ratio = 0.4,
   return soft.length < minCells ? const [] : soft;
 }
 
+/// All values of a three-channel float Mat, row-major, channels interleaved.
+Float32List _floats3(cv.Mat f32) {
+  final cont = f32.isContinuous ? f32 : f32.clone();
+  final bytes = cont.data;
+  final out = Float32List.fromList(bytes.buffer.asFloat32List(bytes.offsetInBytes, cont.rows * cont.cols * 3));
+  if (!identical(cont, f32)) cont.dispose();
+  return out;
+}
+
 /// All values of a one-channel float Mat, row-major.
 Float32List _floats(cv.Mat f32) {
   final cont = f32.isContinuous ? f32 : f32.clone();
@@ -3191,7 +3200,10 @@ cv.Mat autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect
     PerfLog.tagged('PAGE', {'colour_areas': share.toStringAsFixed(2), 'path': 'gentle'}, isolate: 'worker');
     return gentleColour(dn);
   }
-  final out = _autoFrom(dn, chroma: chroma, cacheKey: cacheKey, protect: true);
+  final plain = _autoFrom(dn, chroma: chroma, cacheKey: cacheKey, protect: true);
+  // R2-04 Fix 1: blue / red / green pen stays coloured.
+  final out = inkColourLift(plain);
+  plain.dispose();
   PerfLog.tagged('PAGE', {'colour_areas': share.toStringAsFixed(2), 'path': 'protected'}, isolate: 'worker');
   if (tooDark(out, dn)) {
     PerfLog.tagged('PAGE', {'fallback': 'too_dark', 'path': 'gentle'}, isolate: 'worker');
@@ -3237,7 +3249,7 @@ cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protec
   if (!identical(w.l, l)) l.dispose();
   // Round 11b: dim-light grain, on text pages only.
   final mag = cv.magnitude(labCh[1], labCh[2]);
-  final wl = DebugSwitches.grain ? despeckleL(w.l, w.strength, mag) : w.l;
+  final wl = DebugSwitches.grain ? despeckleL(w.l, w.strength, mag, protect: w.protect) : w.l;
   mag.dispose();
   if (!identical(wl, w.l)) w.l.dispose();
   // Neutral paper, [chroma] × colour elsewhere.
@@ -3276,7 +3288,9 @@ cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protec
 ///    darkest pixel is still light (L > 40) go towards white.
 /// Text, i-dots, commas and pen strokes are darker or bigger. Float L
 /// (0..100) in; a new Mat out, or [l] itself when [strength] is 0.
-cv.Mat despeckleL(cv.Mat l, double strength, cv.Mat chroma) {
+/// R2-03: the grain rule skips letter strokes ([protect] >= 0.5, from
+/// [strokeProtection]); rule 2 is unchanged.
+cv.Mat despeckleL(cv.Mat l, double strength, cv.Mat chroma, {Float32List? protect}) {
   if (strength <= 0) return l;
   final h = l.rows;
   final w = l.cols;
@@ -3296,7 +3310,7 @@ cv.Mat despeckleL(cv.Mat l, double strength, cv.Mat chroma) {
   near.dispose();
   for (var i = 0; i < n; i++) {
     final v = lv[i];
-    if (v > 75 && v < 100 && nd[i] == 0 && cr[i] < 12) lv[i] = v + strength * (100 - v);
+    if (v > 75 && v < 100 && nd[i] == 0 && cr[i] < 12 && (protect == null || protect[i] < 0.5)) lv[i] = v + strength * (100 - v);
   }
   // 2) Darker specks.
   final l1 = _matOf(lv, h, w);
@@ -3382,7 +3396,9 @@ cv.Mat _matOf(Float32List v, int h, int w) => cv.Mat.fromList(h, w, cv.MatType.C
 /// switch). Returns the new L, the chroma multiplier (null = unchanged) and
 /// the strength (0..1, round 11b: [despeckleL] uses it).
 /// Statistics come from a ≤ 1000 px sample; the curve runs at full size.
-({cv.Mat l, cv.Mat? chroma, double strength}) whitenPaper(cv.Mat l, cv.Mat a, cv.Mat b) {
+/// R2-03: letter strokes are whitened less ([strokeProtection]); their map
+/// comes back as `protect` for [despeckleL].
+({cv.Mat l, cv.Mat? chroma, double strength, Float32List? protect}) whitenPaper(cv.Mat l, cv.Mat a, cv.Mat b) {
   final chroma = cv.magnitude(a, b);
   // Round 11c: statistics on every 4th row and column.
   final ls = _subF(l);
@@ -3394,7 +3410,7 @@ cv.Mat _matOf(Float32List v, int h, int w) => cv.Mat.fromList(h, w, cv.MatType.C
   ]);
   if (paper.isEmpty) {
     chroma.dispose();
-    return (l: l, chroma: null, strength: 0.0);
+    return (l: l, chroma: null, strength: 0.0, protect: null);
   }
   final pL = _percentileOf(paper, 15);
   var midCount = 0;
@@ -3405,7 +3421,7 @@ cv.Mat _matOf(Float32List v, int h, int w) => cv.Mat.fromList(h, w, cv.MatType.C
   final strength = ((0.10 - mid) / 0.03).clamp(0.0, 1.0);
   if (strength == 0) {
     chroma.dispose();
-    return (l: l, chroma: null, strength: 0.0);
+    return (l: l, chroma: null, strength: 0.0, protect: null);
   }
   final t0 = 0.70 * pL;
   final span = math.max(1e-3, pL - t0);
@@ -3415,14 +3431,17 @@ cv.Mat _matOf(Float32List v, int h, int w) => cv.Mat.fromList(h, w, cv.MatType.C
   // where chroma < 20).
   final lTab = Float32List(1001);
   final kTab = Float32List(1001);
+  final sTab = Float32List(1001);
   for (var i = 0; i <= 1000; i++) {
     final g = i / 10.0;
     final x = ((g - t0) / span).clamp(0.0, 1.0);
     final st = x * x * (3 - 2 * x) * strength;
+    sTab[i] = st;
     lTab[i] = g + st * (100.0 - g);
     kTab[i] = 1.0 - 0.8 * st;
   }
   final (h, w) = (l.rows, l.cols);
+  final sp = strokeProtection(l);
   final lc = l.isContinuous ? l : l.clone();
   final cc = chroma.isContinuous ? chroma : chroma.clone();
   final lb = lc.data;
@@ -3433,13 +3452,202 @@ cv.Mat _matOf(Float32List v, int h, int w) => cv.Mat.fromList(h, w, cv.MatType.C
   final k = Float32List(h * w);
   for (var i = 0; i < h * w; i++) {
     final idx = (lv[i] * 10.0 + 0.5).clamp(0.0, 1000.0).toInt();
-    l2[i] = lTab[idx];
-    k[i] = cvals[i] < 20 ? kTab[idx] : 1.0;
+    if (sp.depth[i] > 0) {
+      final s = _protectedL(lv[i], sTab[idx], sp.protect[i], sp.depth[i]);
+      l2[i] = s.l;
+      k[i] = cvals[i] < 20 ? 1.0 - 0.8 * s.s : 1.0;
+    } else {
+      l2[i] = lTab[idx];
+      k[i] = cvals[i] < 20 ? kTab[idx] : 1.0;
+    }
   }
   if (!identical(lc, l)) lc.dispose();
   if (!identical(cc, chroma)) cc.dispose();
   chroma.dispose();
-  return (l: _matOf(l2, h, w), chroma: _matOf(k, h, w), strength: strength);
+  return (l: _matOf(l2, h, w), chroma: _matOf(k, h, w), strength: strength, protect: sp.protect);
+}
+
+// ---------------------------------------------------------------------------
+// R2-03: faint text protection — flashdox_reference_r2.py part A, wired as
+// in tool/reference/flashdox_reference_r2_wiring.py.
+// ---------------------------------------------------------------------------
+
+const double _ftKernel = 0.012;
+const double _ftBlur = 0.7;
+const double _ftDepthMin = 4.0;
+const double _ftMinArea = 1.5e-5;
+const double _ftMeanDepth = 5.5;
+const double _ftRampLo = 3.0;
+const double _ftRampHi = 8.0;
+const double _ftBoost = 0.35;
+
+/// Reference `ink_depth`: how much darker each pixel of the float L (0..100)
+/// is than the paper right around it, from a closing (L units).
+cv.Mat inkDepth(cv.Mat l) {
+  final k = math.max(5, (_ftKernel * math.max(l.rows, l.cols)).toInt() | 1);
+  final se = cv.getStructuringElement(cv.MORPH_ELLIPSE, (k, k));
+  final lb = cv.gaussianBlur(l, (0, 0), _ftBlur);
+  final closed = _morph(lb, cv.MORPH_CLOSE, se);
+  final d = cv.subtract(closed, lb);
+  for (final m in [se, lb, closed]) {
+    m.dispose();
+  }
+  return d;
+}
+
+/// Pixels of [depth] above [t] as connected components: the labels and,
+/// per label, the pixel count and the sum of [weights] (each of [weights]
+/// per pixel).
+({Int32List labels, int count, Int32List area, List<Float64List> sums}) _componentsOver(Float32List depth, int h, int w, double t, List<Float32List> weights) {
+  final mask = Uint8List(h * w);
+  for (var i = 0; i < h * w; i++) {
+    if (depth[i] > t) mask[i] = 1;
+  }
+  final m = cv.Mat.fromList(h, w, cv.MatType.CV_8UC1, mask);
+  final labels = cv.Mat.empty();
+  final stats = cv.Mat.empty();
+  final centroids = cv.Mat.empty();
+  final n = cv.connectedComponentsWithStats(m, labels, stats, centroids, 8, cv.MatType.CV_32S, -1);
+  final lab = Int32List.fromList(labels.data.buffer.asInt32List(labels.data.offsetInBytes, h * w));
+  final st = _statsOf(stats, n);
+  for (final x in [m, labels, stats, centroids]) {
+    x.dispose();
+  }
+  final area = Int32List(n);
+  for (var c = 0; c < n; c++) {
+    area[c] = st[c * 5 + 4];
+  }
+  final sums = [for (final _ in weights) Float64List(n)];
+  for (var i = 0; i < h * w; i++) {
+    final c = lab[i];
+    for (var j = 0; j < weights.length; j++) {
+      sums[j][c] += weights[j][i];
+    }
+  }
+  return (labels: lab, count: n, area: area, sums: sums);
+}
+
+/// Reference `stroke_protection` (R2-03): real letter strokes, found as
+/// connected pixels more than 4 L below the paper around them, at least
+/// 10 px (and 1.5e-5 of the page) with a mean depth of at least 5.5.
+/// `protect` ramps 0..1 over depth 3..8 on those strokes; `depth` is their
+/// depth (0 elsewhere). Grain and specks get 0, so the paper is still
+/// whitened.
+({Float32List protect, Float32List depth}) strokeProtection(cv.Mat l) {
+  final h = l.rows;
+  final w = l.cols;
+  final dm = inkDepth(l);
+  final d = _floats(dm);
+  dm.dispose();
+  final cc = _componentsOver(d, h, w, _ftDepthMin, [d]);
+  final minA = math.max(10, (_ftMinArea * h * w).toInt());
+  final keep = List<bool>.generate(cc.count, (c) => c > 0 && cc.area[c] >= minA && cc.sums[0][c] / math.max(cc.area[c], 1) >= _ftMeanDepth);
+  final protect = Float32List(h * w);
+  final depth = Float32List(h * w);
+  for (var i = 0; i < h * w; i++) {
+    if (!keep[cc.labels[i]]) continue;
+    protect[i] = ((d[i] - _ftRampLo) / (_ftRampHi - _ftRampLo)).clamp(0.0, 1.0);
+    depth[i] = d[i];
+  }
+  return (protect: protect, depth: depth);
+}
+
+/// Reference `apply_whiten_with_protection` for one stroke pixel: the
+/// whitening amount [s] × (1 − [protect]), then the faint-stroke boost
+/// (darker by 0.35 × depth, depth at most 25).
+({double l, double s}) _protectedL(double l, double s, double protect, double depth) {
+  final sp = s * (1 - protect);
+  final out = l + sp * (100.0 - l);
+  return (l: math.min(out, l - _ftBoost * depth.clamp(0.0, 25.0)), s: sp);
+}
+
+// ---------------------------------------------------------------------------
+// R2-04 Fix 1: ink colour lift — flashdox_reference_r2.py part B, wired as
+// in tool/reference/flashdox_reference_r2_wiring.py (`ink_lift`).
+// ---------------------------------------------------------------------------
+
+const double _inkDepthMin = 12.0;
+const double _inkMinChroma = 4.0;
+const double _inkGain = 2.8;
+const double _inkTargetMin = 28.0;
+const double _inkTargetMax = 55.0;
+const double _inkLiftK = 0.6;
+const double _inkLiftC = 16.0;
+
+/// Reference `ink_colour_lift` (R2-04): each clear ink stroke takes its
+/// colour from the whole stroke; coloured ink (mean chroma >= 4) gets its
+/// chroma raised to max(2.8 × chroma, 28), at most 55, and is lightened a
+/// little (navy reads as blue). Black ink and print are untouched. Pixels
+/// it doesn't change keep their exact value. Returns a new Mat.
+cv.Mat inkColourLift(cv.Mat bgr) {
+  final h = bgr.rows;
+  final w = bgr.cols;
+  final unit = bgr.convertTo(cv.MatType.CV_32FC3, alpha: 1 / 255);
+  final lab = cv.cvtColor(unit, cv.COLOR_BGR2Lab);
+  unit.dispose();
+  final ch = cv.split(lab);
+  lab.dispose();
+  final lv = _floats(ch[0]);
+  final av = _floats(ch[1]);
+  final bv = _floats(ch[2]);
+  final dm = inkDepth(ch[0]);
+  ch.dispose();
+  final d = _floats(dm);
+  dm.dispose();
+  final ad = Float32List(h * w);
+  final bd = Float32List(h * w);
+  for (var i = 0; i < h * w; i++) {
+    ad[i] = av[i] * d[i];
+    bd[i] = bv[i] * d[i];
+  }
+  final cc = _componentsOver(d, h, w, _inkDepthMin, [d, ad, bd]);
+  final n = cc.count;
+  final ua = Float64List(n);
+  final ub = Float64List(n);
+  final tc = Float64List(n);
+  final coloured = List<bool>.filled(n, false);
+  for (var c = 1; c < n; c++) {
+    final ws = cc.sums[0][c] + 1e-6;
+    final ma = cc.sums[1][c] / ws;
+    final mb = cc.sums[2][c] / ws;
+    final mc = math.sqrt(ma * ma + mb * mb);
+    if (mc < _inkMinChroma) continue;
+    coloured[c] = true;
+    ua[c] = ma / math.max(mc, 1e-6);
+    ub[c] = mb / math.max(mc, 1e-6);
+    tc[c] = math.max(mc * _inkGain, _inkTargetMin).clamp(0.0, _inkTargetMax);
+  }
+  final out = bgr.clone();
+  final touched = <int>[];
+  for (var i = 0; i < h * w; i++) {
+    final c = cc.labels[i];
+    if (!coloured[c]) continue;
+    final wt = ((d[i] - 8) / 10).clamp(0.0, 1.0);
+    if (wt <= 0) continue;
+    final l = lv[i];
+    final lt = math.max(l, _inkLiftK * l + _inkLiftC);
+    av[i] = av[i] * (1 - wt) + ua[c] * tc[c] * wt;
+    bv[i] = bv[i] * (1 - wt) + ub[c] * tc[c] * wt;
+    lv[i] = l * (1 - wt) + lt * wt;
+    touched.add(i);
+  }
+  if (touched.isEmpty) return out;
+  final parts = [_matOf(lv, h, w), _matOf(av, h, w), _matOf(bv, h, w)];
+  final lab2 = cv.merge(cv.VecMat.fromList(parts));
+  for (final m in parts) {
+    m.dispose();
+  }
+  final back = cv.cvtColor(lab2, cv.COLOR_Lab2BGR);
+  lab2.dispose();
+  final f = _floats3(back);
+  final o = out.data;
+  for (final i in touched) {
+    for (var c = 0; c < 3; c++) {
+      o[i * 3 + c] = (f[i * 3 + c].clamp(0.0, 1.0) * 255 + 0.5).toInt();
+    }
+  }
+  back.dispose();
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -3678,7 +3886,7 @@ cv.Mat colourAreas(cv.Mat small) {
 /// is multiplied by 1 − keep, keep a smoothstep of the colour distance
 /// from the paper tint (4 → 9), and 1 inside a colour area ([areas], soft
 /// edge), so the paper between crayon strokes stays as it is.
-({cv.Mat l, cv.Mat? chroma, double strength}) whitenPaperColour(cv.Mat l, cv.Mat a, cv.Mat b, cv.Mat? areas) {
+({cv.Mat l, cv.Mat? chroma, double strength, Float32List? protect}) whitenPaperColour(cv.Mat l, cv.Mat a, cv.Mat b, cv.Mat? areas) {
   final chroma = cv.magnitude(a, b);
   final ls = _subF(l);
   final cs = _subF(chroma);
@@ -3688,7 +3896,7 @@ cv.Mat colourAreas(cv.Mat small) {
     for (var i = 0; i < ls.length; i++)
       if (cs[i] < 12 && ls[i] > p40) ls[i],
   ]);
-  if (paper.isEmpty) return (l: l, chroma: null, strength: 0.0);
+  if (paper.isEmpty) return (l: l, chroma: null, strength: 0.0, protect: null);
   final pL = _percentileOf(paper, 15);
   final (h, w) = (l.rows, l.cols);
   final lv = _floats(l);
@@ -3715,9 +3923,9 @@ cv.Mat colourAreas(cv.Mat small) {
       j++;
     }
   }
-  if (plain < 0.2 * ls.length) return (l: l, chroma: null, strength: 0.0);
+  if (plain < 0.2 * ls.length) return (l: l, chroma: null, strength: 0.0, protect: null);
   final strength = ((0.10 - mid / plain) / 0.03).clamp(0.0, 1.0);
-  if (strength == 0) return (l: l, chroma: null, strength: 0.0);
+  if (strength == 0) return (l: l, chroma: null, strength: 0.0, protect: null);
   final t0 = 0.70 * pL;
   final span = math.max(1e-3, pL - t0);
   final sTab = Float32List(1001);
@@ -3736,6 +3944,8 @@ cv.Mat colourAreas(cv.Mat small) {
     area = _floats(blur);
     blur.dispose();
   }
+  // R2-03: letter strokes are whitened less.
+  final sp = strokeProtection(l);
   final l2 = Float32List(h * w);
   final k = Float32List(h * w);
   for (var i = 0; i < h * w; i++) {
@@ -3744,10 +3954,16 @@ cv.Mat colourAreas(cv.Mat small) {
     var keep = xc * xc * (3 - 2 * xc);
     if (area != null && area[i] > keep) keep = area[i];
     final st = sTab[idx] * (1 - keep);
-    l2[i] = lv[i] + st * (100.0 - lv[i]);
-    k[i] = 1.0 - 0.8 * st;
+    if (sp.depth[i] > 0) {
+      final s = _protectedL(lv[i], st, sp.protect[i], sp.depth[i]);
+      l2[i] = s.l;
+      k[i] = 1.0 - 0.8 * s.s;
+    } else {
+      l2[i] = lv[i] + st * (100.0 - lv[i]);
+      k[i] = 1.0 - 0.8 * st;
+    }
   }
-  return (l: _matOf(l2, h, w), chroma: _matOf(k, h, w), strength: strength);
+  return (l: _matOf(l2, h, w), chroma: _matOf(k, h, w), strength: strength, protect: sp.protect);
 }
 
 /// Reference `colour_share`: the share of the page covered by colour areas,

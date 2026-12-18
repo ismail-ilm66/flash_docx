@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flash_dox/features/editor/data/opencv/pipeline.dart' as pipe;
 import 'package:flutter_test/flutter_test.dart';
@@ -35,7 +36,8 @@ void main() {
     return (mean: sum / n, p99: p99);
   }
 
-  for (final name in ['synthetic_crayon', 'synthetic_cover']) {
+  // R2-03 / R2-04: a form with faint grey labels and a blue ballpoint page.
+  for (final name in ['synthetic_crayon', 'synthetic_cover', 'synthetic_faint', 'synthetic_ink']) {
     test('$name: the colour share, the path and Auto / Colour boost match the reference', () {
       final page = cv.imread(p.join(refDir.path, '${name}_page.png'));
       final meta = jsonDecode(File(p.join(refDir.path, '${name}_v2.json')).readAsStringSync()) as Map<String, dynamic>;
@@ -56,6 +58,55 @@ void main() {
       page.dispose();
     });
   }
+
+  // R2-03: grey 8 pt labels (L about 80) on a photocopied form were whitened
+  // away; the paper still turns white.
+  test('R2-03: faint labels stay readable on Auto, the paper turns white', () {
+    final page = cv.imread(p.join(refDir.path, 'synthetic_faint_page.png'));
+    final out = pipe.autoFrom(pipe.denoise(page), protect: true);
+    final gray = cv.cvtColor(out, cv.COLOR_BGR2GRAY);
+    // The first label's band, and plain paper between two rows.
+    final label = gray.region(cv.Rect(70, 106, 290, 16));
+    final paper = gray.region(cv.Rect(300, 410, 200, 20));
+    final (labelMin, _, _, _) = cv.minMaxLoc(label);
+    expect(labelMin, lessThan(200), reason: 'label strokes are still grey');
+    expect(cv.mean(paper).val1, greaterThan(250), reason: 'paper white');
+    for (final m in [page, out, gray, label, paper]) {
+      m.dispose();
+    }
+  });
+
+  // R2-04 Fix 1: navy ballpoint came out almost black (chroma ~10).
+  test('R2-04: blue ballpoint stays blue on Auto, black print stays black', () {
+    final page = cv.imread(p.join(refDir.path, 'synthetic_ink_page.png'));
+    final out = pipe.autoFrom(pipe.denoise(page), protect: true);
+    final f = out.convertTo(cv.MatType.CV_32FC3, alpha: 1 / 255);
+    final lab = cv.cvtColor(f, cv.COLOR_BGR2Lab);
+    final ch = cv.split(lab);
+    final l = ch[0].data.buffer.asFloat32List(ch[0].data.offsetInBytes, out.rows * out.cols);
+    final a = ch[1].data.buffer.asFloat32List(ch[1].data.offsetInBytes, out.rows * out.cols);
+    final b = ch[2].data.buffer.asFloat32List(ch[2].data.offsetInBytes, out.rows * out.cols);
+    double inkChroma(int y0, int y1) {
+      var sum = 0.0;
+      var n = 0;
+      for (var y = y0; y < y1; y++) {
+        for (var x = 80; x < 880; x++) {
+          final i = y * out.cols + x;
+          if (l[i] < 60) {
+            sum += math.sqrt(a[i] * a[i] + b[i] * b[i]);
+            n++;
+          }
+        }
+      }
+      return sum / n;
+    }
+    expect(inkChroma(170, 1100), greaterThan(28), reason: 'handwriting rows: blue');
+    expect(inkChroma(60, 100), lessThan(6), reason: 'the black title');
+    for (final m in [page, out, f, lab]) {
+      m.dispose();
+    }
+    ch.dispose();
+  });
 
   test('a crayon fill keeps its colour; the paper turns white', () {
     final page = cv.imread(p.join(refDir.path, 'synthetic_crayon_page.png'));
