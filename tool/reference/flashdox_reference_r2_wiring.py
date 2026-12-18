@@ -14,6 +14,11 @@ A. Faint text (R2-03), in both whitening steps (round 12 `_whiten_paper`, used
    coloured stroke keeps its colour too.
 B. Ink colour lift (R2-04 Fix 1), at the end of Auto and Colour boost on the
    paper path (not the gentle colour path; not Grayscale or B&W).
+   CHANGED: the R2-10 colour areas (crayon fills, printed colour; grown by
+   0.5 % of the page) are left out of the stroke map. On the owner's workbook
+   photos the black outline and the crayon touching it made one "stroke"
+   whose mean chroma passed 4, so the outlines, ladybug spots and leaf
+   outlines were recoloured red / green / brown. Ink on paper is unchanged.
    Pixels the lift doesn't touch (w = 0) keep their exact value, and touched
    ones are rounded: the reference's `(... * 255).astype(uint8)` truncates the
    whole page after a Lab round trip, which made white paper 254.
@@ -172,14 +177,24 @@ def uninstall_part_a():
     R._whiten_paper, R._despeckle_L = _R_WHITEN, _R_DESPECKLE
 
 
-def ink_lift(bgr: np.ndarray) -> np.ndarray:
+INK_AREA_GROW = 0.005   # colour areas grown by this share of the page's long side
+
+
+def ink_lift(bgr: np.ndarray, areas: np.ndarray | None = None) -> np.ndarray:
     """flashdox_reference_r2.ink_colour_lift; untouched pixels keep their value,
-    touched ones are rounded (see the module notes)."""
+    touched ones are rounded, and [areas] (the R2-10 colour-area mask, any
+    size) is left out (see the module notes)."""
     f = bgr.astype(np.float32) / 255.0
     lab = cv.cvtColor(f, cv.COLOR_BGR2Lab)
     L, a, b = lab[..., 0], lab[..., 1], lab[..., 2]
     d = R2.ink_depth(L)
     stroke = (d > R2.INK_DEPTH).astype(np.uint8)
+    if areas is not None:                                        # CHANGED
+        h, w = L.shape
+        m = cv.resize(areas, (w, h), interpolation=cv.INTER_NEAREST)
+        r = max(1, int(INK_AREA_GROW * max(h, w)))
+        m = cv.dilate(m, cv.getStructuringElement(cv.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+        stroke[m > 0] = 0
     n, lab_, st, _ = cv.connectedComponentsWithStats(stroke, connectivity=8)
     wsum = np.bincount(lab_.ravel(), weights=d.ravel(), minlength=n) + 1e-6
     ma = np.bincount(lab_.ravel(), weights=(a * d).ravel(), minlength=n) / wsum
@@ -206,6 +221,7 @@ def auto_paper(bgr: np.ndarray, chroma: float = 1.10) -> np.ndarray:
     R._paper_background, R._whiten_paper, R._despeckle_L = D._paper_background, whiten_r2_10, despeckle_protected
     try:
         out = R.filter_auto_color(bgr, chroma=chroma)
+        areas = D._LAST_COLOUR_AREAS
     finally:
         R._paper_background, R._whiten_paper, R._despeckle_L = D._orig_bg, _R_WHITEN, _R_DESPECKLE
-    return ink_lift(out)
+    return ink_lift(out, areas)

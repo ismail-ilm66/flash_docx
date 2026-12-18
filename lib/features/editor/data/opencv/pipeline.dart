@@ -3200,10 +3200,7 @@ cv.Mat autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect
     PerfLog.tagged('PAGE', {'colour_areas': share.toStringAsFixed(2), 'path': 'gentle'}, isolate: 'worker');
     return gentleColour(dn);
   }
-  final plain = _autoFrom(dn, chroma: chroma, cacheKey: cacheKey, protect: true);
-  // R2-04 Fix 1: blue / red / green pen stays coloured.
-  final out = inkColourLift(plain);
-  plain.dispose();
+  final out = _autoFrom(dn, chroma: chroma, cacheKey: cacheKey, protect: true, lift: true);
   PerfLog.tagged('PAGE', {'colour_areas': share.toStringAsFixed(2), 'path': 'protected'}, isolate: 'worker');
   if (tooDark(out, dn)) {
     PerfLog.tagged('PAGE', {'fallback': 'too_dark', 'path': 'gentle'}, isolate: 'worker');
@@ -3213,7 +3210,7 @@ cv.Mat autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect
   return out;
 }
 
-cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect = false}) {
+cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect = false, bool lift = false}) {
   final flattened = _flatten(dn, cacheKey: cacheKey, protect: protect);
   final merged = flattened.flat;
   final colourAreas = flattened.colourAreas;
@@ -3245,7 +3242,7 @@ cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protec
   final l = _clip(stretched, 0, 100);
   stretched.dispose();
   final w = protect ? whitenPaperColour(l, labCh[1], labCh[2], colourAreas) : whitenPaper(l, labCh[1], labCh[2]);
-  colourAreas?.dispose();
+  if (!lift) colourAreas?.dispose();
   if (!identical(w.l, l)) l.dispose();
   // Round 11b: dim-light grain, on text pages only.
   final mag = cv.magnitude(labCh[1], labCh[2]);
@@ -3276,7 +3273,12 @@ cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protec
   for (final x in [f255, blur, sharp]) {
     x.dispose();
   }
-  return out;
+  if (!lift) return out;
+  // R2-04 Fix 1: blue / red / green pen stays coloured (not on colour areas).
+  final lifted = inkColourLift(out, areas: colourAreas);
+  out.dispose();
+  colourAreas?.dispose();
+  return lifted;
 }
 
 /// Reference `_despeckle_L` (round 11b): dim-light photos leave small grey
@@ -3495,13 +3497,20 @@ cv.Mat inkDepth(cv.Mat l) {
   return d;
 }
 
-/// Pixels of [depth] above [t] as connected components: the labels and,
-/// per label, the pixel count and the sum of [weights] (each of [weights]
-/// per pixel).
-({Int32List labels, int count, Int32List area, List<Float64List> sums}) _componentsOver(Float32List depth, int h, int w, double t, List<Float32List> weights) {
+/// Pixels of [depth] above [t] (and not in [exclude]) as connected
+/// components: the labels and, per label, the pixel count and the sum of
+/// [weights] (each of [weights] per pixel).
+({Int32List labels, int count, Int32List area, List<Float64List> sums}) _componentsOver(
+  Float32List depth,
+  int h,
+  int w,
+  double t,
+  List<Float32List> weights, {
+  Uint8List? exclude,
+}) {
   final mask = Uint8List(h * w);
   for (var i = 0; i < h * w; i++) {
-    if (depth[i] > t) mask[i] = 1;
+    if (depth[i] > t && (exclude == null || exclude[i] == 0)) mask[i] = 1;
   }
   final m = cv.Mat.fromList(h, w, cv.MatType.CV_8UC1, mask);
   final labels = cv.Mat.empty();
@@ -3574,12 +3583,21 @@ const double _inkTargetMax = 55.0;
 const double _inkLiftK = 0.6;
 const double _inkLiftC = 16.0;
 
+/// Colour areas are grown by this share of the page's long side before
+/// they are left out of the lift.
+const double _inkAreaGrow = 0.005;
+
 /// Reference `ink_colour_lift` (R2-04): each clear ink stroke takes its
 /// colour from the whole stroke; coloured ink (mean chroma >= 4) gets its
 /// chroma raised to max(2.8 × chroma, 28), at most 55, and is lightened a
 /// little (navy reads as blue). Black ink and print are untouched. Pixels
 /// it doesn't change keep their exact value. Returns a new Mat.
-cv.Mat inkColourLift(cv.Mat bgr) {
+///
+/// Deviation (tool/reference/flashdox_reference_r2_wiring.py): the R2-10
+/// colour areas ([areas], the 500 px mask) are left out. On the owner's
+/// workbook photos a black outline and the crayon touching it made one
+/// stroke, and the outlines were recoloured.
+cv.Mat inkColourLift(cv.Mat bgr, {cv.Mat? areas}) {
   final h = bgr.rows;
   final w = bgr.cols;
   final unit = bgr.convertTo(cv.MatType.CV_32FC3, alpha: 1 / 255);
@@ -3600,7 +3618,18 @@ cv.Mat inkColourLift(cv.Mat bgr) {
     ad[i] = av[i] * d[i];
     bd[i] = bv[i] * d[i];
   }
-  final cc = _componentsOver(d, h, w, _inkDepthMin, [d, ad, bd]);
+  Uint8List? exclude;
+  if (areas != null) {
+    final up = cv.resize(areas, (w, h), interpolation: cv.INTER_NEAREST);
+    final r = math.max(1, (_inkAreaGrow * math.max(h, w)).toInt());
+    final k = cv.getStructuringElement(cv.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1));
+    final grown = _dilate(up, k);
+    exclude = Uint8List.fromList(grown.data);
+    for (final m in [up, k, grown]) {
+      m.dispose();
+    }
+  }
+  final cc = _componentsOver(d, h, w, _inkDepthMin, [d, ad, bd], exclude: exclude);
   final n = cc.count;
   final ua = Float64List(n);
   final ub = Float64List(n);
