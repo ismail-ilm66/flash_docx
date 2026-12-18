@@ -67,6 +67,81 @@ void main() {
     }
   });
 
+  /// NV21 (Y rows, then V U interleaved rows) of [px] (BGR, [w] × [h]),
+  /// each row [stride] bytes, plus [tail] spare bytes at the end.
+  Uint8List nv21Of(Uint8List px, int w, int h, {int? stride, int tail = 0}) {
+    final st = stride ?? w;
+    final bgr = cv.Mat.fromList(h, w, cv.MatType.CV_8UC3, px);
+    final i420 = cv.cvtColor(bgr, cv.COLOR_BGR2YUV_I420);
+    final d = i420.data;
+    final out = Uint8List(st * (h + h ~/ 2) + tail);
+    for (var y = 0; y < h; y++) {
+      out.setRange(y * st, y * st + w, d, y * w);
+    }
+    final uOff = w * h;
+    final vOff = uOff + w * h ~/ 4;
+    for (var y = 0; y < h ~/ 2; y++) {
+      for (var x = 0; x < w ~/ 2; x++) {
+        final o = (h + y) * st + x * 2;
+        out[o] = d[vOff + y * (w ~/ 2) + x];
+        out[o + 1] = d[uOff + y * (w ~/ 2) + x];
+      }
+    }
+    bgr.dispose();
+    i420.dispose();
+    return out;
+  }
+
+  const expectedPage = [0.2, 0.15, 0.8, 0.15, 0.8, 0.85, 0.2, 0.85];
+  void expectPage(List<double>? q) {
+    expect(q, isNotNull);
+    for (var i = 0; i < 8; i++) {
+      expect(q![i], closeTo(expectedPage[i], 0.03), reason: 'value $i');
+    }
+  }
+
+  // R2-13: CameraX's yuv_420_888toNv21 packs the rows but sizes the array
+  // from the camera's padded luma plane (Redmi 10C): spare bytes at the end.
+  // Read with stride = width, the frame is the same as a clean one.
+  test('R2-13: a packed NV21 frame with spare bytes at the end (CameraX, padded luma)', () {
+    final (px, w, h) = frame();
+    final clean = detectRaw(nv21Of(px, w, h), w, h, w, nv21: true, rotation: 90);
+    expectPage(clean);
+    final camerax = nv21Of(px, w, h, tail: 64 * (h - 1));
+    final q = detectRaw(camerax, w, h, w, nv21: true, rotation: 90);
+    expect(q, clean);
+  });
+
+  test('R2-13: an NV21 frame with every row padded (stride = w + 64)', () {
+    final (px, w, h) = frame();
+    final clean = detectRaw(nv21Of(px, w, h), w, h, w, nv21: true, rotation: 90);
+    final padded = detectRaw(nv21Of(px, w, h, stride: w + 64), w, h, w + 64, nv21: true, rotation: 90);
+    expect(padded, clean);
+  });
+
+  test('R2-13: a landscape frame turned 90° gives the same page as a portrait frame', () {
+    final (px, w, h) = frame();
+    final landscape = detectRaw(nv21Of(px, w, h), w, h, w, nv21: true, rotation: 90);
+    // The same picture already upright: h × w.
+    final m = cv.Mat.fromList(h, w, cv.MatType.CV_8UC3, px);
+    final up = cv.rotate(m, cv.ROTATE_90_CLOCKWISE);
+    final upright = Uint8List.fromList(up.data);
+    m.dispose();
+    up.dispose();
+    final portrait = detectRaw(nv21Of(upright, h, w), h, w, h, nv21: true, rotation: 0);
+    expectPage(portrait);
+    for (var i = 0; i < 8; i++) {
+      expect(landscape![i], closeTo(portrait![i], 0.01), reason: 'value $i');
+    }
+  });
+
+  test('R2-13: a buffer too short for its size is a bad frame, not a guess', () {
+    final (px, w, h) = frame();
+    final short = nv21Of(px, w, h).sublist(0, w * h);
+    expect(() => detectRaw(short, w, h, w, nv21: true, rotation: 90), throwsA(isA<BadFrame>()));
+    expect(() => detectRaw(nv21Of(px, w, h), w, h, w - 2, nv21: true, rotation: 90), throwsA(isA<BadFrame>()));
+  });
+
   test('a frame with only table (dark, coloured) has no page', () {
     final px = Uint8List(320 * 180 * 3);
     for (var i = 0; i < px.length; i += 3) {

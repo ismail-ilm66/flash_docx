@@ -16,6 +16,7 @@ import 'package:flash_dox/core/services/device_profile.dart';
 import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
+import 'package:flash_dox/core/services/save_service.dart';
 import 'package:flash_dox/core/services/storage_service.dart';
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -31,6 +32,7 @@ import 'package:flash_dox/features/scanner/data/live_page_detector.dart';
 import 'package:flash_dox/features/scanner/data/motion_monitor.dart';
 import 'package:flash_dox/features/scanner/domain/entities/capture_meta.dart';
 import 'package:flash_dox/features/scanner/domain/entities/scan_mode_rules.dart';
+import 'package:flash_dox/features/scanner/domain/live_frame_gate.dart';
 import 'package:flash_dox/features/scanner/domain/live_outline.dart';
 import 'package:flash_dox/features/scanner/presentation/add_pages.dart';
 import 'package:flash_dox/features/scanner/presentation/bloc/scan_session_bloc.dart';
@@ -201,6 +203,19 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   LiveOutline? _tracker;
   final Stopwatch _clock = Stopwatch()..start();
 
+  /// R2-13: shape and steadiness checks before [_tracker]; can switch the
+  /// live outline off for this camera opening.
+  LiveFrameGate _gate = LiveFrameGate();
+
+  /// R2-13: `[FD-FRAME]` for the first 3 frames of each opening, a bad
+  /// frame logged once, and the "Save live frame" pictures (one every 2 s,
+  /// up to 5 per opening).
+  int _framesLogged = 0;
+  bool _badFrameLogged = false;
+  int _framesSaved = 0;
+  DateTime _lastFrameSave = DateTime.fromMillisecondsSinceEpoch(0);
+  static ({String model, int? sdk, int? sensor})? _cameraInfo;
+
   /// When a page was last seen (P0-16: "Hold the phone flat" only after
   /// 1 s without one).
   DateTime _lastPage = DateTime.fromMillisecondsSinceEpoch(0);
@@ -322,13 +337,17 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
 
   Future<void> _startOutline() async {
     final cam = _cam;
-    if (!_outlineWanted || cam == null || _streaming || _leaving) return;
+    // R2-13: switched off for this opening by the frame checks.
+    if (!_outlineWanted || cam == null || _streaming || _leaving || _gate.off) return;
     // Round 11k, P0-42: the app's one detector (started after Home), not a
     // new isolate per camera open.
     final live = _live ??= LivePageDetector.shared;
     await live.start();
     PerfLog.since('camera_tap', 'isolate_ready', output: 'live outline');
     _liveSub ??= live.quads.listen(_onOutline);
+    live
+      ..onBadFrame = _onBadFrame
+      ..onFrameSaved = _onFrameSaved;
     try {
       await cam.analysisController?.start();
       _streaming = true;
@@ -369,23 +388,20 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     // Round 11d: the patched camera keeps analysis frames portrait, so the
     // reported turn is always the one to the screen.
     final rotation = reported;
+    final save = _frameSavePath();
     img.when(
-      nv21: (f) => live.offerFrame(
-        f.bytes,
-        w: f.width,
-        h: f.height,
-        stride: f.planes.isEmpty ? f.width : f.planes.first.bytesPerRow,
-        nv21: true,
-        rotation: rotation,
-      ),
-      bgra8888: (f) => live.offerFrame(
-        f.bytes,
-        w: f.width,
-        h: f.height,
-        stride: f.planes.isEmpty ? f.width * 4 : f.planes.first.bytesPerRow,
-        nv21: false,
-        rotation: rotation,
-      ),
+      // R2-13: camerawesome's NV21 bytes are packed (CameraX
+      // yuv_420_888toNv21), so their stride is the width; the planes'
+      // bytesPerRow is the camera's own (padded) luma plane.
+      nv21: (f) {
+        _logFrame(img, f.bytes.length, f.width, f.planes.length, f.planes.isEmpty ? null : f.planes.first.bytesPerRow, rotation);
+        live.offerFrame(f.bytes, w: f.width, h: f.height, stride: f.width, nv21: true, rotation: rotation, savePng: save);
+      },
+      bgra8888: (f) {
+        final stride = f.planes.isEmpty ? f.width * 4 : f.planes.first.bytesPerRow;
+        _logFrame(img, f.bytes.length, stride, f.planes.length, stride, rotation);
+        live.offerFrame(f.bytes, w: f.width, h: f.height, stride: stride, nv21: false, rotation: rotation, savePng: save);
+      },
     );
     PerfLog.step(
       'stream_frame',
@@ -394,18 +410,94 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     );
   }
 
-  /// Each frame's page through [LiveOutline]: the eased outline, and auto
-  /// capture once it has been steady for 0.8 s.
-  void _onOutline(Quad? q) {
+  static Future<void> _loadCameraInfo() async => _cameraInfo ??= await DeviceProfile.cameraInfo();
+
+  /// R2-13, Step 1: `[FD-FRAME] w=… h=… stride=… bytes=… planes=N
+  /// rotation=… sensor=… model=… android=…` for the first 3 frames.
+  /// [stride] is the stride the frame is read with, [planeStride] the
+  /// camera's own luma plane's.
+  void _logFrame(aw.AnalysisImage img, int bytes, int stride, int planes, int? planeStride, int rotation) {
+    if (_framesLogged >= 3) return;
+    _framesLogged++;
+    final info = _cameraInfo;
+    final w = img.width;
+    final h = img.height;
+    PerfLog.tagged('FRAME', {
+      'n': _framesLogged,
+      'w': w,
+      'h': h,
+      'format': img.format.name,
+      'stride': stride,
+      'plane_stride': planeStride ?? '-',
+      'bytes': bytes,
+      'need': img.format == aw.InputAnalysisImageFormat.nv21 ? w * h * 3 ~/ 2 : h * stride,
+      'planes': planes,
+      'rotation': rotation,
+      'portrait': h > w,
+      'sensor': info?.sensor ?? '-',
+      'model': info?.model.replaceAll(' ', '_') ?? '-',
+      'android': info?.sdk ?? '-',
+    }, isolate: 'main');
+  }
+
+  /// R2-13: a frame the detector couldn't read (logged once per opening).
+  void _onBadFrame(String why) {
+    if (_badFrameLogged) return;
+    _badFrameLogged = true;
+    PerfLog.tagged('FRAME', {'bad': why.replaceAll(' ', '_')}, isolate: 'live');
+  }
+
+  /// R2-13, Step 1: with "Save live frame" on, where to save this frame
+  /// (every 2 s, up to 5 per opening), else null.
+  String? _frameSavePath() {
+    if (!_prefs.saveLiveFrames || _framesSaved >= 5) return null;
+    final now = DateTime.now();
+    if (now.difference(_lastFrameSave) < const Duration(seconds: 2)) return null;
+    _lastFrameSave = now;
+    _framesSaved++;
+    final dir = Directory('${getIt<FileStore>().captureTemp.path}/live_frames')..createSync(recursive: true);
+    return '${dir.path}/fd_live_${now.millisecondsSinceEpoch}.png';
+  }
+
+  /// The saved frame goes to Pictures/Flash Dox/fd_train.
+  Future<void> _onFrameSaved(String path) async {
+    final f = File(path);
+    if (!f.existsSync()) return;
+    await getIt<SaveService>().saveTestFiles([f], sub: 'fd_train');
+    try {
+      f.deleteSync();
+    } catch (_) {}
+  }
+
+  /// Each frame's page through [LiveFrameGate] (R2-13) and [LiveOutline]:
+  /// the eased outline, and auto capture once it has been steady for 0.8 s.
+  void _onOutline(Quad? found) {
     if (!mounted || _leaving) return;
     final (fw, fh) = _live!.frameSize;
+    final wasOff = _gate.off;
+    final q = _gate.filter(found, _clock.elapsedMicroseconds / 1e6);
     PerfLog.step(
       'live_detect',
       _live!.sentAt.elapsedMilliseconds,
       input: '${fw}x$fh',
-      output: q == null ? 'none' : '4pts',
+      output: found == null ? 'none' : (q == null ? '4pts dropped=${_gate.lastDrop}' : '4pts'),
       isolate: 'live',
     );
+    if (_gate.off) {
+      // R2-13, Step 3: 5 s of quads that can't be a page: this camera's
+      // frames are read wrongly. No outline (and no auto capture) for this
+      // opening; the shutter and the photo's own detection still work.
+      if (!wasOff) {
+        PerfLog.tagged('FRAME', {'live': 'off', 'reason': 'bad_quads_5s'}, isolate: 'main');
+        unawaited(_stopOutline());
+        setState(() {
+          _outline = null;
+          _outlineSteady = 0;
+          _autoProgress = 0;
+        });
+      }
+      return;
+    }
     final tracker = _tracker ??= LiveOutline(fw.toDouble(), fh.toDouble());
     final s = tracker.update(
       q,
@@ -520,6 +612,11 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       flashMode: aw.FlashMode.none,
     );
     _firstStreamFrame = true;
+    _framesLogged = 0;
+    _badFrameLogged = false;
+    _framesSaved = 0;
+    _gate = LiveFrameGate();
+    if (PerfLog.enabled || _prefs.saveLiveFrames) unawaited(_loadCameraInfo());
     PerfLog.since('camera_tap', 'cam_init_start');
     setState(() {
       _cam = null;

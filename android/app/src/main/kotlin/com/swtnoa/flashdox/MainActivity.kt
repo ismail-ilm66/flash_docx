@@ -168,6 +168,21 @@ class MainActivity : FlutterActivity() {
                             "cameras" to com.apparence.camerawesome.cameraX.FlashDoxCameraWarmup.cameras,
                         )
                     )
+                    // R2-13: the phone and its back camera, for the
+                    // [FD-FRAME] log of the live outline's frames.
+                    "cameraInfo" -> try {
+                        val cm = getSystemService(android.hardware.camera2.CameraManager::class.java)
+                        val chars = android.hardware.camera2.CameraCharacteristics.LENS_FACING
+                        val back = cm.cameraIdList.firstOrNull {
+                            cm.getCameraCharacteristics(it).get(chars) == android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK
+                        }
+                        val sensor = back?.let {
+                            cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.SENSOR_ORIENTATION)
+                        }
+                        result.success(mapOf("model" to Build.MODEL, "maker" to Build.MANUFACTURER, "sdk" to Build.VERSION.SDK_INT, "sensor" to sensor))
+                    } catch (e: Exception) {
+                        result.success(mapOf("model" to Build.MODEL, "maker" to Build.MANUFACTURER, "sdk" to Build.VERSION.SDK_INT))
+                    }
                     "crashLog" -> Thread {
                         val text = crashLog()
                         runOnUiThread { result.success(text) }

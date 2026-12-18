@@ -1,7 +1,9 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/data/opencv/pipeline.dart' as pipe;
+import 'package:flash_dox/features/scanner/domain/entities/capture_meta.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opencv_dart/opencv.dart' as cv;
 
@@ -53,4 +55,29 @@ void main() {
     expect(r == null || worst(r, truth) < 2, isTrue);
   });
 
+  // R2-13, Step 4: a live outline from a badly read frame (the Redmi 10C's
+  // strip) must not become the photo's crop.
+  test('R2-13: ingest keeps a live outline only when the photo agrees', () {
+    final dir = Directory.systemTemp.createTempSync('fd_live');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final img = photo();
+    final src = '${dir.path}/photo.jpg';
+    cv.imwrite(src, img);
+    img.dispose();
+    // Sensor 0: the landscape test photo is kept as it is.
+    const meta = CaptureMeta(sensorOrientation: 0, deviceTurns: 0, liveLocked: true);
+    final good = pipe.ingest(src: src, previewOut: '${dir.path}/a.jpg', previewLongEdge: 1000, capture: meta, live: truth);
+    expect(good.detection.strategy, 'live outline, refined');
+    const strip = Quad(tl: Pt(0.86, 0.05), tr: Pt(0.99, 0.02), br: Pt(0.97, 0.95), bl: Pt(0.84, 0.97));
+    final bad = pipe.ingest(src: src, previewOut: '${dir.path}/b.jpg', previewLongEdge: 1000, capture: meta, live: strip);
+    expect(bad.detection.strategy, isNot('live outline, refined'));
+    expect(worst(bad.detection.quad!, truth), lessThan(12), reason: "the photo's own detection");
+  });
+
+  test('R2-13: quadIoU', () {
+    expect(pipe.quadIoU(truth, truth), closeTo(1, 1e-9));
+    const left = Quad(tl: Pt(0, 0), tr: Pt(0.5, 0), br: Pt(0.5, 1), bl: Pt(0, 1));
+    const half = Quad(tl: Pt(0.25, 0), tr: Pt(0.75, 0), br: Pt(0.75, 1), bl: Pt(0.25, 1));
+    expect(pipe.quadIoU(left, half), closeTo(1 / 3, 0.02));
+  });
 }

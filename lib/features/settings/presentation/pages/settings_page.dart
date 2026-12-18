@@ -438,13 +438,28 @@ class _DetectTestSheetState extends State<_DetectTestSheet> {
     return AppBottomSheet(
       title: l.detectTestTitle,
       subtitle: l.detectTestBody,
-      child: SwitchListTile(
-        title: Text(l.detectTestSwitch),
-        value: _prefs.detectTestFiles,
-        onChanged: (v) async {
-          await _prefs.setDetectTestFiles(v);
-          if (mounted) setState(() {});
-        },
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SwitchListTile(
+            title: Text(l.detectTestSwitch),
+            value: _prefs.detectTestFiles,
+            onChanged: (v) async {
+              await _prefs.setDetectTestFiles(v);
+              if (mounted) setState(() {});
+            },
+          ),
+          // R2-13: the live outline's frames, as the detector sees them.
+          SwitchListTile(
+            title: Text(l.liveFrameSwitch),
+            subtitle: Text(l.liveFrameSwitchBody),
+            value: _prefs.saveLiveFrames,
+            onChanged: (v) async {
+              await _prefs.setSaveLiveFrames(v);
+              if (mounted) setState(() {});
+            },
+          ),
+        ],
       ),
     );
   }

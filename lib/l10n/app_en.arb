@@ -176,6 +176,8 @@
   "detectTestTitle": "Detection test",
   "detectTestBody": "Each import or scan saves the photo and the corners found to Pictures/Flash Dox/Test, and the detection line to Download/Flash Dox/Test. These are often private papers: turn it off when you are done.",
   "detectTestSwitch": "Save detection test files",
+  "liveFrameSwitch": "Save live frame",
+  "liveFrameSwitchBody": "While the camera is open, saves what the page outline sees (one picture every 2 s, up to 5) to Pictures/Flash Dox/fd_train.",
   "shareWatchVideo": "Video",
   "printTitle": "Print layout",
   "printOutput": "Output",

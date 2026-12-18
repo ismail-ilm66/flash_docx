@@ -445,6 +445,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get detectTestSwitch => 'Save detection test files';
 
   @override
+  String get liveFrameSwitch => 'Save live frame';
+
+  @override
+  String get liveFrameSwitchBody =>
+      'While the camera is open, saves what the page outline sees (one picture every 2 s, up to 5) to Pictures/Flash Dox/fd_train.';
+
+  @override
   String get shareWatchVideo => 'Video';
 
   @override

@@ -79,6 +79,24 @@ class DeviceProfile {
     }
   }
 
+  /// R2-13: `model=… android=… sensor=…` for the `[FD-FRAME]` log (Android;
+  /// null where it can't say).
+  static Future<({String model, int? sdk, int? sensor})?> cameraInfo() async {
+    try {
+      final m = await _channel.invokeMapMethod<String, Object?>('cameraInfo');
+      if (m == null) return null;
+      return (
+        model: '${m['maker'] ?? ''} ${m['model'] ?? '?'}'.trim(),
+        sdk: (m['sdk'] as num?)?.toInt(),
+        sensor: (m['sensor'] as num?)?.toInt(),
+      );
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   /// Round 11n, P1-30: the camera permission is already granted (Android;
   /// null where it can't say).
   static Future<bool?> cameraGranted() async {

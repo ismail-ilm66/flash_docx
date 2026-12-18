@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:isolate';
-import 'dart:math' as math;
 
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/data/opencv/pipeline.dart' as pipe;
@@ -32,6 +31,12 @@ class LivePageDetector {
   bool _busy = false;
   bool _closed = false;
 
+  /// R2-13: a frame whose buffer doesn't fit its size (dropped, with why).
+  void Function(String why)? onBadFrame;
+
+  /// R2-13: a frame saved by the "Save live frame" switch (a PNG path).
+  void Function(String path)? onFrameSaved;
+
   /// The page found in each frame looked at (normalised to the upright
   /// frame), or null when there is none.
   Stream<Quad?> get quads => _quads.stream;
@@ -55,7 +60,13 @@ class LivePageDetector {
         return;
       }
       _busy = false;
-      if (!_quads.isClosed) _quads.add(msg is List ? _quadOf(msg.cast<double>()) : null);
+      final m = msg as Map;
+      final bad = m['bad'] as String?;
+      final saved = m['saved'] as String?;
+      if (bad != null) onBadFrame?.call(bad);
+      if (saved != null) onFrameSaved?.call(saved);
+      final q = m['q'] as List?;
+      if (!_quads.isClosed) _quads.add(q == null ? null : _quadOf(q.cast<double>()));
     });
     _isolate = await Isolate.spawn(_main, recv.sendPort, debugName: 'live-outline');
     _send = await ready.future;
@@ -63,10 +74,20 @@ class LivePageDetector {
 
   /// Offers a camera analysis frame (round 11c, B1: camerawesome's small
   /// stream, ~320 px): NV21 on Android ([nv21]), else BGRA. Dropped while
-  /// the last one is still being looked at. [stride]: bytes per row of the
-  /// luma (or BGRA) plane. [rotation]: the clockwise turn to the portrait
-  /// screen.
-  void offerFrame(Uint8List bytes, {required int w, required int h, required int stride, required bool nv21, required int rotation}) {
+  /// the last one is still being looked at. [stride]: bytes per row of THIS
+  /// buffer (R2-13: camerawesome's NV21 is packed, so its width, whatever
+  /// the camera's own planes say). [rotation]: the clockwise turn to the
+  /// portrait screen. [savePng]: also save the frame, converted and turned
+  /// upright, there ("Save live frame").
+  void offerFrame(
+    Uint8List bytes, {
+    required int w,
+    required int h,
+    required int stride,
+    required bool nv21,
+    required int rotation,
+    String? savePng,
+  }) {
     final send = _send;
     if (send == null || _busy || _closed || w < 16 || h < 16) return;
     _busy = true;
@@ -74,7 +95,7 @@ class LivePageDetector {
     sentAt.start();
     final turned = rotation % 180 == 90;
     frameSize = turned ? (h, w) : (w, h);
-    send.send((TransferableTypedData.fromList([bytes]), w, h, stride, nv21, rotation));
+    send.send((TransferableTypedData.fromList([bytes]), w, h, stride, nv21, rotation, savePng));
   }
 
   /// Time since the frame in flight was sent (the `live_detect` step).
@@ -100,41 +121,73 @@ void _main(SendPort reply) {
   final port = ReceivePort();
   reply.send(port.sendPort);
   port.listen((msg) {
-    final (data, w, h, stride, nv21, rotation) = msg as (TransferableTypedData, int, int, int, bool, int);
+    final (data, w, h, stride, nv21, rotation, savePng) = msg as (TransferableTypedData, int, int, int, bool, int, String?);
     try {
-      reply.send(detectRaw(data.materialize().asUint8List(), w, h, stride, nv21: nv21, rotation: rotation));
+      final q = detectRaw(data.materialize().asUint8List(), w, h, stride, nv21: nv21, rotation: rotation, savePng: savePng);
+      reply.send({'q': q, 'saved': savePng});
+    } on BadFrame catch (e) {
+      reply.send({'bad': e.why});
     } catch (e) {
-      reply.send(null);
+      reply.send(<String, Object?>{});
     }
   });
 }
 
+/// R2-13: a frame whose buffer can't hold the size it claims.
+class BadFrame implements Exception {
+  const BadFrame(this.why);
+  final String why;
+
+  @override
+  String toString() => 'BadFrame($why)';
+}
+
 /// [detectFrame] on a raw analysis frame: NV21 (Y rows then interleaved
 /// V/U rows, [stride] bytes each) or BGRA, converted by OpenCV.
+///
+/// R2-13: [stride] is taken as given, never guessed from the buffer's
+/// length. camerawesome's NV21 comes from CameraX's `yuv_420_888toNv21`,
+/// which packs the rows (stride = width) but sizes the array from the
+/// camera's padded luma plane, so on a phone with padded rows (Redmi 10C)
+/// the array is longer than 1.5 × w × h. The old guess (length ÷ rows)
+/// then read every row a few bytes off: a sheared frame, and a slanted
+/// strip for an outline. A buffer too short for [w], [h] and [stride]
+/// throws [BadFrame].
 @visibleForTesting
-List<double>? detectRaw(Uint8List bytes, int w, int h, int stride, {required bool nv21, required int rotation}) {
+List<double>? detectRaw(Uint8List bytes, int w, int h, int stride, {required bool nv21, required int rotation, String? savePng}) {
   final cv.Mat bgr;
   if (nv21) {
     final rows = h + h ~/ 2;
-    final st = math.max(w, math.min(stride, bytes.length ~/ rows));
-    final all = cv.Mat.fromList(rows, st, cv.MatType.CV_8UC1, bytes.sublist(0, rows * st));
-    final yuv = st == w ? all : all.region(cv.Rect(0, 0, w, rows));
+    if (w.isOdd || h.isOdd) throw BadFrame('odd size ${w}x$h');
+    if (stride < w) throw BadFrame('stride $stride < width $w');
+    if (bytes.length < (rows - 1) * stride + w) throw BadFrame('bytes ${bytes.length} < ${(rows - 1) * stride + w} for ${w}x$h stride $stride');
+    final all = cv.Mat.fromList(rows, stride, cv.MatType.CV_8UC1, _rows(bytes, rows, stride));
+    final yuv = stride == w ? all : all.region(cv.Rect(0, 0, w, rows));
     bgr = cv.cvtColor(yuv, cv.COLOR_YUV2BGR_NV21);
     if (!identical(yuv, all)) yuv.dispose();
     all.dispose();
   } else {
-    final st = math.max(w * 4, stride);
-    final all = cv.Mat.fromList(h, st ~/ 4, cv.MatType.CV_8UC4, bytes.sublist(0, h * st));
-    final px = st == w * 4 ? all : all.region(cv.Rect(0, 0, w, h));
+    if (stride < w * 4) throw BadFrame('stride $stride < 4 × width $w');
+    if (bytes.length < (h - 1) * stride + w * 4) throw BadFrame('bytes ${bytes.length} < ${(h - 1) * stride + w * 4} for ${w}x$h stride $stride');
+    final all = cv.Mat.fromList(h, stride ~/ 4, cv.MatType.CV_8UC4, _rows(bytes, h, stride));
+    final px = stride == w * 4 ? all : all.region(cv.Rect(0, 0, w, h));
     bgr = cv.cvtColor(px, cv.COLOR_BGRA2BGR);
     if (!identical(px, all)) px.dispose();
     all.dispose();
   }
   try {
-    return _detectBgrMat(bgr, rotation);
+    return _detectBgrMat(bgr, rotation, savePng: savePng);
   } finally {
     bgr.dispose();
   }
+}
+
+/// [rows] × [stride] bytes of [bytes]; the last row may end early (a
+/// plane's last row has no padding), so it is filled up with zeros.
+Uint8List _rows(Uint8List bytes, int rows, int stride) {
+  final n = rows * stride;
+  if (bytes.length >= n) return bytes.sublist(0, n);
+  return Uint8List(n)..setRange(0, bytes.length, bytes);
 }
 
 /// The page in one small BGR frame turned upright by [rotation]: its
@@ -149,7 +202,7 @@ List<double>? detectFrame(Uint8List bgr, int w, int h, int rotation) {
   }
 }
 
-List<double>? _detectBgrMat(cv.Mat m, int rotation) {
+List<double>? _detectBgrMat(cv.Mat m, int rotation, {String? savePng}) {
   final turned = switch (rotation % 360) {
     90 => cv.rotate(m, cv.ROTATE_90_CLOCKWISE),
     180 => cv.rotate(m, cv.ROTATE_180),
@@ -157,6 +210,7 @@ List<double>? _detectBgrMat(cv.Mat m, int rotation) {
     _ => m,
   };
   try {
+    if (savePng != null) cv.imwrite(savePng, turned);
     final q = pipe.detectLive(turned);
     if (q == null) return null;
     return [for (final p in q.points) ...[p.x, p.y]];

@@ -22,6 +22,7 @@ class PrefsService {
   static const _signatureInk = 'signature_ink';
   static const _shareMoreOpen = 'share_more_open';
   static const _detectTestFiles = 'detect_test_files';
+  static const _saveLiveFrames = 'save_live_frames';
   static const _exportFooter = 'export_footer';
   static const _photoBackground = 'photo_background';
   static const _autoCapture = 'camera_auto_capture';
@@ -61,6 +62,10 @@ class PrefsService {
   /// tap the version 7 times). Off by default.
   bool get detectTestFiles => _prefs.getBool(_detectTestFiles) ?? false;
   Future<void> setDetectTestFiles(bool on) => _prefs.setBool(_detectTestFiles, on);
+
+  /// R2-13: the hidden "Save live frame" switch (same sheet). Off by default.
+  bool get saveLiveFrames => _prefs.getBool(_saveLiveFrames) ?? false;
+  Future<void> setSaveLiveFrames(bool on) => _prefs.setBool(_saveLiveFrames, on);
 
   bool get flashOn => _prefs.getBool(_flashOn) ?? false;
   Future<void> setFlashOn(bool v) => _prefs.setBool(_flashOn, v);

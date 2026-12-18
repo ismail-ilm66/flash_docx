@@ -922,6 +922,18 @@ abstract class AppLocalizations {
   /// **'Save detection test files'**
   String get detectTestSwitch;
 
+  /// No description provided for @liveFrameSwitch.
+  ///
+  /// In en, this message translates to:
+  /// **'Save live frame'**
+  String get liveFrameSwitch;
+
+  /// No description provided for @liveFrameSwitchBody.
+  ///
+  /// In en, this message translates to:
+  /// **'While the camera is open, saves what the page outline sees (one picture every 2 s, up to 5) to Pictures/Flash Dox/fd_train.'**
+  String get liveFrameSwitchBody;
+
   /// No description provided for @shareWatchVideo.
   ///
   /// In en, this message translates to:
