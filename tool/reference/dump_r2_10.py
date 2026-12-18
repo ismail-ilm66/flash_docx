@@ -15,8 +15,8 @@ photos; their input is reference/<name>_page.png):
 
 The app decides the path on its cleaned (denoised) page, so here the colour
 share is measured on R._denoise(warp) too; everything else is the reference.
-Part F (detection) needs flashdox_reference_r2.py, which is not here yet: a
-stub stands in so the module imports.
+Part F (detection) imports flashdox_reference_r2.py; when it is missing, a
+stub stands in so parts D and E still run.
 Run: python3 tool/reference/dump_r2_10.py
 """
 import glob, json, os, sys, types

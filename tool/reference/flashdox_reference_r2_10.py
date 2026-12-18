@@ -13,6 +13,7 @@ flashdox_reference.py while it runs, and wraps detect() of flashdox_reference_r2
 Run on a folder of photos (desktop check):
     python flashdox_reference_r2_10.py auto    in_dir out_dir   # cropped pages in
     python flashdox_reference_r2_10.py detect  in_dir out_dir   # photos in
+    python flashdox_reference_r2_10.py golden  in_dir out.json  # expected quads + stage values (R2-12)
 """
 from __future__ import annotations
 import os, sys, glob, math
@@ -308,7 +309,7 @@ def dark_inside(q, virtual, bgL, refL):
     return n
 
 
-def _detect_once(bgr):
+def _detect_once(bgr, debug=None):
     """flashdox_reference_r2.detect() with the dark-inside check (marked NEW)."""
     H, W = bgr.shape[:2]
     sc = R2.LONG / max(H, W)
@@ -316,7 +317,7 @@ def _detect_once(bgr):
     h, w = small.shape[:2]
     gray, sat, edges = R2._edges(small)
     g32 = gray.astype(np.float32)
-    gx = cv.Sobel(g32, cv.CV_32F, 1, 0); gy = cv.Sobel(g32, cv.CV_32F, 0, 1); mag = cv.magnitude(gx, gy)
+    gx = cv.Sobel(g32, cv.CV_32F, 1, 0); gy = cv.Sobel(g32, cv.CV_32F, 0, 1); mag = R2._mag(gx, gy)   # R2-12
     thr = max(12.0, float(np.percentile(mag[::3, ::3], 75)))
     k = max(5, int(0.03 * max(w, h)) | 1)
     bgL = cv.GaussianBlur(cv.morphologyEx(gray, cv.MORPH_CLOSE, cv.getStructuringElement(cv.MORPH_RECT, (k, k))), (0, 0), 2)
@@ -372,20 +373,34 @@ def _detect_once(bgr):
     for r in ranked[:RECHECK_TOP]:                                                 # NEW
         r[0] *= DARK_PENALTY ** dark_inside(r[1], r[2], bgL, refL)
     ranked = sorted(ranked[:RECHECK_TOP], key=lambda r: -r[0]) + ranked[RECHECK_TOP:]
+    if debug is not None:   # stage values to compare with the Dart port (golden file, R2-12)
+        debug.update(size=[w, h], lines_h=len(hz), lines_v=len(vt),
+                     line_offsets_h=sorted(round(float(l['off']), 1) for l in hz),
+                     line_offsets_v=sorted(round(float(l['off']), 1) for l in vt),
+                     touches={kk: round(float(v), 3) for kk, v in touch.items()}, ref_paper_L=round(float(refL), 1),
+                     top5=[{'score': round(float(r[0]), 4), 'quad': [[round(float(x) / w, 4), round(float(y) / h, 4)] for x, y in r[1]],
+                            'dark_sides': dark_inside(r[1], r[2], bgL, refL)} for r in ranked[:5]])
     if not ranked or ranked[0][0] < R2.ACCEPT:
         return None, (ranked[0][0] if ranked else 0.0)
     return [(x / sc, y / sc) for x, y in ranked[0][1]], ranked[0][0]
 
 
-def detect(bgr):
+def detect(bgr, debug=None):
     """Pass 1: _detect_once(). If it finds nothing or scores < 0.15, pass 2 with
-    touches_central() and keep the better. Returns (quad | None, score, pass)."""
-    q, s = _detect_once(bgr)
+    touches_central() and keep the better. Returns (quad | None, score, pass).
+    debug: a dict, filled with the stage values of pass 1 (and pass 2)."""
+    d1 = {} if debug is not None else None
+    q, s = _detect_once(bgr, d1)
+    if debug is not None:
+        debug['pass1'] = d1
     if q is not None and s >= RETRY_BELOW:
         return q, s, 1
     R2._touches = touches_central
     try:
-        q2, s2 = _detect_once(bgr)
+        d2 = {} if debug is not None else None
+        q2, s2 = _detect_once(bgr, d2)
+        if debug is not None:
+            debug['pass2'] = d2
     finally:
         R2._touches = _touches_v2
     if q2 is not None and s2 > s:
@@ -394,6 +409,22 @@ def detect(bgr):
 
 
 if __name__ == '__main__':
+    if len(sys.argv) == 4 and sys.argv[1] == 'golden':
+        import json
+        src, out = sys.argv[2:]
+        res = {}
+        for f in sorted(glob.glob(os.path.join(src, '*'))):
+            img = cv.imread(f)
+            if img is None:
+                continue
+            dbg = {}
+            q, s, p = detect(img, dbg)
+            H, W = img.shape[:2]
+            res[os.path.basename(f)] = {'quad': None if q is None else [[round(float(x) / W, 4), round(float(y) / H, 4)] for x, y in q],
+                                        'score': round(float(s), 4), 'pass': p, 'stages': dbg}
+        json.dump(res, open(out, 'w'), indent=1, default=float)
+        print('wrote', out, len(res))
+        sys.exit(0)
     if len(sys.argv) != 4 or sys.argv[1] not in ('auto', 'detect'):
         print(__doc__); sys.exit(1)
     mode, src, dst = sys.argv[1:]

@@ -928,6 +928,18 @@ void cachesInIsolate(CachesMsg m) {
 }
 
 DetectResult detectInIsolate(DetectMsg m) {
+  // R2-12: the Auto button on a Document page runs the same detection as
+  // capture and import (v2 on the whole photo).
+  if (m.snapAspect == null) {
+    final img = pipe.readUpright(m.path);
+    try {
+      final (report, fields) = pipe.detectPage(img);
+      PerfLog.tagged('DETECT', {...fields, 'branch': report.strategy.replaceAll(' ', '_'), 'from': 'auto_button'}, isolate: 'worker');
+      return DetectResult(report.quad, report.toString());
+    } finally {
+      img.dispose();
+    }
+  }
   final img = pipe.readUprightAtMost(m.path, RenderPx.previewLongEdge * 2);
   try {
     final report = pipe.detectDocument(img, aspectHint: m.snapAspect);

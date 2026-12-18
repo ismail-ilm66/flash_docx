@@ -21,6 +21,8 @@ import 'package:flash_dox/features/scanner/domain/entities/capture_meta.dart';
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:opencv_dart/opencv.dart' as cv;
 
+part 'detect_v2.dart';
+
 // ---------------------------------------------------------------------------
 // Loading / sizing
 // ---------------------------------------------------------------------------
@@ -5680,7 +5682,10 @@ IngestReport ingest({
   final orientation = tagUpright(src, capture);
   lap('tag');
   final header = jpegSize(src);
-  final (img, scale) = _decodeForPreview(src, previewLongEdge, header);
+  // R2-12: a Document page is decoded in full, because detection v2 needs the
+  // reference's input (the whole photo, area-resized to 640 px). ID and
+  // passport cards keep the reduced decode.
+  final (img, scale) = _decodeForPreview(src, previewLongEdge, aspectHint == null ? null : header);
   lap('decode');
   final preview = fitLongEdge(img, previewLongEdge);
   try {
@@ -5698,39 +5703,60 @@ IngestReport ingest({
       isolate: 'worker',
     );
     sw.reset();
-    // Round 11h, P0-37: a document page whose live outline was steady at
-    // the shutter starts from those corners and only refines them; the
-    // full detector (800 px, the reference DETECT_LONG_EDGE) runs only
-    // without one, or when refining fails.
-    final refined = live != null && aspectHint == null ? refineQuad(preview, live) : null;
-    final detection = refined != null
-        ? DetectionReport(quad: refined, score: 1, elapsed: sw.elapsed, strategy: 'live outline, refined', candidates: 1, ranked: [refined])
-        : detectDocument(
-            preview,
-            aspectHint: aspectHint,
-            searchArea: searchArea,
-            imported: capture == null,
-          );
+    // R2-12: a Document page runs detectPage() (v2 on the whole photo, the
+    // old search when it finds nothing); ID and passport keep the old search
+    // in the guide area.
+    // R2-13, Step 4 (replaces round 11h P0-37's shortcut): a live outline
+    // that was steady at the shutter (the camera checked it, Step 3) is
+    // refined and kept only when it agrees with the photo's own detection
+    // (IoU >= 0.85), or when that finds nothing. A badly read live frame can
+    // no longer decide the crop.
+    final DetectionReport detection;
+    final Map<String, Object?> detectFields;
+    Quad? refined;
+    if (aspectHint == null) {
+      final (full, fields) = detectPage(img, oldInput: preview, imported: capture == null);
+      detectFields = fields;
+      refined = live != null ? refineQuad(preview, live) : null;
+      final iou = refined == null || full.quad == null ? null : quadIoU(refined, full.quad!);
+      final useLive = refined != null && (full.quad == null || iou! >= 0.85);
+      if (capture != null) {
+        PerfLog.tagged('INGEST', {
+          'src': useLive ? 'live' : 'full',
+          'iou': iou?.toStringAsFixed(2) ?? '-',
+          if (live != null && refined == null) 'live': 'refine_failed',
+        }, isolate: 'worker');
+      }
+      detection = useLive
+          ? DetectionReport(quad: refined, score: 1, elapsed: full.elapsed, strategy: 'live outline, refined', candidates: 1, ranked: [refined, ...full.ranked])
+          : full;
+      if (!useLive) refined = null;
+    } else {
+      detection = detectDocument(
+        preview,
+        aspectHint: aspectHint,
+        searchArea: searchArea,
+        imported: capture == null,
+      );
+      detectFields = {
+        'det': 'card',
+        'old': detection.score.toStringAsFixed(3),
+        'chose': detection.quad == null ? 'none' : 'old',
+        'ms': detection.elapsed.inMilliseconds,
+      };
+    }
     lap('detect');
-    // R2-08: one line per detection. v2 joins when its reference is ported.
-    final detectMs = sw.elapsedMilliseconds;
-    final detectFields = <String, Object?>{
-      'v2': '-',
-      'old': detection.score.toStringAsFixed(3),
-      'chose': detection.quad == null ? 'none' : 'old',
-      'ms': detectMs,
-      'branch': detection.strategy.replaceAll(' ', '_'),
-    };
+    detectFields['branch'] = detection.strategy.replaceAll(' ', '_');
     PerfLog.tagged('DETECT', detectFields, isolate: 'worker');
     final detectLine = '[FD-DETECT] ${[for (final e in detectFields.entries) '${e.key}=${e.value}'].join(' ')}';
     PerfLog.step(
       'detect',
       sw.elapsedMilliseconds,
       page: perfPage,
-      input: '${math.min(kDetectLongEdge, math.max(preview.cols, preview.rows))} px',
+      input: aspectHint == null ? '${math.max(img.cols, img.rows)} px (v2 at 640)' : '${math.min(kDetectLongEdge, math.max(preview.cols, preview.rows))} px',
       // Round 11l, P1-26: the branch that won and where the time went.
       output: '${detection.quad == null ? 'none' : (refined != null ? '4pts live' : '4pts')} '
-          'branch=${detection.strategy}${refined == null ? ' $detectTrace' : ''}',
+          'branch=${detection.strategy}${refined == null && detectFields['old'] != '-' ? ' $detectTrace' : ''}',
       isolate: 'worker',
     );
     final stats = captureStats(preview);
