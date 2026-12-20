@@ -370,6 +370,42 @@ abstract class AppLocalizations {
   /// **'Image missing'**
   String get pageImageMissing;
 
+  /// No description provided for @updateSoftTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'New update available'**
+  String get updateSoftTitle;
+
+  /// No description provided for @updateSoftBody.
+  ///
+  /// In en, this message translates to:
+  /// **'A new version of Flash Dox is ready, with fixes and improvements. It downloads in the background while you keep working.'**
+  String get updateSoftBody;
+
+  /// No description provided for @updateSoftUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Update'**
+  String get updateSoftUpdate;
+
+  /// No description provided for @updateSoftLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get updateSoftLater;
+
+  /// No description provided for @updateDownloaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Update downloaded'**
+  String get updateDownloaded;
+
+  /// No description provided for @updateRestart.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart'**
+  String get updateRestart;
+
   /// No description provided for @adjustCheckCorners.
   ///
   /// In en, this message translates to:

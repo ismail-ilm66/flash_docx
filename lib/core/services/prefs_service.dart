@@ -25,6 +25,8 @@ class PrefsService {
   static const _detectTestFiles = 'detect_test_files';
   static const _saveLiveFrames = 'save_live_frames';
   static const _perfLog = 'perf_log_on';
+  static const _softUpdateLaterCode = 'soft_update_later_code';
+  static const _softUpdateLaterAt = 'soft_update_later_at';
   static const _exportFooter = 'export_footer';
   static const _photoBackground = 'photo_background';
   static const _autoCapture = 'camera_auto_capture';
@@ -74,6 +76,18 @@ class PrefsService {
   /// build, so nothing is logged until the tester turns it on.
   bool get perfLog => _prefs.getBool(_perfLog) ?? !kReleaseMode;
   Future<void> setPerfLog(bool on) => _prefs.setBool(_perfLog, on);
+
+  /// The version the user tapped "Later" for on the update sheet, and when.
+  int? get softUpdateLaterCode => _prefs.getInt(_softUpdateLaterCode);
+  DateTime? get softUpdateLaterAt {
+    final ms = _prefs.getInt(_softUpdateLaterAt);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  Future<void> setSoftUpdateLater(int versionCode, DateTime at) async {
+    await _prefs.setInt(_softUpdateLaterCode, versionCode);
+    await _prefs.setInt(_softUpdateLaterAt, at.millisecondsSinceEpoch);
+  }
 
   bool get flashOn => _prefs.getBool(_flashOn) ?? false;
   Future<void> setFlashOn(bool v) => _prefs.setBool(_flashOn, v);

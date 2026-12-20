@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flash_dox/app/router/app_router.dart';
 import 'package:flash_dox/app/router/routes.dart';
+import 'package:flash_dox/app/soft_update.dart';
 import 'package:flash_dox/core/constants/app_info.dart';
 import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flutter/material.dart';
@@ -44,11 +45,22 @@ class _UpdateGateState extends State<UpdateGate> with WidgetsBindingObserver {
               !(rootNavigatorKey.currentState?.canPop() ?? false));
       final blocked = services.updateRequired && (_blocked || safe);
       if (blocked != _blocked) setState(() => _blocked = blocked);
+      // The optional update: on Home, a few seconds after it settles.
+      if (!blocked && path == Routes.home && safe) {
+        Future<void>.delayed(const Duration(seconds: 4), () => SoftUpdate.offerOnce(_onHome)).ignore();
+      }
       if (blocked && services.updateInProgress && !_working && !_failed) {
         unawaited(_update());
       }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  /// Home is on screen with nothing over it.
+  bool _onHome() {
+    if (!mounted || _blocked) return false;
+    final path = widget.router.routerDelegate.currentConfiguration.uri.path;
+    return path == Routes.home && !(rootNavigatorKey.currentState?.canPop() ?? true);
   }
 
   @override

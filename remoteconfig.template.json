@@ -34,6 +34,13 @@
       },
       "valueType": "NUMBER",
       "description": "Minimum supported Android version code when the update requirement is enabled."
+    },
+    "soft_update_enabled": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "valueType": "BOOLEAN",
+      "description": "Show the optional 'New update available' sheet (Update / Later) on Home when Google Play has a newer version. On when not set."
     }
   }
 }

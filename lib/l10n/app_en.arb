@@ -60,6 +60,12 @@
   "adjustFindingEdges": "Finding edges…",
   "adjustNext": "Next",
   "pageImageMissing": "Image missing",
+  "updateSoftTitle": "New update available",
+  "updateSoftBody": "A new version of Flash Dox is ready, with fixes and improvements. It downloads in the background while you keep working.",
+  "updateSoftUpdate": "Update",
+  "updateSoftLater": "Later",
+  "updateDownloaded": "Update downloaded",
+  "updateRestart": "Restart",
   "adjustCheckCorners": "Check the corners on page {page}",
   "@adjustCheckCorners": {
     "placeholders": {

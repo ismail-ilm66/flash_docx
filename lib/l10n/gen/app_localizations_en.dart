@@ -159,6 +159,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pageImageMissing => 'Image missing';
 
   @override
+  String get updateSoftTitle => 'New update available';
+
+  @override
+  String get updateSoftBody =>
+      'A new version of Flash Dox is ready, with fixes and improvements. It downloads in the background while you keep working.';
+
+  @override
+  String get updateSoftUpdate => 'Update';
+
+  @override
+  String get updateSoftLater => 'Later';
+
+  @override
+  String get updateDownloaded => 'Update downloaded';
+
+  @override
+  String get updateRestart => 'Restart';
+
+  @override
   String adjustCheckCorners(int page) {
     return 'Check the corners on page $page';
   }
