@@ -457,10 +457,11 @@ class FileStore {
   /// clean-up; 9, round 11: shadow vs object rule, bent pages; 10, round
   /// 11f / reference round 12: shadows, specks, coloured borders; 11, R2-10:
   /// colour protection on Auto and Colour boost; 12, R2-03 / R2-04: faint
-  /// text protection, ink colour lift). R2-01:
+  /// text protection, ink colour lift; 13, owner's 20 Dec reference: colour
+  /// areas filled by blur instead of inpaint). R2-01:
   /// part of [resultKey] only. Saved pages keep the look they were made
   /// with until the user edits them; nothing is deleted on an update.
-  static const int renderVersion = 12;
+  static const int renderVersion = 13;
 
   /// Export temp + the documents' export page caches (Settings → Clear
   /// temp). R2-01: the pages' display images and thumbnails stay: they

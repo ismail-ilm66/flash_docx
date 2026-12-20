@@ -99,6 +99,27 @@ _orig_whiten = R._whiten_paper
 _LAST_COLOUR_AREAS = None   # Dart: return it from paperBackground() as a third value
 
 
+def _fill_from_around(img: np.ndarray, hole: np.ndarray) -> np.ndarray:
+    """Fills the hole (255) with the paper level around it: normalised blur
+    (blur(img x valid) / blur(valid)) at growing sizes, so big holes are filled
+    from further away. Smooth, like the background itself; ~50x faster than
+    cv.inpaint on a 500 px map."""
+    valid = (hole == 0).astype(np.float32)
+    out = img.astype(np.float32).copy()
+    todo = hole > 0
+    for sigma in (8, 20, 50, 120):
+        num = cv.GaussianBlur(img * valid[..., None], (0, 0), sigma)
+        den = cv.GaussianBlur(valid, (0, 0), sigma)[..., None]
+        ok = (den[..., 0] > 0.05) & todo
+        out[ok] = (num / np.maximum(den, 1e-6))[ok]
+        todo &= ~ok
+        if not todo.any():
+            break
+    if todo.any():                                   # nothing valid nearby: page mean
+        out[todo] = img[~(hole > 0)].mean(axis=0) if (hole == 0).any() else img.mean(axis=(0, 1))
+    return out
+
+
 def _paper_background(f: np.ndarray) -> np.ndarray:
     """Round-12 background, then under colour areas the paper level is filled in
     from the paper around them (cv.inpaint at 500 px, like protected photos).
@@ -115,7 +136,7 @@ def _paper_background(f: np.ndarray) -> np.ndarray:
     if share == 0 or share > CP_MAX:
         return bg
     bgs = cv.resize(bg, (sw, sh), interpolation=cv.INTER_AREA)
-    filled = cv.inpaint(np.clip(bgs, 0, 255).astype(np.uint8), col, 15, cv.INPAINT_TELEA).astype(np.float32)
+    filled = _fill_from_around(bgs, col)            # was cv.inpaint (radius 15): ~1 s, now ~15 ms
     filled = cv.GaussianBlur(filled, (0, 0), R.BG_SIGMA)
     wgt = cv.GaussianBlur(col.astype(np.float32) / 255, (0, 0), 2)
     wf = cv.resize(wgt, (w, h), interpolation=cv.INTER_LINEAR)[..., None]

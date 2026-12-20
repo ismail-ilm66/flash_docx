@@ -3856,10 +3856,83 @@ cv.Mat colourAreas(cv.Mat small) {
   return out;
 }
 
+/// Reference R2-10 `_fill_from_around`: fills the [hole] (255) of the
+/// three-channel float [img] with the paper level around it: normalised blur
+/// (blur(img · valid) / blur(valid)) at growing sizes, so big holes are filled
+/// from further away. Smooth, like the background itself, and ~50× faster
+/// than `inpaint`. Pixels with nothing valid nearby get the mean of the rest.
+cv.Mat _fillFromAround(cv.Mat img, cv.Mat hole) {
+  final h = img.rows;
+  final w = img.cols;
+  final n = h * w;
+  final holeC = hole.isContinuous ? hole : hole.clone();
+  final hl = Uint8List.fromList(holeC.data);
+  if (!identical(holeC, hole)) holeC.dispose();
+  final valid = Float32List(n);
+  for (var i = 0; i < n; i++) {
+    valid[i] = hl[i] == 0 ? 1 : 0;
+  }
+  final validM = cv.Mat.fromList(h, w, cv.MatType.CV_32FC1, valid);
+  final valid3 = cv.merge(cv.VecMat.fromList([validM, validM, validM]));
+  final masked = cv.multiply(img, valid3);
+  valid3.dispose();
+  final src = _floats3(img);
+  final out = Float32List.fromList(src);
+  final todo = Uint8List(n);
+  var left = 0;
+  for (var i = 0; i < n; i++) {
+    if (hl[i] != 0) {
+      todo[i] = 1;
+      left++;
+    }
+  }
+  for (final sigma in const [8.0, 20.0, 50.0, 120.0]) {
+    if (left == 0) break;
+    final numM = cv.gaussianBlur(masked, (0, 0), sigma);
+    final denM = cv.gaussianBlur(validM, (0, 0), sigma);
+    final num = _floats3(numM);
+    final den = _floats(denM);
+    numM.dispose();
+    denM.dispose();
+    for (var i = 0; i < n; i++) {
+      if (todo[i] == 0 || !(den[i] > 0.05)) continue;
+      final d = math.max(den[i], 1e-6);
+      for (var c = 0; c < 3; c++) {
+        out[i * 3 + c] = num[i * 3 + c] / d;
+      }
+      todo[i] = 0;
+      left--;
+    }
+  }
+  masked.dispose();
+  validM.dispose();
+  if (left > 0) {
+    // Nothing valid nearby: the mean of the paper (of the whole map if the
+    // hole is everything).
+    final anyValid = left < n && valid.any((v) => v > 0);
+    final sum = [0.0, 0.0, 0.0];
+    var cnt = 0;
+    for (var i = 0; i < n; i++) {
+      if (anyValid && hl[i] != 0) continue;
+      for (var c = 0; c < 3; c++) {
+        sum[c] += src[i * 3 + c];
+      }
+      cnt++;
+    }
+    for (var i = 0; i < n; i++) {
+      if (todo[i] == 0) continue;
+      for (var c = 0; c < 3; c++) {
+        out[i * 3 + c] = sum[c] / cnt;
+      }
+    }
+  }
+  return cv.Mat.fromList(h, w, cv.MatType.CV_32FC3, out);
+}
+
 /// Reference R2-10 `_paper_background`: the round 12 background
 /// ([paperBackground]), then under colour areas the paper level is filled
-/// in from the paper around them (`inpaint` at 500 px, like protected
-/// photos) with a soft edge. Dividing then removes the shadows but leaves
+/// in from the paper around them ([_fillFromAround] at 500 px) with a soft
+/// edge. Dividing then removes the shadows but leaves
 /// the colour as it is. Also returns the colour areas (500 px) when they
 /// cover more than nothing and at most [kCpMax] of the page, else null.
 (cv.Mat, cv.Mat?, cv.Mat?) paperBackgroundColour(cv.Mat f, {String? cacheKey}) {
@@ -3880,12 +3953,9 @@ cv.Mat colourAreas(cv.Mat small) {
     return (bg, edges, null);
   }
   final bgs = cv.resize(bg, (sw, sh), interpolation: cv.INTER_AREA);
-  final bgs8 = bgs.convertTo(cv.MatType.CV_8UC3, beta: _trunc);
+  // Owner's 20 Dec reference: was cv.inpaint (radius 15), ~1 s.
+  final filledF = _fillFromAround(bgs, col);
   bgs.dispose();
-  final filled8 = cv.inpaint(bgs8, col, 15, cv.INPAINT_TELEA);
-  bgs8.dispose();
-  final filledF = filled8.convertTo(cv.MatType.CV_32FC3);
-  filled8.dispose();
   final filled = cv.gaussianBlur(filledF, (0, 0), 2.5);
   filledF.dispose();
   final colF = col.convertTo(cv.MatType.CV_32FC1, alpha: 1 / 255);
