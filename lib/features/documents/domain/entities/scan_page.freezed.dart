@@ -20,7 +20,11 @@ mixin _$ScanPage {
  String? get processedPath; String? get thumbPath;/// Cache, cleared when edits change.
  String? get ocrText;/// Transient: false when auto edge detection fell back to a default crop
 /// and the user should be nudged to drag the corners. Not persisted.
-@JsonKey(includeFromJson: false, includeToJson: false) bool get edgesDetected;
+@JsonKey(includeFromJson: false, includeToJson: false) bool get edgesDetected;/// R2-16 §1.5, transient: the crop the import or capture found (what
+/// Adjust edges showed first), which the Auto button restores, and
+/// whether the picture was imported. Not persisted: a page without it
+/// (reopened, or a restored draft) is detected again.
+@JsonKey(includeFromJson: false, includeToJson: false) Quad? get detectedCrop;@JsonKey(includeFromJson: false, includeToJson: false) bool get imported;
 /// Create a copy of ScanPage
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -33,16 +37,16 @@ $ScanPageCopyWith<ScanPage> get copyWith => _$ScanPageCopyWithImpl<ScanPage>(thi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ScanPage&&(identical(other.id, id) || other.id == id)&&(identical(other.documentId, documentId) || other.documentId == documentId)&&(identical(other.originalPath, originalPath) || other.originalPath == originalPath)&&(identical(other.edits, edits) || other.edits == edits)&&(identical(other.order, order) || other.order == order)&&(identical(other.side, side) || other.side == side)&&(identical(other.processedPath, processedPath) || other.processedPath == processedPath)&&(identical(other.thumbPath, thumbPath) || other.thumbPath == thumbPath)&&(identical(other.ocrText, ocrText) || other.ocrText == ocrText)&&(identical(other.edgesDetected, edgesDetected) || other.edgesDetected == edgesDetected));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ScanPage&&(identical(other.id, id) || other.id == id)&&(identical(other.documentId, documentId) || other.documentId == documentId)&&(identical(other.originalPath, originalPath) || other.originalPath == originalPath)&&(identical(other.edits, edits) || other.edits == edits)&&(identical(other.order, order) || other.order == order)&&(identical(other.side, side) || other.side == side)&&(identical(other.processedPath, processedPath) || other.processedPath == processedPath)&&(identical(other.thumbPath, thumbPath) || other.thumbPath == thumbPath)&&(identical(other.ocrText, ocrText) || other.ocrText == ocrText)&&(identical(other.edgesDetected, edgesDetected) || other.edgesDetected == edgesDetected)&&(identical(other.detectedCrop, detectedCrop) || other.detectedCrop == detectedCrop)&&(identical(other.imported, imported) || other.imported == imported));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,documentId,originalPath,edits,order,side,processedPath,thumbPath,ocrText,edgesDetected);
+int get hashCode => Object.hash(runtimeType,id,documentId,originalPath,edits,order,side,processedPath,thumbPath,ocrText,edgesDetected,detectedCrop,imported);
 
 @override
 String toString() {
-  return 'ScanPage(id: $id, documentId: $documentId, originalPath: $originalPath, edits: $edits, order: $order, side: $side, processedPath: $processedPath, thumbPath: $thumbPath, ocrText: $ocrText, edgesDetected: $edgesDetected)';
+  return 'ScanPage(id: $id, documentId: $documentId, originalPath: $originalPath, edits: $edits, order: $order, side: $side, processedPath: $processedPath, thumbPath: $thumbPath, ocrText: $ocrText, edgesDetected: $edgesDetected, detectedCrop: $detectedCrop, imported: $imported)';
 }
 
 
@@ -53,11 +57,11 @@ abstract mixin class $ScanPageCopyWith<$Res>  {
   factory $ScanPageCopyWith(ScanPage value, $Res Function(ScanPage) _then) = _$ScanPageCopyWithImpl;
 @useResult
 $Res call({
- String id, String documentId, String originalPath, PageEdits edits, int order, CardSide? side, String? processedPath, String? thumbPath, String? ocrText,@JsonKey(includeFromJson: false, includeToJson: false) bool edgesDetected
+ String id, String documentId, String originalPath, PageEdits edits, int order, CardSide? side, String? processedPath, String? thumbPath, String? ocrText,@JsonKey(includeFromJson: false, includeToJson: false) bool edgesDetected,@JsonKey(includeFromJson: false, includeToJson: false) Quad? detectedCrop,@JsonKey(includeFromJson: false, includeToJson: false) bool imported
 });
 
 
-$PageEditsCopyWith<$Res> get edits;
+$PageEditsCopyWith<$Res> get edits;$QuadCopyWith<$Res>? get detectedCrop;
 
 }
 /// @nodoc
@@ -70,7 +74,7 @@ class _$ScanPageCopyWithImpl<$Res>
 
 /// Create a copy of ScanPage
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? documentId = null,Object? originalPath = null,Object? edits = null,Object? order = null,Object? side = freezed,Object? processedPath = freezed,Object? thumbPath = freezed,Object? ocrText = freezed,Object? edgesDetected = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? documentId = null,Object? originalPath = null,Object? edits = null,Object? order = null,Object? side = freezed,Object? processedPath = freezed,Object? thumbPath = freezed,Object? ocrText = freezed,Object? edgesDetected = null,Object? detectedCrop = freezed,Object? imported = null,}) {
   return _then(_self.copyWith(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,documentId: null == documentId ? _self.documentId : documentId // ignore: cast_nullable_to_non_nullable
@@ -82,6 +86,8 @@ as CardSide?,processedPath: freezed == processedPath ? _self.processedPath : pro
 as String?,thumbPath: freezed == thumbPath ? _self.thumbPath : thumbPath // ignore: cast_nullable_to_non_nullable
 as String?,ocrText: freezed == ocrText ? _self.ocrText : ocrText // ignore: cast_nullable_to_non_nullable
 as String?,edgesDetected: null == edgesDetected ? _self.edgesDetected : edgesDetected // ignore: cast_nullable_to_non_nullable
+as bool,detectedCrop: freezed == detectedCrop ? _self.detectedCrop : detectedCrop // ignore: cast_nullable_to_non_nullable
+as Quad?,imported: null == imported ? _self.imported : imported // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }
@@ -94,6 +100,18 @@ $PageEditsCopyWith<$Res> get edits {
   return $PageEditsCopyWith<$Res>(_self.edits, (value) {
     return _then(_self.copyWith(edits: value));
   });
+}/// Create a copy of ScanPage
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$QuadCopyWith<$Res>? get detectedCrop {
+    if (_self.detectedCrop == null) {
+    return null;
+  }
+
+  return $QuadCopyWith<$Res>(_self.detectedCrop!, (value) {
+    return _then(_self.copyWith(detectedCrop: value));
+  });
 }
 }
 
@@ -103,7 +121,7 @@ $PageEditsCopyWith<$Res> get edits {
 @JsonSerializable()
 
 class _ScanPage extends ScanPage {
-  const _ScanPage({required this.id, required this.documentId, required this.originalPath, required this.edits, required this.order, this.side, this.processedPath, this.thumbPath, this.ocrText, @JsonKey(includeFromJson: false, includeToJson: false) this.edgesDetected = true}): super._();
+  const _ScanPage({required this.id, required this.documentId, required this.originalPath, required this.edits, required this.order, this.side, this.processedPath, this.thumbPath, this.ocrText, @JsonKey(includeFromJson: false, includeToJson: false) this.edgesDetected = true, @JsonKey(includeFromJson: false, includeToJson: false) this.detectedCrop, @JsonKey(includeFromJson: false, includeToJson: false) this.imported = false}): super._();
   factory _ScanPage.fromJson(Map<String, dynamic> json) => _$ScanPageFromJson(json);
 
 @override final  String id;
@@ -121,6 +139,12 @@ class _ScanPage extends ScanPage {
 /// Transient: false when auto edge detection fell back to a default crop
 /// and the user should be nudged to drag the corners. Not persisted.
 @override@JsonKey(includeFromJson: false, includeToJson: false) final  bool edgesDetected;
+/// R2-16 §1.5, transient: the crop the import or capture found (what
+/// Adjust edges showed first), which the Auto button restores, and
+/// whether the picture was imported. Not persisted: a page without it
+/// (reopened, or a restored draft) is detected again.
+@override@JsonKey(includeFromJson: false, includeToJson: false) final  Quad? detectedCrop;
+@override@JsonKey(includeFromJson: false, includeToJson: false) final  bool imported;
 
 /// Create a copy of ScanPage
 /// with the given fields replaced by the non-null parameter values.
@@ -135,16 +159,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ScanPage&&(identical(other.id, id) || other.id == id)&&(identical(other.documentId, documentId) || other.documentId == documentId)&&(identical(other.originalPath, originalPath) || other.originalPath == originalPath)&&(identical(other.edits, edits) || other.edits == edits)&&(identical(other.order, order) || other.order == order)&&(identical(other.side, side) || other.side == side)&&(identical(other.processedPath, processedPath) || other.processedPath == processedPath)&&(identical(other.thumbPath, thumbPath) || other.thumbPath == thumbPath)&&(identical(other.ocrText, ocrText) || other.ocrText == ocrText)&&(identical(other.edgesDetected, edgesDetected) || other.edgesDetected == edgesDetected));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ScanPage&&(identical(other.id, id) || other.id == id)&&(identical(other.documentId, documentId) || other.documentId == documentId)&&(identical(other.originalPath, originalPath) || other.originalPath == originalPath)&&(identical(other.edits, edits) || other.edits == edits)&&(identical(other.order, order) || other.order == order)&&(identical(other.side, side) || other.side == side)&&(identical(other.processedPath, processedPath) || other.processedPath == processedPath)&&(identical(other.thumbPath, thumbPath) || other.thumbPath == thumbPath)&&(identical(other.ocrText, ocrText) || other.ocrText == ocrText)&&(identical(other.edgesDetected, edgesDetected) || other.edgesDetected == edgesDetected)&&(identical(other.detectedCrop, detectedCrop) || other.detectedCrop == detectedCrop)&&(identical(other.imported, imported) || other.imported == imported));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,documentId,originalPath,edits,order,side,processedPath,thumbPath,ocrText,edgesDetected);
+int get hashCode => Object.hash(runtimeType,id,documentId,originalPath,edits,order,side,processedPath,thumbPath,ocrText,edgesDetected,detectedCrop,imported);
 
 @override
 String toString() {
-  return 'ScanPage(id: $id, documentId: $documentId, originalPath: $originalPath, edits: $edits, order: $order, side: $side, processedPath: $processedPath, thumbPath: $thumbPath, ocrText: $ocrText, edgesDetected: $edgesDetected)';
+  return 'ScanPage(id: $id, documentId: $documentId, originalPath: $originalPath, edits: $edits, order: $order, side: $side, processedPath: $processedPath, thumbPath: $thumbPath, ocrText: $ocrText, edgesDetected: $edgesDetected, detectedCrop: $detectedCrop, imported: $imported)';
 }
 
 
@@ -155,11 +179,11 @@ abstract mixin class _$ScanPageCopyWith<$Res> implements $ScanPageCopyWith<$Res>
   factory _$ScanPageCopyWith(_ScanPage value, $Res Function(_ScanPage) _then) = __$ScanPageCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String documentId, String originalPath, PageEdits edits, int order, CardSide? side, String? processedPath, String? thumbPath, String? ocrText,@JsonKey(includeFromJson: false, includeToJson: false) bool edgesDetected
+ String id, String documentId, String originalPath, PageEdits edits, int order, CardSide? side, String? processedPath, String? thumbPath, String? ocrText,@JsonKey(includeFromJson: false, includeToJson: false) bool edgesDetected,@JsonKey(includeFromJson: false, includeToJson: false) Quad? detectedCrop,@JsonKey(includeFromJson: false, includeToJson: false) bool imported
 });
 
 
-@override $PageEditsCopyWith<$Res> get edits;
+@override $PageEditsCopyWith<$Res> get edits;@override $QuadCopyWith<$Res>? get detectedCrop;
 
 }
 /// @nodoc
@@ -172,7 +196,7 @@ class __$ScanPageCopyWithImpl<$Res>
 
 /// Create a copy of ScanPage
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? documentId = null,Object? originalPath = null,Object? edits = null,Object? order = null,Object? side = freezed,Object? processedPath = freezed,Object? thumbPath = freezed,Object? ocrText = freezed,Object? edgesDetected = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? documentId = null,Object? originalPath = null,Object? edits = null,Object? order = null,Object? side = freezed,Object? processedPath = freezed,Object? thumbPath = freezed,Object? ocrText = freezed,Object? edgesDetected = null,Object? detectedCrop = freezed,Object? imported = null,}) {
   return _then(_ScanPage(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,documentId: null == documentId ? _self.documentId : documentId // ignore: cast_nullable_to_non_nullable
@@ -184,6 +208,8 @@ as CardSide?,processedPath: freezed == processedPath ? _self.processedPath : pro
 as String?,thumbPath: freezed == thumbPath ? _self.thumbPath : thumbPath // ignore: cast_nullable_to_non_nullable
 as String?,ocrText: freezed == ocrText ? _self.ocrText : ocrText // ignore: cast_nullable_to_non_nullable
 as String?,edgesDetected: null == edgesDetected ? _self.edgesDetected : edgesDetected // ignore: cast_nullable_to_non_nullable
+as bool,detectedCrop: freezed == detectedCrop ? _self.detectedCrop : detectedCrop // ignore: cast_nullable_to_non_nullable
+as Quad?,imported: null == imported ? _self.imported : imported // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }
@@ -196,6 +222,18 @@ $PageEditsCopyWith<$Res> get edits {
   
   return $PageEditsCopyWith<$Res>(_self.edits, (value) {
     return _then(_self.copyWith(edits: value));
+  });
+}/// Create a copy of ScanPage
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$QuadCopyWith<$Res>? get detectedCrop {
+    if (_self.detectedCrop == null) {
+    return null;
+  }
+
+  return $QuadCopyWith<$Res>(_self.detectedCrop!, (value) {
+    return _then(_self.copyWith(detectedCrop: value));
   });
 }
 }

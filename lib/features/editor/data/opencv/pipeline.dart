@@ -469,10 +469,11 @@ typedef XY = ({double x, double y});
 /// [searchArea] is given (normalised; the guide frame in ID / passport
 /// modes) that area plus a 20 % margin is searched first, then the photo.
 ///
-/// [imported] (gallery, Files, share-in; R2-05): detection runs first; the
-/// "page already fills the photo" check (3 sides) only when it finds
-/// nothing. With [fillsFrame] false that check is skipped (snap targets
-/// want real lines).
+/// [imported] (gallery, Files, share-in; round 11, P0-5): a page needs paper
+/// on 2 sides of the image, not 3, to count as already filling it. With
+/// [fillsFrame] false that check is skipped (snap targets want real lines).
+/// R2-16 §1.2: checked before the search again (R2-05 undone: an already
+/// cropped picture got a box made from its own table lines).
 DetectionReport detectDocument(
   cv.Mat bgr, {
   double? aspectHint,
@@ -552,10 +553,9 @@ DetectionReport _detect(cv.Mat bgr, double? target, {bool imported = false, bool
   // Round 11, P0-5: a page that already fills the photo (an import cropped
   // before, or a page shot close up). Detection would only find lines
   // inside it (a header box, a table) and crop wrongly.
-  // R2-05: imports run detection first (a page lying on other papers
-  // passed the 2-side test); for them the check is only the fallback when
-  // nothing is found, and needs 3 sides like a camera photo.
-  DetectionReport fillsReport() {
+  final fills = target == null && fillsFrame && pageFillsFrame(bgr, imported: imported);
+  lap('fills');
+  if (fills) {
     final full = Quad.full();
     return DetectionReport(
       quad: full,
@@ -566,11 +566,6 @@ DetectionReport _detect(cv.Mat bgr, double? target, {bool imported = false, bool
       ranked: [full],
     );
   }
-
-  final fills = target == null && fillsFrame && !imported && pageFillsFrame(bgr);
-  lap('fills');
-  if (fills) return fillsReport();
-  final fallbackFills = target == null && fillsFrame && imported;
   var scale = kDetectLongEdge / math.max(hFull, wFull);
   final cv.Mat small;
   if (scale < 1) {
@@ -741,7 +736,6 @@ DetectionReport _detect(cv.Mat bgr, double? target, {bool imported = false, bool
   lap('score=${scored.length}');
 
   if (scored.isEmpty) {
-    if (fallbackFills && pageFillsFrame(bgr)) return fillsReport();
     return DetectionReport(
       quad: null,
       score: 0,
@@ -5981,6 +5975,7 @@ IngestReport ingest({
   CaptureMeta? capture,
   Object? perfPage,
   Quad? live,
+  bool v2 = false,
 }) {
   // P0-1: make the original upright once (EXIF, sensor, how it was held),
   // and no larger than 3000 px (round 6, P0-3).
@@ -5997,10 +5992,9 @@ IngestReport ingest({
   final orientation = tagUpright(src, capture);
   lap('tag');
   final header = jpegSize(src);
-  // R2-12: a Document page is decoded in full, because detection v2 needs the
-  // reference's input (the whole photo, area-resized to 640 px). ID and
-  // passport cards keep the reduced decode.
-  final (img, scale) = _decodeForPreview(src, previewLongEdge, aspectHint == null ? null : header);
+  // R2-16 §1.3: every page gets the reduced decode again (the full decode
+  // for v2 cost 5–7 s on a camera photo).
+  final (img, scale) = _decodeForPreview(src, previewLongEdge, header);
   lap('decode');
   final preview = fitLongEdge(img, previewLongEdge);
   try {
@@ -6018,9 +6012,9 @@ IngestReport ingest({
       isolate: 'worker',
     );
     sw.reset();
-    // R2-12: a Document page runs detectPage() (v2 on the whole photo, the
-    // old search when it finds nothing); ID and passport keep the old search
-    // in the guide area.
+    // R2-16 §1: a Document page runs detectPage() (the old search on the
+    // work copy; v2 only with the test switch, logged, on the decoded
+    // photo); ID and passport the old search in the guide area.
     // R2-13, Step 4 (replaces round 11h P0-37's shortcut): a live outline
     // that was steady at the shutter (the camera checked it, Step 3) is
     // refined and kept only when it agrees with the photo's own detection
@@ -6030,7 +6024,7 @@ IngestReport ingest({
     final Map<String, Object?> detectFields;
     Quad? refined;
     if (aspectHint == null) {
-      final (full, fields) = detectPage(img, oldInput: preview, imported: capture == null);
+      final (full, fields) = detectPage(preview, imported: capture == null, v2Input: v2 ? img : null);
       detectFields = fields;
       refined = live != null ? refineQuad(preview, live) : null;
       final iou = refined == null || full.quad == null ? null : quadIoU(refined, full.quad!);
@@ -6068,10 +6062,10 @@ IngestReport ingest({
       'detect',
       sw.elapsedMilliseconds,
       page: perfPage,
-      input: aspectHint == null ? '${math.max(img.cols, img.rows)} px (v2 at 640)' : '${math.min(kDetectLongEdge, math.max(preview.cols, preview.rows))} px',
+      input: '${math.min(kDetectLongEdge, math.max(preview.cols, preview.rows))} px',
       // Round 11l, P1-26: the branch that won and where the time went.
       output: '${detection.quad == null ? 'none' : (refined != null ? '4pts live' : '4pts')} '
-          'branch=${detection.strategy}${refined == null && detectFields['old'] != '-' ? ' $detectTrace' : ''}',
+          'branch=${detection.strategy}${refined == null ? ' $detectTrace' : ''}',
       isolate: 'worker',
     );
     final stats = captureStats(preview);

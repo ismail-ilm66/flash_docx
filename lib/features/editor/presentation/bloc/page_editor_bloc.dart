@@ -496,19 +496,32 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   ) async {
     final cur = state.current;
     if (cur == null) return;
+    // R2-16 §1.5: "Auto" means back to the detected edges: the crop the
+    // import or capture found, at once. Corners are in the upright photo's
+    // frame, which turning the page doesn't change, so they stay valid.
+    final stored = cur.detectedCrop;
+    if (stored != null) {
+      PerfLog.tagged('DETECT', {'from': 'auto_button', 'src': 'stored', 'page': state.index + 1});
+      _updateCurrent(emit, (ed) => _withoutFingerMask(ed.copyWith(crop: stored, cornersFixed: false)));
+      return;
+    }
     final rules = ScanModeRules.of(state.args.mode);
-    // Detect on the ~1600 px base preview rather than the 12 MP original;
-    // corners are normalised, so they apply to the original unchanged.
+    // Detect on the work copy (the image the import detected on); corners
+    // are normalised, so they apply to the original unchanged.
     final quad = await _processor.detectEdges(
       state.basePreview ?? cur.originalPath,
       snapAspectRatio: rules.aspectRatio,
+      imported: cur.imported,
     );
+    // The import's fallback: an imported picture with nothing found is the
+    // whole picture; a camera photo gets the 5 % inset.
+    final whole = quad == null && cur.imported && rules.aspectRatio == null;
     final pages = [...state.pages];
-    pages[state.index] = cur.copyWith(edgesDetected: quad != null);
+    pages[state.index] = cur.copyWith(edgesDetected: quad != null || whole);
     emit(state.copyWith(pages: pages));
     _updateCurrent(
       emit,
-      (ed) => _withoutFingerMask(ed.copyWith(crop: quad ?? Quad.full(inset: 0.05), cornersFixed: false)),
+      (ed) => _withoutFingerMask(ed.copyWith(crop: quad ?? (whole ? Quad.full() : Quad.full(inset: 0.05)), cornersFixed: false)),
     );
   }
 

@@ -13,7 +13,8 @@ part of 'pipeline.dart';
 // truncation where Python uses int(), and its cache keys.
 // ---------------------------------------------------------------------------
 
-/// The detection version, logged as `det=` on the `[FD-DETECT]` line (R2-12).
+/// The v2 version, logged as `v2_ver=` on the `[FD-DETECT]` line when v2
+/// runs (R2-12; R2-16: test switch only).
 const String kDetectVersion = 'r2.10';
 
 const int _v2Long = 640;
@@ -833,42 +834,34 @@ DetectV2Result detectPageV2(cv.Mat bgr, {bool stages = false}) {
 }
 
 /// The detection every Document-page path runs: after capture, on import
-/// and the Auto button on Adjust edges (R2-08 b, R2-10 D, R2-12).
+/// and the Auto button on Adjust edges.
 ///
-/// v2 runs on [full], the whole decoded photo, as the reference does: it
-/// gives other quads on a 1/2 or 1/4 decode or on the 1000 px work copy on 6
-/// to 8 of the owner's 18 photos. When v2 finds nothing, the old search runs
-/// on [oldInput] (default [full]). Returns the report and the `[FD-DETECT]`
-/// fields.
-(DetectionReport, Map<String, Object?>) detectPage(cv.Mat full, {cv.Mat? oldInput, bool imported = false}) {
+/// R2-16 §1: the old search ([detectDocument]) on [work], the work copy,
+/// decides the crop again, as on 13 Dec (49bcf74). v2 decides nothing: it
+/// runs only when [v2Input] is given (the hidden "Save detection test files"
+/// switch is on), and its score and quad are logged next to the old one's.
+/// Returns the report and the `[FD-DETECT]` fields.
+(DetectionReport, Map<String, Object?>) detectPage(cv.Mat work, {bool imported = false, cv.Mat? v2Input}) {
   final sw = Stopwatch()..start();
-  final v2 = detectPageV2(full);
-  final useV2 = v2.quad != null && quadSaneOn(v2.quad!, full.cols, full.rows);
-  final old = useV2 ? null : detectDocument(oldInput ?? full, imported: imported);
+  final old = detectDocument(work, imported: imported);
   sw.stop();
-  final report =
-      old ??
-      DetectionReport(
-        quad: v2.quad,
-        score: v2.score,
-        elapsed: sw.elapsed,
-        strategy: 'v2 pass ${v2.pass}',
-        candidates: v2.ranked.length,
-        ranked: [for (final q in v2.ranked) if (quadSaneOn(q, full.cols, full.rows)) q],
-      );
-  return (
-    report,
-    {
-      'det': kDetectVersion,
-      'v2': v2.score.toStringAsFixed(3),
-      'old': old == null ? '-' : old.score.toStringAsFixed(3),
-      'chose': useV2 ? 'v2' : (old!.quad == null ? 'none' : 'old'),
-      'pass': v2.pass,
-      'dark_sides': v2.darkSides,
-      'ms': sw.elapsedMilliseconds,
-      'v2_ms': v2.elapsed.inMilliseconds,
-    },
-  );
+  final fields = <String, Object?>{
+    'det': 'old',
+    'old': old.score.toStringAsFixed(3),
+    'chose': old.quad == null ? 'none' : 'old',
+    'ms': sw.elapsedMilliseconds,
+  };
+  if (v2Input != null) {
+    final v2 = detectPageV2(v2Input);
+    String f(double v) => v.toStringAsFixed(3);
+    fields
+      ..['v2'] = f(v2.score)
+      ..['v2_quad'] = v2.quad == null ? 'none' : [for (final p in v2.quad!.points) '${f(p.x)},${f(p.y)}'].join(';')
+      ..['v2_pass'] = v2.pass
+      ..['v2_ms'] = v2.elapsed.inMilliseconds
+      ..['v2_ver'] = kDetectVersion;
+  }
+  return (old, fields);
 }
 
 /// Intersection over union of two normalised convex quads, on a 128 × 128

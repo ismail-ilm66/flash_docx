@@ -113,6 +113,7 @@ class PreparePages {
           live: lives != null && i < lives.length ? lives[i] : null,
           perfPage: perfPage,
           priority: priority,
+          detectV2: _prefs.detectTestFiles,
         );
         final work = File(workTmp);
         if (work.existsSync()) {
@@ -154,6 +155,8 @@ class PreparePages {
             order: i,
             side: sides != null && i < sides.length ? sides[i] : null,
             edgesDetected: auto.detected,
+            detectedCrop: auto.edits.crop,
+            imported: !camera,
           ),
         );
         onPrepared?.call(i, auto);

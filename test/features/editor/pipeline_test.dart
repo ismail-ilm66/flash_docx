@@ -220,12 +220,13 @@ void main() {
       img.dispose();
     });
 
-    test('R2-05: imports detect first; "fills the photo" only when nothing is found', () {
-      final (path, expected) = makeSample(tmp, name: 'lightdesk_import', bg: cv.Scalar(225, 225, 225), page: cv.Scalar(90, 80, 70), tiltDeg: -8);
+    test('R2-16 §1.2: an import that fills the photo on 2 sides is kept whole, before any search', () {
+      // R2-05 undone: a light desk on 2 sides of an import counts as the
+      // page filling the picture again (as on 13 Dec), so table lines inside
+      // an already-cropped picture can't make a box.
+      final (path, _) = makeSample(tmp, name: 'lightdesk_import', bg: cv.Scalar(225, 225, 225), page: cv.Scalar(90, 80, 70), tiltDeg: -8);
       final img = pipe.readUpright(path);
-      final r = pipe.detectDocument(img, imported: true);
-      expect(r.strategy, isNot('fills-frame'));
-      expectQuadClose(r.quad!, expected, tol: 0.04, reason: 'the page, not the whole photo');
+      expect(pipe.detectDocument(img, imported: true).strategy, 'fills-frame');
       img.dispose();
       final flat = cv.Mat.fromScalar(800, 600, cv.MatType.CV_8UC3, cv.Scalar(200, 200, 200));
       expect(pipe.detectDocument(flat, imported: true).strategy, 'fills-frame');

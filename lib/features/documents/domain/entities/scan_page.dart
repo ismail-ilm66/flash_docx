@@ -1,5 +1,6 @@
 import 'package:flash_dox/features/documents/domain/entities/enums.dart';
 import 'package:flash_dox/features/documents/domain/entities/page_edits.dart';
+import 'package:flash_dox/features/documents/domain/entities/quad.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'scan_page.freezed.dart';
@@ -25,6 +26,15 @@ abstract class ScanPage with _$ScanPage {
     @JsonKey(includeFromJson: false, includeToJson: false)
     @Default(true)
     bool edgesDetected,
+    /// R2-16 §1.5, transient: the crop the import or capture found (what
+    /// Adjust edges showed first), which the Auto button restores, and
+    /// whether the picture was imported. Not persisted: a page without it
+    /// (reopened, or a restored draft) is detected again.
+    @JsonKey(includeFromJson: false, includeToJson: false)
+    Quad? detectedCrop,
+    @JsonKey(includeFromJson: false, includeToJson: false)
+    @Default(false)
+    bool imported,
   }) = _ScanPage;
   const ScanPage._();
 

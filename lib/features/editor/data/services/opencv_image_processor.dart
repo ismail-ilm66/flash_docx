@@ -31,10 +31,10 @@ class OpenCvImageProcessor implements ImageProcessor {
   final IsolateRunner _runner;
 
   @override
-  Future<Quad?> detectEdges(String imagePath, {double? snapAspectRatio}) async {
+  Future<Quad?> detectEdges(String imagePath, {double? snapAspectRatio, bool imported = false}) async {
     final r = await _runner.run(
       detectInIsolate,
-      DetectMsg(imagePath, snapAspectRatio),
+      DetectMsg(imagePath, snapAspectRatio, null, imported),
       debugLabel: 'detectEdges',
       priority: JobPriority.interactive,
     );
@@ -62,6 +62,7 @@ class OpenCvImageProcessor implements ImageProcessor {
     Quad? live,
     Object? perfPage,
     JobPriority priority = JobPriority.interactive,
+    bool detectV2 = false,
   }) async {
     // The guide and the live outline were mapped into the portrait
     // capture; turn them the way the phone was held (the sensor part brings
@@ -73,7 +74,7 @@ class OpenCvImageProcessor implements ImageProcessor {
     }
     final r = await _runner.run(
       ingestInIsolate,
-      IngestMsg(sourcePath, previewOut, snapAspectRatio, guide, capture, perfPage, (capture?.liveLocked ?? false) ? live : null),
+      IngestMsg(sourcePath, previewOut, snapAspectRatio, guide, capture, perfPage, (capture?.liveLocked ?? false) ? live : null, detectV2),
       debugLabel: 'ingest',
       // Round 11c, B2: a new photo is prepared before any warm-up work.
       // Round 11j: an import's later pictures go on the background lane.
@@ -564,9 +565,12 @@ void initOpenCvWorker() {
 }
 
 class DetectMsg {
-  const DetectMsg(this.path, this.snapAspect, [this.ranked]);
+  const DetectMsg(this.path, this.snapAspect, [this.ranked, this.imported = false]);
   final String path;
   final double? snapAspect;
+
+  /// R2-16 §1.5: the page was imported (the same rule as its import).
+  final bool imported;
 
   /// Page candidates already found on [path] (round 11l, P1-25).
   final List<Quad>? ranked;
@@ -599,8 +603,13 @@ class IngestMsg {
     this.capture,
     this.perfPage,
     this.live,
+    this.v2 = false,
   ]);
   final String src;
+
+  /// R2-16 §1.4: the "Save detection test files" switch is on: v2 runs too,
+  /// logged only.
+  final bool v2;
 
   /// Round 11h: the steady live outline at the shutter (upright photo).
   final Quad? live;
@@ -668,6 +677,7 @@ IngestResult ingestInIsolate(IngestMsg m) {
     capture: m.capture,
     perfPage: m.perfPage,
     live: m.live,
+    v2: m.v2,
     searchArea: g == null
         ? null
         : (
@@ -928,12 +938,13 @@ void cachesInIsolate(CachesMsg m) {
 }
 
 DetectResult detectInIsolate(DetectMsg m) {
-  // R2-12: the Auto button on a Document page runs the same detection as
-  // capture and import (v2 on the whole photo).
+  // R2-16 §1.5: the Auto button on a page with no stored detection (an old
+  // page) runs the import's detection: the same function on the work copy,
+  // with the same `imported` rule.
   if (m.snapAspect == null) {
     final img = pipe.readUpright(m.path);
     try {
-      final (report, fields) = pipe.detectPage(img);
+      final (report, fields) = pipe.detectPage(img, imported: m.imported);
       PerfLog.tagged('DETECT', {...fields, 'branch': report.strategy.replaceAll(' ', '_'), 'from': 'auto_button'}, isolate: 'worker');
       return DetectResult(report.quad, report.toString());
     } finally {

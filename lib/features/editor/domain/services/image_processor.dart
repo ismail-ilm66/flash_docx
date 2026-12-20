@@ -11,7 +11,9 @@ import 'package:flash_dox/features/scanner/domain/entities/capture_meta.dart';
 abstract interface class ImageProcessor {
   /// Finds the document corners. Returns null when no document-like shape is
   /// found. [snapAspectRatio] snaps the result to a known card ratio.
-  Future<Quad?> detectEdges(String imagePath, {double? snapAspectRatio});
+  /// [imported]: the page came from the gallery, Files or share-in (R2-16
+  /// §1.5: the same rule as its import, "fills the photo" on 2 sides).
+  Future<Quad?> detectEdges(String imagePath, {double? snapAspectRatio, bool imported = false});
 
   /// The one job per new photo (camera, Photos, Files, share-in). The
   /// original at [sourcePath] is never modified. Writes the editor's base
@@ -35,6 +37,7 @@ abstract interface class ImageProcessor {
     Quad? live,
     Object? perfPage,
     JobPriority priority = JobPriority.interactive,
+    bool detectV2 = false,
   });
 
   /// Enhance preview (filter only; sliders are applied live in the UI).

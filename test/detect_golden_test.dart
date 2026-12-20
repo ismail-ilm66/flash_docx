@@ -22,6 +22,8 @@ import 'package:path/path.dart' as p;
 /// The photos are private (passports, a form), so they live in
 /// test/fixtures/private/r2_12/ (git-ignored); without them the test skips.
 /// The stage values of this run are written to build/detect_golden_dart.json.
+/// R2-16: v2 no longer decides any crop (test switch only); this keeps it
+/// in step with the reference for that log.
 void main() {
   final dir = Directory('test/fixtures/private/r2_12');
   final photos = dir.existsSync()
@@ -96,20 +98,21 @@ void main() {
       expect(dApp, lessThanOrEqualTo(0.02), reason: 'a corner is more than 2 % off the reference');
     });
 
-    // The app's own import path (decode, work copy, detection) must give the
-    // same corners: "every path uses the new detection".
+    // R2-16 §1: the import decides with the old detection on the work copy;
+    // v2 runs only with the test switch, and is logged, never used.
     test('$name: import path', () {
       final tmp = Directory.systemTemp.createTempSync('fd_golden');
       try {
         final src = photo.copySync(p.join(tmp.path, 'photo.jpg'));
         final r = pipe.ingest(src: src.path, previewOut: p.join(tmp.path, 'work.jpg'), previewLongEdge: 1000);
-        final q = r.detection.quad;
-        final d = maxDiff(q == null ? null : [for (final pt in q.points) [pt.x, pt.y]], (app[name] as Map<String, dynamic>)['quad']);
         // ignore: avoid_print
         print('$name import: ${r.detectLine}');
-        expect(r.detectLine, contains('det=$kDet'));
-        expect(d, isNotNull);
-        expect(d, lessThanOrEqualTo(0.02));
+        expect(r.detectLine, contains('det=old'));
+        expect(r.detectLine, isNot(contains('v2=')));
+        final withV2 = pipe.ingest(src: src.path, previewOut: p.join(tmp.path, 'work2.jpg'), previewLongEdge: 1000, v2: true);
+        expect(withV2.detectLine, contains('v2_quad='));
+        expect(withV2.detectLine, contains('v2_ver=$kDet'));
+        expect(withV2.detection.quad, r.detection.quad, reason: 'v2 must not change the crop');
       } finally {
         tmp.deleteSync(recursive: true);
       }
