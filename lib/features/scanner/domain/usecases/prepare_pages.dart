@@ -23,7 +23,7 @@ import 'package:injectable/injectable.dart';
 /// filter from Settings → draft [ScanPage] ready for Adjust edges.
 @injectable
 class PreparePages {
-  PreparePages(this._processor, this._files, this._prefs, [ImageFormatService? formats, this._testFiles, this._faces]) : _formats = formats ?? ImageFormatService();
+  PreparePages(this._processor, this._files, this._prefs, [ImageFormatService? formats, this._testFiles, this._faces, this._runner]) : _formats = formats ?? ImageFormatService();
 
   final ImageProcessor _processor;
   final FileStore _files;
@@ -31,6 +31,7 @@ class PreparePages {
   final ImageFormatService _formats;
   final DetectTestFiles? _testFiles;
   final FaceLocator? _faces;
+  final IsolateRunner? _runner;
 
   FilterType get _cardFilter =>
       FilterType.values.where((f) => f.name == _prefs.lastCardFilter).firstOrNull ?? FilterType.idColor;
@@ -135,17 +136,6 @@ class PreparePages {
             quarterTurns: await _cardTurns(id, original, edits, auto),
           );
         }
-        // R2-10 B: a face on a Document page (a passport, an ID card): its
-        // photo and security print aren't paper, so it opens on ID colour.
-        final faces = _faces;
-        if (mode == ScanMode.document && edits.filter == FilterType.auto && faces != null) {
-          final share = await faces.faceShareOnPage(original, edits).timeout(const Duration(seconds: 3), onTimeout: () => null);
-          if (share != null && share >= 0.01) {
-            edits = edits.copyWith(filter: FilterType.idColor);
-            FacePicks.pages.add(id);
-            PerfLog.tagged('PAGE', {'id': PerfLog.shortId(id), 'face': 'yes', 'share': share.toStringAsFixed(3), 'default': 'id_colour'});
-          }
-        }
         pages.add(
           ScanPage(
             id: id,
@@ -174,27 +164,60 @@ class PreparePages {
   /// already taken).
   List<Future<ScanPage?>> oneByOne(List<String> sourcePaths, {required ScanMode mode, bool copySource = true, int firstOrder = 0}) {
     var chain = Future<void>.value();
+    // R2-16 §2b: no Enhance work starts until every picture is on Adjust
+    // edges.
+    final runner = _runner;
+    if (sourcePaths.isNotEmpty) runner?.holdEnhance();
+    var left = sourcePaths.length;
+    void oneDone() {
+      if (--left == 0) runner?.releaseEnhance();
+    }
+
     return [
       for (final (j, src) in sourcePaths.indexed)
         () {
           final i = firstOrder + j;
           final done = Completer<ScanPage?>();
           chain = chain.then((_) async {
-            // Round 11j, P0-40: the first picture now; the rest on the
-            // background lane, after the pages before them are finished, so
-            // Enhance finds the pages ready in order.
-            final r = await call(
-              [src],
-              mode: mode,
-              copySource: copySource,
-              perfPages: [i + 1],
-              priority: j == 0 ? JobPriority.interactive : JobPriority.background,
-            );
-            done.complete(r.fold((_) => null, (pages) => pages.single.copyWith(order: i)));
+            // R2-16 §2b: every picture on the now lane, in page order (was:
+            // pages 2–N on the later lane, behind Enhance work).
+            try {
+              final r = await call(
+                [src],
+                mode: mode,
+                copySource: copySource,
+                perfPages: [i + 1],
+                priority: JobPriority.interactive,
+              );
+              done.complete(r.fold((_) => null, (pages) => pages.single.copyWith(order: i)));
+            } finally {
+              oneDone();
+            }
           });
           return done.future;
         }(),
     ];
+  }
+
+  /// R2-10 B: a face on a Document page (a passport, an ID card): its photo
+  /// and security print aren't paper, so it is shown on ID colour. R2-16
+  /// §2a: checked when Enhance first shows the page, on [cropImage] (its
+  /// existing 600 px crop), never before Adjust edges. True when a face
+  /// covers at least 1 % of the page.
+  Future<bool> faceOnPage(String pageId, String cropImage) async {
+    final faces = _faces;
+    if (faces == null) return false;
+    final sw = Stopwatch()..start();
+    final share = await faces.faceShareOnImage(cropImage);
+    final found = share != null && share >= 0.01;
+    PerfLog.tagged('PAGE', {
+      'id': PerfLog.shortId(pageId),
+      'face': found ? 'yes' : 'no',
+      if (share != null) 'share': share.toStringAsFixed(3),
+      if (found) 'default': 'id_colour',
+      'ms': sw.elapsedMilliseconds,
+    });
+    return found;
   }
 
   /// P0-1: ID / passport cards end up landscape. Round 11c: text

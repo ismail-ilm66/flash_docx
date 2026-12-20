@@ -1,6 +1,7 @@
 import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
+import 'package:flash_dox/features/editor/data/opencv/pipeline.dart' as pipe;
 import 'package:flash_dox/features/editor/domain/entities/render_size.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/photo/domain/face_locator.dart';
@@ -22,21 +23,14 @@ class MlKitFaceLocator implements FaceLocator {
   bool _available = true;
 
   @override
-  Future<double?> faceShareOnPage(String original, PageEdits edits) async {
+  Future<double?> faceShareOnImage(String imagePath) async {
     if (!_available) return null;
-    final small = _files.newCapturePath('pageface_${newId()}');
     // A passport's photo is small on the open booklet: 5 % of its width.
     final detector = FaceDetector(options: FaceDetectorOptions(minFaceSize: 0.05));
     try {
-      await _processor.render(
-        original,
-        edits.copyWith(filter: FilterType.original, brightness: 0, contrast: 0),
-        size: RenderSize.probe,
-        outputPath: small,
-        jpegQuality: 85,
-      );
-      final size = await _processor.imageSize(small);
-      final faces = await detector.processImage(InputImage.fromFilePath(small));
+      // The header only (R2-16 §2a: no job on the heavy worker).
+      final size = pipe.jpegSize(imagePath) ?? await _processor.imageSize(imagePath);
+      final faces = await detector.processImage(InputImage.fromFilePath(imagePath));
       if (faces.isEmpty || size.width <= 0 || size.height <= 0) return null;
       final r = faces.map((f) => f.boundingBox).reduce((a, b) => a.width * a.height >= b.width * b.height ? a : b);
       return r.width * r.height / (size.width * size.height);
@@ -48,7 +42,6 @@ class MlKitFaceLocator implements FaceLocator {
       return null;
     } finally {
       await detector.close().catchError((_) {});
-      _files.deleteFile(small).ignore();
     }
   }
 

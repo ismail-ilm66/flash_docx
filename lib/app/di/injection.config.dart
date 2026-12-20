@@ -245,6 +245,7 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i855.ImageFormatService>(),
         gh<_i1001.DetectTestFiles>(),
         gh<_i977.FaceLocator>(),
+        gh<_i448.IsolateRunner>(),
       ),
     );
     gh.lazySingleton<_i1001.DetectTestFiles>(

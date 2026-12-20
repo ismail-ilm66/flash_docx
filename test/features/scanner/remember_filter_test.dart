@@ -23,7 +23,7 @@ class _Faces implements FaceLocator {
   @override
   Future<List<double>?> faceBox(String photoPath) async => null;
   @override
-  Future<double?> faceShareOnPage(String original, PageEdits edits) async => share;
+  Future<double?> faceShareOnImage(String imagePath) async => share;
 }
 
 class _Paths extends PathProviderPlatform with MockPlatformInterfaceMixin {
@@ -106,11 +106,12 @@ void main() {
     expect(prefs.defaultFilter, FilterType.bwPrint.name, reason: 'Settings shows the documents one');
   });
 
-  test('R2-10 B: a face on a Document page opens it on ID colour, not Auto', () async {
-    expect(await newPage(ScanMode.document, using: withFace(0.03)), FilterType.idColor);
-    expect(await newPage(ScanMode.document, using: withFace(0.004)), FilterType.auto, reason: 'under 1 % of the page');
-    expect(await newPage(ScanMode.document, using: withFace(null)), FilterType.auto);
-    await prefs.rememberFilter(card: false, filter: FilterType.grayscale.name);
-    expect(await newPage(ScanMode.document, using: withFace(0.03)), FilterType.grayscale, reason: 'only instead of Auto');
+  test('R2-16 §2a: no face check before Adjust edges; faceOnPage finds one at 1 % or more', () async {
+    // The import no longer waits for a face check (R2-10 B moved to Enhance).
+    expect(await newPage(ScanMode.document, using: withFace(0.03)), FilterType.auto);
+    final crop = p.join(tmp.path, 'crop.jpg');
+    expect(await withFace(0.03).faceOnPage('page1', crop), isTrue);
+    expect(await withFace(0.004).faceOnPage('page1', crop), isFalse, reason: 'under 1 % of the page');
+    expect(await withFace(null).faceOnPage('page1', crop), isFalse);
   });
 }

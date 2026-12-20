@@ -21,6 +21,7 @@ import 'package:flash_dox/features/editor/domain/entities/render_size.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/editor/domain/snap_guide.dart';
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
+import 'package:flash_dox/features/photo/domain/face_locator.dart';
 import 'package:flash_dox/features/scanner/data/draft_service.dart';
 import 'package:flash_dox/features/scanner/domain/entities/capture_meta.dart';
 import 'package:flash_dox/features/scanner/domain/entities/scan_mode_rules.dart';
@@ -98,6 +99,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     on<EditorSnapsRequested>(_onSnapsRequested);
     on<EditorStripThumbsRequested>(_onStripThumbs, transformer: droppable());
     on<EditorFingersRequested>(_onFingersRequested);
+    on<EditorFaceFound>(_onFaceFound);
     on<EditorFingersRemoved>(_onFingersRemoved);
     on<EditorFingersChipHidden>((_, emit) => emit(state.copyWith(clearFingersUndo: true)));
     // Imports never passed the camera: their draft starts here.
@@ -754,7 +756,40 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
       if (!await _showCurrent(cur, key, emit)) return;
     }
     add(EditorFingersRequested(cur.id));
+    _checkFace(cur);
     await _prefetchNeighbours(emit);
+  }
+
+  final Set<String> _faceChecked = {};
+
+  /// R2-16 §2a: the R2-10 B face check, once per page when Enhance first
+  /// shows it, after its image is on screen: on its 600 px crop (light
+  /// worker) and ML Kit, never in the way of Adjust edges. Only a Document
+  /// page still on Auto that the user hasn't given a filter.
+  void _checkFace(ScanPage cur) {
+    if (state.args.mode != ScanMode.document || cur.edits.filter != FilterType.auto || _lookChanged.contains(cur.id)) return;
+    if (!_faceChecked.add(cur.id)) return;
+    unawaited(() async {
+      try {
+        final crop = state.quickFor(cur) ?? await _previews.quick(cur, priority: JobPriority.background);
+        if (await _prepare.faceOnPage(cur.id, crop) && !isClosed) add(EditorFaceFound(cur.id));
+      } on Object catch (err) {
+        debugPrint('[editor] face check: $err');
+      }
+    }());
+  }
+
+  void _onFaceFound(EditorFaceFound e, Emitter<PageEditorState> emit) {
+    final i = state.pages.indexWhere((p) => p.id == e.pageId);
+    if (i < 0) return;
+    final page = state.pages[i];
+    // The user picked a filter meanwhile: theirs stays.
+    if (page.edits.filter != FilterType.auto || _lookChanged.contains(page.id)) return;
+    FacePicks.pages.add(page.id);
+    final pages = [...state.pages];
+    pages[i] = page.withEdits(page.edits.copyWith(filter: FilterType.idColor));
+    emit(state.copyWith(pages: pages));
+    if (i == state.index) add(const EditorPreviewRequested());
   }
 
   /// The filtered look of [cur] (round 11i, P0-39):

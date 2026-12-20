@@ -36,6 +36,26 @@ void main() {
     expect(order, ['bg1', 'ui', 'bg2', 'bg3']);
   });
 
+  test('R2-16 §2b: import jobs go first; Enhance work waits while held', () async {
+    final r = IsolateRunner();
+    final order = <String>[];
+    final running = r.run(_slow, 50, priority: JobPriority.interactive); // keeps the worker busy
+    r.holdEnhance();
+    final jobs = [
+      r.run(_square, 2, debugLabel: 'finish', priority: JobPriority.interactive).then((_) => order.add('finish')),
+      r.run(_square, 3, debugLabel: 'cleanBase').then((_) => order.add('cleanBase')),
+      r.run(_square, 4, debugLabel: 'snap', priority: JobPriority.interactive).then((_) => order.add('snap')),
+      r.run(_square, 5, debugLabel: 'ingest').then((_) => order.add('ingest')),
+      r.run(_square, 6, debugLabel: 'import').then((_) => order.add('import')),
+    ];
+    await running;
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(order, ['ingest', 'import', 'snap'], reason: 'imports first in queue order, then other work; Enhance held');
+    r.releaseEnhance();
+    await Future.wait(jobs);
+    expect(order, ['ingest', 'import', 'snap', 'finish', 'cleanBase']);
+  });
+
   test('a cancelled job is dropped before it starts', () async {
     final r = IsolateRunner();
     final token = CancelToken();

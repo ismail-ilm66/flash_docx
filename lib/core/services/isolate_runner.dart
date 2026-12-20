@@ -198,7 +198,8 @@ class IsolateRunner {
     _busy = true;
     try {
       while (_interactive.isNotEmpty || _background.isNotEmpty) {
-        final next = _interactive.isNotEmpty ? _interactive.removeAt(0) : _background.removeAt(0);
+        final next = _takeNext();
+        if (next == null) break;
         if (next.cancel?.isCancelled ?? false) {
           next.completer.completeError(const JobCancelled());
           continue;
@@ -253,6 +254,44 @@ class IsolateRunner {
     } finally {
       _busy = false;
     }
+  }
+
+  /// R2-16 §2b: a picture's import and prepare jobs, which go before any
+  /// other waiting job, in the order queued.
+  static const importJobs = {'import', 'ingest'};
+
+  /// R2-16 §2b: Enhance work, which waits while pictures are being
+  /// imported ([holdEnhance]). Not the magnet's 'snap': Adjust edges needs it.
+  static const enhanceJobs = {'cleanBase', 'cleanLook', 'look', 'fromClean', 'finish', 'caches', 'render', 'fingers'};
+
+  int _enhanceHolds = 0;
+
+  /// R2-16 §2b: an import of several pictures is running: Enhance work
+  /// ([enhanceJobs]) doesn't start until [releaseEnhance], so every picture
+  /// reaches Adjust edges first. Counted; every hold needs its release.
+  void holdEnhance() => _enhanceHolds++;
+
+  void releaseEnhance() {
+    if (_enhanceHolds == 0) return;
+    _enhanceHolds--;
+    if (_enhanceHolds == 0) unawaited(_pump());
+  }
+
+  bool get enhanceHeld => _enhanceHolds > 0;
+
+  /// The next job to start: an import or prepare job first, then the now
+  /// lane, then the later lane; Enhance work is skipped while held. Null
+  /// when only held jobs wait.
+  _Pending? _takeNext() {
+    for (final q in [_interactive, _background]) {
+      final i = q.indexWhere((p) => importJobs.contains(p.label));
+      if (i >= 0) return q.removeAt(i);
+    }
+    for (final q in [_interactive, _background]) {
+      final i = enhanceHeld ? q.indexWhere((p) => !enhanceJobs.contains(p.label)) : (q.isEmpty ? -1 : 0);
+      if (i >= 0) return q.removeAt(i);
+    }
+    return null;
   }
 
   /// `[queue] look waited 2400 ms (1 ahead), ran 310 ms`: time spent behind

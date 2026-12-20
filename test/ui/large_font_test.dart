@@ -79,7 +79,7 @@ class _NoFace implements FaceLocator {
   Future<List<double>?> faceBox(String photoPath) async => null;
 
   @override
-  Future<double?> faceShareOnPage(String original, PageEdits edits) async => null;
+  Future<double?> faceShareOnImage(String imagePath) async => null;
 }
 
 /// Answers what the passport photo screens ask; the rest stays pending.

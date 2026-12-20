@@ -30,6 +30,12 @@ class EditorBlurryHidden extends PageEditorEvent {
   final String pageId;
 }
 
+/// R2-16 §2a: a face was found on the page with [pageId] (Enhance).
+class EditorFaceFound extends PageEditorEvent {
+  const EditorFaceFound(this.pageId);
+  final String pageId;
+}
+
 /// Round 11, P1-11: look for fingers on the page with [pageId] (Enhance).
 class EditorFingersRequested extends PageEditorEvent {
   const EditorFingersRequested(this.pageId);
