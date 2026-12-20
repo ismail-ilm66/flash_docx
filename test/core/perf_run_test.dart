@@ -51,4 +51,13 @@ void main() {
       expect(PerfLog.lastRun.value, isNull);
     });
   });
+
+  test('R2-16 §3: sub-step times of a job, summed per name, then cleared', () {
+    PerfLog.takeParts();
+    PerfLog.part('bg', 120);
+    PerfLog.part('fill', 15);
+    PerfLog.part('bg', 30);
+    expect(PerfLog.takeParts(), 'bg:150,fill:15');
+    expect(PerfLog.takeParts(), isNull);
+  });
 }

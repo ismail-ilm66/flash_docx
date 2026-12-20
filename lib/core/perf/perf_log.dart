@@ -37,6 +37,24 @@ abstract final class PerfLog {
     _isolate = isolate;
   }
 
+  static final _parts = <String, int>{};
+
+  /// R2-16 §3: [ms] spent in the sub-step [name] of the job running in this
+  /// worker (summed when it runs more than once), sent back with the job
+  /// and logged as `parts=name:ms,…` on its line.
+  static void part(String name, int ms) {
+    if (!enabled) return;
+    _parts[name] = (_parts[name] ?? 0) + ms;
+  }
+
+  /// The sub-step times so far as `name:ms,…` (null when none), cleared.
+  static String? takeParts() {
+    if (_parts.isEmpty) return null;
+    final s = [for (final e in _parts.entries) '${e.key}:${e.value}'].join(',');
+    _parts.clear();
+    return s;
+  }
+
   /// The last step logged in this isolate (for the `FD-UI` lines).
   static String lastStep = '-';
 

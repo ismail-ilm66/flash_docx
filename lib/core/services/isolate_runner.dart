@@ -230,7 +230,7 @@ class IsolateRunner {
           final w = await _ensureWorker();
           final ran = Stopwatch()..start();
           final result = await w.run<Object?>(next.job, abortPath: abortPath);
-          _log(next, waited, ran.elapsedMilliseconds);
+          _log(next, waited, ran.elapsedMilliseconds, parts: w.lastParts);
           next.completer.complete(result);
         } on JobAborted catch (e) {
           PerfLog.tagged('PAGE', {
@@ -296,7 +296,7 @@ class IsolateRunner {
 
   /// `[queue] look waited 2400 ms (1 ahead), ran 310 ms`: time spent behind
   /// other jobs vs on the worker. Dev and profile builds only.
-  void _log(_Pending job, int waited, int ran, {String? lane}) {
+  void _log(_Pending job, int waited, int ran, {String? lane, String? parts}) {
     // Round 11c, section 0: every worker job in the [FD-PERF] log, by the
     // step it is in the scan flow.
     PerfLog.step(
@@ -304,7 +304,8 @@ class IsolateRunner {
       ran,
       page: PerfLog.pageNumber(job.pageId),
       output: 'waited ${waited}ms ${lane ?? (job.priority == JobPriority.interactive ? 'now' : 'later')}'
-          '${PerfLog.pageSource(job.pageId) == null ? '' : ' source=${PerfLog.pageSource(job.pageId)}'}',
+          '${PerfLog.pageSource(job.pageId) == null ? '' : ' source=${PerfLog.pageSource(job.pageId)}'}'
+          '${parts == null ? '' : ' parts=$parts'}',
       isolate: 'worker',
     );
     if (kReleaseMode) return;
@@ -394,11 +395,14 @@ class _Request {
 }
 
 class _Response {
-  _Response(this.id, this.result, this.error, this.stack);
+  _Response(this.id, this.result, this.error, this.stack, [this.parts]);
   final int id;
   final Object? result;
   final Object? error;
   final String? stack;
+
+  /// R2-16 §3: the job's sub-step times ([PerfLog.takeParts]).
+  final String? parts;
 }
 
 class _Worker {
@@ -444,6 +448,10 @@ class _Worker {
     return worker;
   }
 
+  /// The sub-step times of the last job that finished (jobs run one at a
+  /// time per worker).
+  String? lastParts;
+
   Future<R> run<R>(_Job<dynamic, R> job, {String? abortPath}) {
     if (dead) return Future.error(StateError('worker is dead'));
     final id = _nextId++;
@@ -456,6 +464,7 @@ class _Worker {
   void _complete(_Response r) {
     final c = _pending.remove(r.id);
     if (c == null) return;
+    lastParts = r.parts;
     if (r.error != null) {
       c.completeError(r.error!, r.stack == null ? null : StackTrace.fromString(r.stack!));
     } else {
@@ -491,9 +500,10 @@ Future<void> _workerMain((SendPort, void Function()?, String?, Map<String, bool>
   await for (final msg in inbox) {
     if (msg is! _Request) continue;
     JobAbort.path = msg.abortPath;
+    PerfLog.takeParts();
     try {
       final result = await msg.job();
-      replyTo.send(_Response(msg.id, result, null, null));
+      replyTo.send(_Response(msg.id, result, null, null, PerfLog.takeParts()));
     } on JobAborted catch (e) {
       replyTo.send(_Response(msg.id, null, e, null));
     } catch (e, s) {

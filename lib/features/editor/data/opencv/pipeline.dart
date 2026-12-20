@@ -2128,7 +2128,20 @@ const double kFingerMaxArea = 0.10;
 /// R2-10 C: a finger reaches at least this × its contact width into the page.
 const double kFingerMinPoke = 0.3;
 
-cv.Mat? findFingers(cv.Mat page) {
+/// R2-16 §3: times [f] as the sub-step [name] of the worker job
+/// ([PerfLog.part]; logged as `parts=` on its line).
+T _part<T>(String name, T Function() f) {
+  final sw = Stopwatch()..start();
+  try {
+    return f();
+  } finally {
+    PerfLog.part(name, sw.elapsedMilliseconds);
+  }
+}
+
+cv.Mat? findFingers(cv.Mat page) => _part('fingers', () => _findFingers(page));
+
+cv.Mat? _findFingers(cv.Mat page) {
   final hFull = page.rows;
   final wFull = page.cols;
   final s = math.min(1.0, 1000.0 / math.max(hFull, wFull));
@@ -2574,7 +2587,9 @@ double _median(Float32List v) {
 /// 1/4 size is enough. Strength follows the measured noise,
 /// `clamp(σ × 0.8, minH, maxH)`, and a clean, well-lit photo (σ < 1.5) is
 /// returned as is (a copy: callers dispose it).
-cv.Mat denoise(cv.Mat bgr, {double minH = 3.0, double maxH = 6.0}) {
+cv.Mat denoise(cv.Mat bgr, {double minH = 3.0, double maxH = 6.0}) => _part('denoise', () => _denoise(bgr, minH: minH, maxH: maxH));
+
+cv.Mat _denoise(cv.Mat bgr, {double minH = 3.0, double maxH = 6.0}) {
   final sigma = estimateNoise(bgr);
   if (sigma < 1.5) return bgr.clone();
   final strength = (sigma * 0.8).clamp(minH, maxH);
@@ -2888,7 +2903,9 @@ cv.Mat flattenPage(cv.Mat dn, {String? cacheKey}) => _flatten(dn, cacheKey: cach
 ///
 /// Round 12: also the outline bands of big, hard shadows at 500 px (the
 /// reference's `_LAST_SHADOW_EDGES`), or null; the caller owns both Mats.
-(cv.Mat, cv.Mat?) paperBackground(cv.Mat f, {String? cacheKey}) {
+(cv.Mat, cv.Mat?) paperBackground(cv.Mat f, {String? cacheKey}) => _part('bg', () => _paperBackground(f, cacheKey: cacheKey));
+
+(cv.Mat, cv.Mat?) _paperBackground(cv.Mat f, {String? cacheKey}) {
   final h = f.rows;
   final w = f.cols;
   final cached = cacheKey == null ? null : _paperBgCache.remove(cacheKey);
@@ -3286,7 +3303,10 @@ cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protec
 /// (0..100) in; a new Mat out, or [l] itself when [strength] is 0.
 /// R2-03: the grain rule skips letter strokes ([protect] >= 0.5, from
 /// [strokeProtection]); rule 2 is unchanged.
-cv.Mat despeckleL(cv.Mat l, double strength, cv.Mat chroma, {Float32List? protect}) {
+cv.Mat despeckleL(cv.Mat l, double strength, cv.Mat chroma, {Float32List? protect}) =>
+    _part('despeckle', () => _despeckleL(l, strength, chroma, protect: protect));
+
+cv.Mat _despeckleL(cv.Mat l, double strength, cv.Mat chroma, {Float32List? protect}) {
   if (strength <= 0) return l;
   final h = l.rows;
   final w = l.cols;
@@ -3394,7 +3414,10 @@ cv.Mat _matOf(Float32List v, int h, int w) => cv.Mat.fromList(h, w, cv.MatType.C
 /// Statistics come from a ≤ 1000 px sample; the curve runs at full size.
 /// R2-03: letter strokes are whitened less ([strokeProtection]); their map
 /// comes back as `protect` for [despeckleL].
-({cv.Mat l, cv.Mat? chroma, double strength, Float32List? protect}) whitenPaper(cv.Mat l, cv.Mat a, cv.Mat b) {
+({cv.Mat l, cv.Mat? chroma, double strength, Float32List? protect}) whitenPaper(cv.Mat l, cv.Mat a, cv.Mat b) =>
+    _part('whiten', () => _whitenPaper(l, a, b));
+
+({cv.Mat l, cv.Mat? chroma, double strength, Float32List? protect}) _whitenPaper(cv.Mat l, cv.Mat a, cv.Mat b) {
   final chroma = cv.magnitude(a, b);
   // Round 11c: statistics on every 4th row and column.
   final ls = _subF(l);
@@ -3591,7 +3614,9 @@ const double _inkAreaGrow = 0.005;
 /// colour areas ([areas], the 500 px mask) are left out. On the owner's
 /// workbook photos a black outline and the crayon touching it made one
 /// stroke, and the outlines were recoloured.
-cv.Mat inkColourLift(cv.Mat bgr, {cv.Mat? areas}) {
+cv.Mat inkColourLift(cv.Mat bgr, {cv.Mat? areas}) => _part('ink', () => _inkColourLift(bgr, areas: areas));
+
+cv.Mat _inkColourLift(cv.Mat bgr, {cv.Mat? areas}) {
   final h = bgr.rows;
   final w = bgr.cols;
   final unit = bgr.convertTo(cv.MatType.CV_32FC3, alpha: 1 / 255);
@@ -3734,7 +3759,9 @@ const double kCpRegionMax = 0.30;
 /// enclosed by dark lines (a drawing's outline) whose average colour
 /// distance is > 5: light crayon leaves paper between its strokes, so pixel
 /// by pixel it looks like paper.
-cv.Mat colourAreas(cv.Mat small) {
+cv.Mat colourAreas(cv.Mat small) => _part('colour', () => _colourAreas(small));
+
+cv.Mat _colourAreas(cv.Mat small) {
   final h = small.rows;
   final w = small.cols;
   final n = h * w;
@@ -3855,7 +3882,10 @@ cv.Mat colourAreas(cv.Mat small) {
 /// (blur(img · valid) / blur(valid)) at growing sizes, so big holes are filled
 /// from further away. Smooth, like the background itself, and ~50× faster
 /// than `inpaint`. Pixels with nothing valid nearby get the mean of the rest.
-cv.Mat _fillFromAround(cv.Mat img, cv.Mat hole) {
+/// R2-16 §3: the two largest blurs at quarter size (not in the reference).
+cv.Mat _fillFromAround(cv.Mat img, cv.Mat hole) => _part('fill', () => _fillFromAroundBody(img, hole));
+
+cv.Mat _fillFromAroundBody(cv.Mat img, cv.Mat hole) {
   final h = img.rows;
   final w = img.cols;
   final n = h * w;
@@ -3880,10 +3910,22 @@ cv.Mat _fillFromAround(cv.Mat img, cv.Mat hole) {
       left++;
     }
   }
+  // R2-16 §3: σ 50 and σ 120 (very large kernels at 500 px) run on a
+  // quarter-size copy and are scaled back up; the result is smooth anyway.
+  cv.Mat blurred(cv.Mat m, double sigma) {
+    if (sigma < 50 || w < 8 || h < 8) return cv.gaussianBlur(m, (0, 0), sigma);
+    final small = cv.resize(m, (w ~/ 4, h ~/ 4), interpolation: cv.INTER_AREA);
+    final b = cv.gaussianBlur(small, (0, 0), sigma / 4);
+    small.dispose();
+    final up = cv.resize(b, (w, h), interpolation: cv.INTER_LINEAR);
+    b.dispose();
+    return up;
+  }
+
   for (final sigma in const [8.0, 20.0, 50.0, 120.0]) {
     if (left == 0) break;
-    final numM = cv.gaussianBlur(masked, (0, 0), sigma);
-    final denM = cv.gaussianBlur(validM, (0, 0), sigma);
+    final numM = blurred(masked, sigma);
+    final denM = blurred(validM, sigma);
     final num = _floats3(numM);
     final den = _floats(denM);
     numM.dispose();
@@ -3979,7 +4021,10 @@ cv.Mat _fillFromAround(cv.Mat img, cv.Mat hole) {
 /// is multiplied by 1 − keep, keep a smoothstep of the colour distance
 /// from the paper tint (4 → 9), and 1 inside a colour area ([areas], soft
 /// edge), so the paper between crayon strokes stays as it is.
-({cv.Mat l, cv.Mat? chroma, double strength, Float32List? protect}) whitenPaperColour(cv.Mat l, cv.Mat a, cv.Mat b, cv.Mat? areas) {
+({cv.Mat l, cv.Mat? chroma, double strength, Float32List? protect}) whitenPaperColour(cv.Mat l, cv.Mat a, cv.Mat b, cv.Mat? areas) =>
+    _part('whiten', () => _whitenPaperColour(l, a, b, areas));
+
+({cv.Mat l, cv.Mat? chroma, double strength, Float32List? protect}) _whitenPaperColour(cv.Mat l, cv.Mat a, cv.Mat b, cv.Mat? areas) {
   final chroma = cv.magnitude(a, b);
   final ls = _subF(l);
   final cs = _subF(chroma);
