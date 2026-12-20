@@ -156,6 +156,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adjustNext => 'Next';
 
   @override
+  String get pageImageMissing => 'Image missing';
+
+  @override
   String adjustCheckCorners(int page) {
     return 'Check the corners on page $page';
   }

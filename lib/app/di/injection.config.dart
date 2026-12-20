@@ -389,6 +389,7 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i32.CleanBaseService>(),
         gh<_i769.PreviewCache>(),
         gh<_i107.PageFinisher>(),
+        gh<_i448.IsolateRunner>(),
       ),
     );
     gh.factoryParam<_i323.OcrCubit, String, String?>(

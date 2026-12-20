@@ -408,6 +408,25 @@ void main() {
       expect(RenderPx.thumbLongEdge, 240);
     });
 
+    test('R2-16 §6: a page with no image paths gets its crop at once, as thumbnail and display image', () async {
+      when(() => proc.renderQuick(any(), any(), outputPath: any(named: 'outputPath'), priority: any(named: 'priority'))).thenAnswer((inv) async {
+        final out = inv.namedArguments[#outputPath] as String;
+        _write(out, [7]);
+        return out;
+      });
+      final written = <ScanPage>[];
+      when(() => repo.setPageCaches(any())).thenAnswer((inv) async {
+        written.add(inv.positionalArguments.single as ScanPage);
+        return const Right(true);
+      });
+      expect((page.thumbPath, page.processedPath), (null, null));
+      await service.ensureCaches(doc().copyWith(pages: [page]));
+      final first = written.first;
+      expect(FileStore.isCropStandIn(first.thumbPath), isTrue);
+      expect(first.processedPath, first.thumbPath);
+      expect(FileStore.isCropStandIn(written.last.thumbPath), isFalse, reason: 'the finished page replaces it');
+    });
+
     test('the page on screen first', () async {
       final order = <String>[];
       when(

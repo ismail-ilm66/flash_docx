@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
+import 'package:flash_dox/shared/widgets/app_icon.dart';
+import 'package:flash_dox/shared/widgets/app_icons.dart';
 import 'package:flutter/material.dart';
 
 /// Page thumbnail: white page with a hairline border inside a 2 px ring
@@ -140,9 +143,36 @@ class PageImage extends StatelessWidget {
 }
 
 /// A page whose image is still being made (round 11b, J2): white with a
-/// small ring, never a placeholder drawing.
-class _BlankPage extends StatelessWidget {
+/// small ring, never a placeholder drawing. R2-16 §6.4: the ring shows for
+/// 10 s at most; after that a "missing" mark (the image, if it comes later,
+/// replaces it).
+class _BlankPage extends StatefulWidget {
   const _BlankPage();
+
+  /// How long the ring may show.
+  static const maxRing = Duration(seconds: 10);
+
+  @override
+  State<_BlankPage> createState() => _BlankPageState();
+}
+
+class _BlankPageState extends State<_BlankPage> {
+  Timer? _timer;
+  bool _missing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(_BlankPage.maxRing, () {
+      if (mounted) setState(() => _missing = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -151,11 +181,33 @@ class _BlankPage extends StatelessWidget {
         final w = box.maxWidth;
         if (!w.isFinite || w < 16) return const SizedBox.expand();
         final d = (w * 0.28).clamp(10.0, 22.0);
+        final c = context.colors;
+        if (_missing) {
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AppIcon(AppIcons.image, size: d, color: c.muted),
+                if (w >= 120) ...[
+                  const SizedBox(height: Space.x2),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: Space.x2),
+                    child: Text(
+                      context.l10n.pageImageMissing,
+                      textAlign: TextAlign.center,
+                      style: context.text.labelSmall?.copyWith(color: c.muted),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
+        }
         return Center(
           child: SizedBox(
             width: d,
             height: d,
-            child: CircularProgressIndicator(strokeWidth: 1.6, color: context.colors.accent),
+            child: CircularProgressIndicator(strokeWidth: 1.6, color: c.accent),
           ),
         );
       },

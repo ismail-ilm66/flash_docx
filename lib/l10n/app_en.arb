@@ -59,6 +59,7 @@
   "adjustDeletePage": "Delete",
   "adjustFindingEdges": "Finding edges…",
   "adjustNext": "Next",
+  "pageImageMissing": "Image missing",
   "adjustCheckCorners": "Check the corners on page {page}",
   "@adjustCheckCorners": {
     "placeholders": {

@@ -256,6 +256,14 @@ class IsolateRunner {
     }
   }
 
+  /// R2-16 §5: completes once the heavy worker has nothing running or
+  /// waiting (checked every half second).
+  Future<void> whenIdle() async {
+    while (_busy || _interactive.isNotEmpty || _background.isNotEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+  }
+
   /// R2-16 §2b: a picture's import and prepare jobs, which go before any
   /// other waiting job, in the order queued.
   static const importJobs = {'import', 'ingest'};

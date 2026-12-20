@@ -143,8 +143,8 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
       PerfLog.step('live_ready', sw.elapsedMilliseconds, output: 'spawn + OpenCV, at app start', isolate: 'main');
     }).ignore();
     // Round 10, P0-3: display images missing from older documents are made
-    // in the background, once Home has settled.
-    Future<void>.delayed(const Duration(seconds: 1), () => getIt<PageRenderService>().ensureAllCaches()).catchError((Object e) {
+    // in the background, once Home has settled (R2-16 §5: 3 s again).
+    Future<void>.delayed(const Duration(seconds: 3), () => getIt<PageRenderService>().ensureAllCaches()).catchError((Object e) {
       debugPrint('[cache] $e');
     }).ignore();
     // Ads SDK + consent when rewarded ads are on (a no-op in v1); never

@@ -21,7 +21,7 @@ import 'package:path/path.dart' as p;
 /// from their cleaned base ([CleanBaseService]), never cleaned again.
 @lazySingleton
 class PageRenderService {
-  PageRenderService(this._processor, this._files, this._repo, this._bases, this._previews, this._finisher);
+  PageRenderService(this._processor, this._files, this._repo, this._bases, this._previews, this._finisher, [this._runner]);
 
   final ImageProcessor _processor;
   final FileStore _files;
@@ -29,6 +29,7 @@ class PageRenderService {
   final CleanBaseService _bases;
   final PreviewCache _previews;
   final PageFinisher _finisher;
+  final IsolateRunner? _runner;
 
   /// ID / passport pages are cleaned at the ID colour strength.
   static bool isCard(ScanMode m) => m == ScanMode.idCard || m == ScanMode.passport;
@@ -42,8 +43,9 @@ class PageRenderService {
   final _passes = <String, _Pass>{};
 
   /// Every page's display image and thumbnail, [first] (the page on
-  /// screen) first, then the default Share pages.
-  Future<void> ensureCaches(ScanDocument doc, {String? first}) {
+  /// screen) first, then the default Share pages. [idleOnly] (R2-16 §5, the
+  /// start-up pass): each full render waits until the heavy worker is idle.
+  Future<void> ensureCaches(ScanDocument doc, {String? first, bool idleOnly = false}) {
     final running = _passes[doc.id];
     if (running != null) {
       running.again = (doc: doc, first: first);
@@ -54,7 +56,7 @@ class PageRenderService {
       ({ScanDocument doc, String? first})? req = (doc: doc, first: first);
       try {
         while (req != null) {
-          await _ensureCachesOnce(req.doc, first: req.first);
+          await _ensureCachesOnce(req.doc, first: req.first, idleOnly: idleOnly && req.doc == doc);
           req = pass.again;
           pass.again = null;
         }
@@ -68,14 +70,25 @@ class PageRenderService {
     return pass.done.future;
   }
 
-  Future<void> _ensureCachesOnce(ScanDocument doc, {String? first}) async {
+  Future<void> _ensureCachesOnce(ScanDocument doc, {String? first, bool idleOnly = false}) async {
     final pages = [...doc.sortedPages]..sort((a, b) => (a.id == first ? 0 : 1).compareTo(b.id == first ? 0 : 1));
     final card = isCard(doc.mode);
     await _quickThumbs(pages, card: card);
+    // R2-16 §6: one page failing no longer stops the others; the first
+    // error is passed on at the end.
+    Object? error;
+    StackTrace? stack;
     for (final page in pages) {
-      await ensurePageCache(page, card: card, priority: page.id == first ? JobPriority.interactive : JobPriority.background);
+      if (idleOnly && !_hasCaches(page)) await _runner?.whenIdle();
+      try {
+        await ensurePageCache(page, card: card, priority: page.id == first ? JobPriority.interactive : JobPriority.background);
+      } on Object catch (e, s) {
+        error ??= e;
+        stack ??= s;
+      }
     }
-    await warmExportPages(doc);
+    if (error != null) Error.throwWithStackTrace(error, stack!);
+    await warmExportPages(doc, idleOnly: idleOnly);
   }
 
   /// Round 10, P0-3: documents whose display images are missing (made
@@ -84,6 +97,8 @@ class PageRenderService {
   /// R2-01: pages whose images went missing (Android, a failed write) get
   /// their crop as a stand-in first, for every document, so Recent never
   /// waits for another document's full render.
+  /// R2-16 §5: the quick images on the light worker first, for every
+  /// document; the full renders only while the heavy worker is idle.
   Future<void> ensureAllCaches() async {
     final docs = await _repo.watchAll().first;
     for (final doc in docs) {
@@ -93,11 +108,24 @@ class PageRenderService {
       final missing = doc.pages.any((pg) => !_hasCaches(pg));
       if (!missing) continue;
       try {
-        await ensureCaches(doc);
+        await ensureCaches(doc, idleOnly: true);
       } catch (e) {
         debugPrint('[cache] ${doc.id}: $e');
       }
     }
+  }
+
+  /// R2-16 §6: `[FD-CACHE] doc=… page=… step=quick|finish|copy fail=…` for
+  /// every failure, and `ok ms=…` when an image was made.
+  static void _logCache(ScanPage page, String step, {String? fail, Object? error, int? ms}) {
+    PerfLog.tagged('CACHE', {
+      'doc': PerfLog.shortId(page.documentId),
+      'page': PerfLog.shortId(page.id),
+      'step': step,
+      if (fail != null) 'fail': fail else 'ok': 'yes',
+      'ms': ms,
+      if (error != null) 'msg': error.toString().replaceAll(RegExp(r'\s+'), ' '),
+    });
   }
 
   /// [p]'s display image and thumbnail for its look, by name (round 11h).
@@ -128,7 +156,7 @@ class PageRenderService {
   /// scan, an edit or a relaunch then only builds the PDF. Documents only
   /// (ID card / passport exports render the card instead). Round 11h: the
   /// page's finished result, copied (it was made with the viewer's image).
-  Future<void> warmExportPages(ScanDocument doc) async {
+  Future<void> warmExportPages(ScanDocument doc, {bool idleOnly = false}) async {
     if (doc.mode != ScanMode.document) return;
     final spec = _finisher.spec;
     for (final page in doc.sortedPages) {
@@ -141,6 +169,7 @@ class PageRenderService {
         jpegQuality: spec.quality,
       );
       if (File(out).existsSync() || _warming.containsKey(out)) continue;
+      if (idleOnly) await _runner?.whenIdle();
       final cancel = CancelToken();
       final done = Completer<void>();
       _warming[out] = (cancel: cancel, done: done.future);
@@ -199,9 +228,32 @@ class PageRenderService {
     final paths = _cachePaths(page);
     // (The callback must not return the removed future: it would wait for
     // itself.)
-    return _cacheJobs[paths.processed] ??= _makeCaches(page, paths, card: card, priority: priority).whenComplete(() {
+    return _cacheJobs[paths.processed] ??= _makeCachesLogged(page, paths, card: card, priority: priority).whenComplete(() {
       _cacheJobs.remove(paths.processed);
     });
+  }
+
+  /// [_makeCaches], with an `[FD-CACHE]` line for its result (R2-16 §6:
+  /// the error used to reach only `debugPrint`).
+  Future<ScanPage> _makeCachesLogged(
+    ScanPage page,
+    ({String processed, String thumb}) paths, {
+    required bool card,
+    required JobPriority priority,
+  }) async {
+    final sw = Stopwatch()..start();
+    final step = PageFinisher.covers(page.edits) ? 'finish' : 'copy';
+    try {
+      final r = await _makeCaches(page, paths, card: card, priority: priority);
+      _logCache(page, step, ms: sw.elapsedMilliseconds);
+      return r;
+    } on JobCancelled catch (e) {
+      _logCache(page, step, fail: 'cancelled', error: e, ms: sw.elapsedMilliseconds);
+      rethrow;
+    } on Object catch (e) {
+      _logCache(page, step, fail: File(page.originalPath).existsSync() ? 'error' : 'original_missing', error: e, ms: sw.elapsedMilliseconds);
+      rethrow;
+    }
   }
 
   Future<ScanPage> _makeCaches(
@@ -255,13 +307,22 @@ class PageRenderService {
   /// R2-01: a saved page whose images are gone shows its crop meanwhile
   /// (600 px, the light worker), never a spinner; its display image is
   /// then made again in the background.
+  ///
+  /// R2-16 §5/§6: every page with no image gets its crop the way the
+  /// editor draws it (`renderQuick` from the work copy, else the original,
+  /// on the light worker), as thumbnail and, when that is missing too, as
+  /// display image: a new document's cover at once, and old pages whose
+  /// paths are null as well as those whose files are gone. With no
+  /// original either, any image of the page left in the document's folder.
   Future<void> _quickThumbs(List<ScanPage> pages, {required bool card}) async {
     for (final page in pages) {
       final thumb = page.thumbPath;
       if (thumb != null && File(thumb).existsSync()) continue;
+      final sw = Stopwatch()..start();
       try {
         var out = _cachePaths(page).thumb;
         var processed = page.processedPath;
+        if (processed != null && !File(processed).existsSync()) processed = null;
         if (!File(out).existsSync()) {
           final finished = _finisher.ready(page)?.thumb;
           final look = _files.lookPath(page.id, page.originalPath, page.edits);
@@ -271,23 +332,48 @@ class PageRenderService {
             await File(finished).copy(out);
           } else if (shown != null) {
             await _thumbFrom(shown, out, page);
-          } else if (_lost(page) && File(page.originalPath).existsSync()) {
+          } else if (File(page.originalPath).existsSync()) {
             out = _files.cropStandInPath(page.documentId, page.id);
             if (!File(out).existsSync()) {
               await File(out).parent.create(recursive: true);
-              await _processor.renderQuick(page.originalPath, page.edits, outputPath: out);
+              final work = _files.basePreviewPath(page.id, page.originalPath);
+              await _processor.renderQuick(File(work).existsSync() ? work : page.originalPath, page.edits, outputPath: out);
             }
-            // A display image that is gone too stops being shown.
-            if (processed != null && !File(processed).existsSync()) processed = null;
+            processed ??= out;
+            _logCache(page, 'quick', ms: sw.elapsedMilliseconds);
           } else {
-            continue;
+            final left = _leftoverImage(page);
+            if (left == null) {
+              _logCache(page, 'quick', fail: 'original_missing', error: 'no image of the page left');
+              continue;
+            }
+            out = left;
+            processed ??= left;
+            _logCache(page, 'quick', fail: 'original_missing', error: 'shown: ${p.basename(left)}');
           }
         }
         await _repo.setPageCaches(page.copyWith(thumbPath: out, processedPath: processed));
       } on Object catch (e) {
-        debugPrint('[cache] quick thumb ${page.id}: $e');
+        _logCache(page, 'quick', fail: e is JobCancelled ? 'cancelled' : 'error', error: e, ms: sw.elapsedMilliseconds);
       }
     }
+  }
+
+  /// R2-16 §6.3: the newest image of [page] still in its document's folder
+  /// (`processed/`, `thumb/`, `export/`), or null.
+  String? _leftoverImage(ScanPage page) {
+    File? best;
+    for (final sub in const ['processed', 'export', 'thumb']) {
+      final dir = Directory(p.join(_files.docDir(page.documentId).path, sub));
+      if (!dir.existsSync()) continue;
+      for (final f in dir.listSync().whereType<File>()) {
+        final name = p.basename(f.path);
+        if (!name.startsWith(page.id) || !name.endsWith('.jpg') || name.contains('.part') || name.contains('.warm')) continue;
+        if (best == null || f.lastModifiedSync().isAfter(best.lastModifiedSync())) best = f;
+      }
+      if (best != null) return best.path;
+    }
+    return null;
   }
 
   /// The thumbnail from an already filtered page image: decoded at a

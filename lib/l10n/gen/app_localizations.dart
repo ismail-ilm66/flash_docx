@@ -364,6 +364,12 @@ abstract class AppLocalizations {
   /// **'Next'**
   String get adjustNext;
 
+  /// No description provided for @pageImageMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Image missing'**
+  String get pageImageMissing;
+
   /// No description provided for @adjustCheckCorners.
   ///
   /// In en, this message translates to:
