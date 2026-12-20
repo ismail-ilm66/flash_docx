@@ -1142,6 +1142,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get testPanelTitle => 'Test build';
 
   @override
+  String get testWriteLogs => 'Write logs';
+
+  @override
+  String get testWriteLogsBody =>
+      'Off by default. Turn on before testing, then share the log below.';
+
+  @override
   String get testLiveOutline => 'Live outline';
 
   @override

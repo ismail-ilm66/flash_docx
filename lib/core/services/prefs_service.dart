@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -23,6 +24,7 @@ class PrefsService {
   static const _shareMoreOpen = 'share_more_open';
   static const _detectTestFiles = 'detect_test_files';
   static const _saveLiveFrames = 'save_live_frames';
+  static const _perfLog = 'perf_log_on';
   static const _exportFooter = 'export_footer';
   static const _photoBackground = 'photo_background';
   static const _autoCapture = 'camera_auto_capture';
@@ -66,6 +68,12 @@ class PrefsService {
   /// R2-13: the hidden "Save live frame" switch (same sheet). Off by default.
   bool get saveLiveFrames => _prefs.getBool(_saveLiveFrames) ?? false;
   Future<void> setSaveLiveFrames(bool on) => _prefs.setBool(_saveLiveFrames, on);
+
+  /// The test panel's "Write logs" switch (Settings → long-press the
+  /// version; debug, profile and test builds). Off by default in the test
+  /// build, so nothing is logged until the tester turns it on.
+  bool get perfLog => _prefs.getBool(_perfLog) ?? !kReleaseMode;
+  Future<void> setPerfLog(bool on) => _prefs.setBool(_perfLog, on);
 
   bool get flashOn => _prefs.getBool(_flashOn) ?? false;
   Future<void> setFlashOn(bool v) => _prefs.setBool(_flashOn, v);

@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flash_dox/app/app.dart';
 import 'package:flash_dox/app/di/injection.dart';
 import 'package:flash_dox/app/flavor.dart';
+import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/perf/ui_watch.dart';
 import 'package:flash_dox/core/services/firebase_services.dart';
+import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -37,6 +39,7 @@ Future<void> bootstrap(Flavor flavor) async {
   };
 
   await configureDependencies();
+  PerfLog.on = getIt<PrefsService>().perfLog;
 
   // Round 11k, P0-43: freezes in the [FD-PERF] log (test build).
   UiWatch.install();

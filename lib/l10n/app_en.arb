@@ -596,6 +596,8 @@
   "viewerInsertAfter": "Insert after this page",
   "viewerMove": "Move",
   "testPanelTitle": "Test build",
+  "testWriteLogs": "Write logs",
+  "testWriteLogsBody": "Off by default. Turn on before testing, then share the log below.",
   "testLiveOutline": "Live outline",
   "testBentPages": "Bent-page flattening",
   "testFingers": "Finger detection",

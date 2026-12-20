@@ -20,7 +20,7 @@ abstract final class UiWatch {
   static final _beat = Stopwatch();
 
   static void install() {
-    if (!PerfLog.enabled) return;
+    if (!PerfLog.available) return;
     SchedulerBinding.instance.addTimingsCallback(_onTimings);
     _beat.start();
     Timer.periodic(const Duration(milliseconds: 100), (_) {

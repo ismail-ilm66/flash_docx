@@ -382,7 +382,8 @@ class _Row extends StatelessWidget {
 
 /// Round 11c, section 0 and C2: the [FD-PERF] log and the four feature
 /// switches for timing runs on the test phone. Never in a normal release
-/// build ([PerfLog.enabled]).
+/// build ([PerfLog.available]). The log itself is off in the test build until
+/// "Write logs" is turned on there.
 /// The version line. Round 11c (section 0, C2): long-press for the test
 /// panel (debug, profile and test builds only). R2-08 e: 7 taps for the
 /// "Save detection test files" switch (every build; off by default).
@@ -411,7 +412,7 @@ class _VersionLabelState extends State<_VersionLabel> {
   @override
   Widget build(BuildContext context) => GestureDetector(
     onTap: _tap,
-    onLongPress: PerfLog.enabled ? () => _TestPanel.show(context) : null,
+    onLongPress: PerfLog.available ? () => _TestPanel.show(context) : null,
     child: Text(
       context.l10n.settingsVersion(widget.version),
       style: context.text.bodySmall?.copyWith(color: context.colors.muted),
@@ -495,6 +496,16 @@ class _TestPanelState extends State<_TestPanel> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Nothing is logged until this is on (test build).
+          SwitchListTile(
+            title: Text(l.testWriteLogs),
+            subtitle: Text(l.testWriteLogsBody),
+            value: PerfLog.on,
+            onChanged: (v) {
+              getIt<PrefsService>().setPerfLog(v).ignore();
+              _set(() => PerfLog.on = v);
+            },
+          ),
           toggle(l.testLiveOutline, DebugSwitches.liveOutline, (v) => DebugSwitches.liveOutline = v),
           toggle(l.testBentPages, DebugSwitches.bentPages, (v) => DebugSwitches.bentPages = v),
           toggle(l.testFingers, DebugSwitches.fingers, (v) => DebugSwitches.fingers = v),

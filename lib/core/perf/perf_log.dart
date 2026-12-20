@@ -8,15 +8,23 @@ import 'package:flutter/foundation.dart';
 ///     [FD-PERF] page=3 step=detect ms=412 in=1000x750 out=4pts isolate=worker
 ///
 /// printed and appended to a file in app storage (Settings → About →
-/// long-press the version → "Share performance log"). On in debug and
-/// profile builds and in a release build made with
-/// `--dart-define=FD_TEST=true` (the test build); a normal release build
-/// writes nothing.
+/// long-press the version → "Share performance log"). Can be switched on
+/// in debug and profile builds and in a release build made with
+/// `--dart-define=FD_TEST=true` (the test build): on by default in debug
+/// and profile, off in the test build until "Write logs" is turned on in
+/// that panel. A normal release build writes nothing.
 abstract final class PerfLog {
   static const bool _testBuild = bool.fromEnvironment('FD_TEST');
 
-  /// Whether lines are written (and the test switches are shown).
-  static bool get enabled => !kReleaseMode || _testBuild;
+  /// Whether the test panel (and its "Write logs" switch) can be opened.
+  static bool get available => !kReleaseMode || _testBuild;
+
+  /// The "Write logs" switch (`PrefsService.perfLog`; the worker gets it
+  /// with the debug switches).
+  static bool on = !kReleaseMode;
+
+  /// Whether lines are written.
+  static bool get enabled => available && on;
 
   static String? _path;
   static String _isolate = 'main';

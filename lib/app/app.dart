@@ -5,8 +5,6 @@ import 'package:flash_dox/app/router/app_router.dart';
 import 'package:flash_dox/app/router/open_shortcut.dart';
 import 'package:flash_dox/app/theme/app_theme.dart';
 import 'package:flash_dox/app/update_gate.dart';
-import 'package:flash_dox/core/perf/perf_log.dart';
-import 'package:flash_dox/core/perf/perf_run_dialog.dart';
 import 'package:flash_dox/core/services/deferred_open.dart';
 import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/shortcut_service.dart';
@@ -71,14 +69,9 @@ class _FlashDoxAppState extends State<FlashDoxApp> {
           routerConfig: _router,
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          // Round 11f: a test build shows each scan's times when its PDF
-          // is ready.
-          builder: (context, child) => UpdateGate(
-            router: _router,
-            child: PerfLog.enabled
-                ? PerfRunListener(navigatorKey: rootNavigatorKey, child: child ?? const SizedBox.shrink())
-                : child ?? const SizedBox.shrink(),
-          ),
+          // The scan times are no longer shown after Share (owner, 20 Dec):
+          // they are in the test panel (long-press the version).
+          builder: (context, child) => UpdateGate(router: _router, child: child ?? const SizedBox.shrink()),
         ),
       ),
     );

@@ -2086,6 +2086,18 @@ abstract class AppLocalizations {
   /// **'Test build'**
   String get testPanelTitle;
 
+  /// No description provided for @testWriteLogs.
+  ///
+  /// In en, this message translates to:
+  /// **'Write logs'**
+  String get testWriteLogs;
+
+  /// No description provided for @testWriteLogsBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Off by default. Turn on before testing, then share the log below.'**
+  String get testWriteLogsBody;
+
   /// No description provided for @testLiveOutline.
   ///
   /// In en, this message translates to:
