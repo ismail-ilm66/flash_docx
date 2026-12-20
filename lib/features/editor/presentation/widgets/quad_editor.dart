@@ -234,7 +234,7 @@ class _QuadEditorState extends State<QuadEditor> with SingleTickerProviderStateM
     // 6 dp, with one tick.
     final touch = _touch;
     if (a < 4 && rect != null && touch != null) {
-      final c = _snapper?.cornerOnRelease(touch);
+      final c = _snapper?.cornerOnRelease(touch, quad: [for (final p in widget.quad.points) _toScreen(p, rect)], corner: a);
       if (c != null) {
         widget.onCornerMoved(a, _toNorm(c, rect));
         _onSnap();

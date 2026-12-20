@@ -13,13 +13,18 @@ import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/job_abort.dart';
 import 'package:flash_dox/core/utils/exif_orientation.dart';
+import 'package:flash_dox/core/utils/jpeg_size.dart';
 import 'package:flash_dox/core/utils/step_timer.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
+import 'package:flash_dox/features/editor/domain/quad_shape.dart';
 import 'package:flash_dox/features/export/domain/entities/page_footer.dart';
 import 'package:flash_dox/features/photo/domain/person_masker.dart' show personMaxCover, personMinCover;
 import 'package:flash_dox/features/scanner/domain/entities/capture_meta.dart';
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:opencv_dart/opencv.dart' as cv;
+
+export 'package:flash_dox/core/utils/jpeg_size.dart' show jpegSize;
+export 'package:flash_dox/features/editor/domain/quad_shape.dart' show cropSaneOn, quadSane, quadSaneOn;
 
 part 'detect_v2.dart';
 
@@ -354,53 +359,6 @@ cv.Mat readUprightForCrop(String path, Quad? crop, int outLongEdge) {
     }
   }
   return readUpright(path, flags: flags);
-}
-
-/// Pixel size from a JPEG's SOF header without decoding, or null if the file
-/// isn't a JPEG or the header can't be found in the first 1 MB.
-({int width, int height})? jpegSize(String path) {
-  RandomAccessFile? f;
-  try {
-    f = File(path).openSync();
-    final bytes = f.readSync(1 << 20);
-    if (bytes.length < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8) return null;
-    var i = 2;
-    while (i + 9 < bytes.length) {
-      if (bytes[i] != 0xFF) {
-        i++;
-        continue;
-      }
-      final marker = bytes[i + 1];
-      if (marker == 0xFF) {
-        i++;
-        continue;
-      }
-      // Standalone markers have no length.
-      if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD9)) {
-        i += 2;
-        continue;
-      }
-      final len = (bytes[i + 2] << 8) | bytes[i + 3];
-      final isSof =
-          marker >= 0xC0 &&
-          marker <= 0xCF &&
-          marker != 0xC4 &&
-          marker != 0xC8 &&
-          marker != 0xCC;
-      if (isSof) {
-        final h = (bytes[i + 5] << 8) | bytes[i + 6];
-        final w = (bytes[i + 7] << 8) | bytes[i + 8];
-        return (width: w, height: h);
-      }
-      if (marker == 0xDA) return null; // start of scan, no SOF seen
-      i += 2 + len;
-    }
-    return null;
-  } catch (_) {
-    return null;
-  } finally {
-    f?.closeSync();
-  }
 }
 
 /// Returns a copy downscaled so the long edge is at most [longEdge], using
@@ -1276,39 +1234,6 @@ List<XY> orderCorners(List<XY> pts) {
   }
   return [for (var i = 0; i < sorted.length; i++) sorted[(first + i) % sorted.length]];
 }
-
-/// R2-08 a: the one shape check for every quad (TL, TR, BR, BL, in pixels
-/// of a [w] × [h] photo) from every strategy, before it is scored and
-/// again before it is returned: 4 different points, convex, every side at
-/// least 18 % of the photo's short side, every corner between 55° and
-/// 125°, and at least 15 % of the photo.
-bool quadSane(List<XY> q, double w, double h) {
-  if (q.length != 4) return false;
-  final minSide = 0.18 * math.min(w, h);
-  for (var i = 0; i < 4; i++) {
-    final a = q[i];
-    final b = q[(i + 1) % 4];
-    if (math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)) < minSide) return false;
-  }
-  if (!_isConvex(q)) return false;
-  for (var i = 0; i < 4; i++) {
-    final a = q[(i + 3) % 4];
-    final b = q[i];
-    final c = q[(i + 1) % 4];
-    final v1x = a.x - b.x;
-    final v1y = a.y - b.y;
-    final v2x = c.x - b.x;
-    final v2y = c.y - b.y;
-    final cos = (v1x * v2x + v1y * v2y) / (math.sqrt(v1x * v1x + v1y * v1y) * math.sqrt(v2x * v2x + v2y * v2y));
-    final deg = math.acos(cos.clamp(-1.0, 1.0)) * 180 / math.pi;
-    if (deg < 55 || deg > 125) return false;
-  }
-  return _polyArea(q).abs() >= 0.15 * w * h;
-}
-
-/// [quadSane] for a normalised quad on a [w] × [h] photo.
-bool quadSaneOn(Quad q, num w, num h) =>
-    quadSane([for (final p in q.points) (x: p.x * w, y: p.y * h)], w.toDouble(), h.toDouble());
 
 /// 1.0 = perfect rectangle, lower = more skewed.
 double cornerAnglesScore(List<XY> q) {

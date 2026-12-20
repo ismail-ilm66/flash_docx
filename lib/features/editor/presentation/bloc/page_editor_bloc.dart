@@ -10,6 +10,7 @@ import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
+import 'package:flash_dox/core/utils/jpeg_size.dart';
 import 'package:flash_dox/core/utils/step_timer.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
@@ -18,6 +19,7 @@ import 'package:flash_dox/features/editor/data/services/page_finisher.dart';
 import 'package:flash_dox/features/editor/data/services/page_render_service.dart';
 import 'package:flash_dox/features/editor/data/services/preview_cache.dart';
 import 'package:flash_dox/features/editor/domain/entities/render_size.dart';
+import 'package:flash_dox/features/editor/domain/quad_shape.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/editor/domain/snap_guide.dart';
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
@@ -173,6 +175,25 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     _draftTimer = null;
     if (popAllowed) return;
     unawaited(_drafts.save(state.args.mode, state.pages));
+  }
+
+  final Map<String, Quad> _shapeWarned = {};
+
+  /// R2-16 §4.3: the first page (index) whose crop fails the shape check
+  /// ([cropSaneOn] on its work copy's size), or null. Each crop is reported
+  /// once: Next again with the same corners goes on, so a page the user has
+  /// checked (a small receipt on a big photo) never blocks the scan.
+  int? firstBadCrop() {
+    for (final (i, p) in state.pages.indexed) {
+      final crop = p.edits.crop;
+      if (crop == null || _shapeWarned[p.id] == crop) continue;
+      final size = jpegSize(_files.basePreviewPath(p.id, p.originalPath));
+      if (size == null || cropSaneOn(crop, size.width, size.height)) continue;
+      _shapeWarned[p.id] = crop;
+      PerfLog.tagged('PAGE', {'page': i + 1, 'id': PerfLog.shortId(p.id), 'crop': 'bad_shape'});
+      return i;
+    }
+    return null;
   }
 
   /// Round 11, P0-12: Enhance opens on the first page the first time, then

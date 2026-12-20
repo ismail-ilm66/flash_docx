@@ -1,5 +1,6 @@
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/domain/crop_geometry.dart';
+import 'package:flash_dox/features/editor/domain/quad_shape.dart';
 import 'package:flash_dox/features/editor/domain/snap_guide.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -80,6 +81,31 @@ void main() {
       // Tilted ~11°: close but not parallel.
       const tilted = [Offset(100, 50), Offset(300, 50), Offset(300, 210), Offset(100, 171)];
       expect(s2.edge(tilted, 2).snapped, isFalse);
+    });
+
+    test('R2-16 §4: no snap when the snapped crop would fail the shape check', () {
+      // A long line just under the top: snapping the bottom side onto it
+      // would leave a sliver 10 dp high.
+      const near = SnapCandidates(lines: [(Pt(50 / 400, 60 / 400), Pt(350 / 400, 60 / 400))], pageCorners: [Pt(0.75, 0.25)]);
+      final s = Snapper(near, toScreen);
+      const q = [Offset(100, 50), Offset(300, 50), Offset(300, 70), Offset(100, 70)];
+      final r = s.edge(q, 2);
+      expect(r.snapped, isFalse);
+      expect(r.value, q, reason: 'the side follows the finger');
+      // A corner released by the page corner, on a crop that would be tiny.
+      const small = [Offset(250, 80), Offset(304, 104), Offset(300, 130), Offset(250, 130)];
+      expect(s.cornerOnRelease(const Offset(304, 104), quad: small, corner: 1), isNull);
+      const big = [Offset(50, 60), Offset(304, 104), Offset(300, 350), Offset(50, 350)];
+      expectOffset(s.cornerOnRelease(const Offset(304, 104), quad: big, corner: 1)!, const Offset(300, 100));
+    });
+
+    test('R2-16 §4: cropSaneOn needs every corner inside the photo ± 3 %', () {
+      const inside = Quad(tl: Pt(-0.02, 0), tr: Pt(1, 0), br: Pt(1, 1.02), bl: Pt(0, 1));
+      const outside = Quad(tl: Pt(-0.05, 0), tr: Pt(1, 0), br: Pt(1, 1), bl: Pt(0, 1));
+      const triangle = Quad(tl: Pt(0.1, 0.1), tr: Pt(0.9, 0.1), br: Pt(0.5, 0.9), bl: Pt(0.5, 0.9));
+      expect(cropSaneOn(inside, 3000, 4000), isTrue);
+      expect(cropSaneOn(outside, 3000, 4000), isFalse);
+      expect(cropSaneOn(triangle, 3000, 4000), isFalse);
     });
 
     test('R2-11: lines under 30 % of the side are ignored; the line nearest the finger wins', () {

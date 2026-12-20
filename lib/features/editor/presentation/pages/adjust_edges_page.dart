@@ -130,6 +130,14 @@ class _AdjustView extends StatelessWidget {
                   onPressed: page == null
                       ? null
                       : () {
+                          // R2-16 §4.3: a broken crop is never passed on
+                          // silently.
+                          final bad = bloc.firstBadCrop();
+                          if (bad != null) {
+                            bloc.add(EditorPageSelected(bad));
+                            context.showSnack(l.adjustCheckCorners(bad + 1));
+                            return;
+                          }
                           bloc.prepareEnhance();
                           PerfLog.begin('enhance_open');
                           PerfLog.begin('enhance_ready');

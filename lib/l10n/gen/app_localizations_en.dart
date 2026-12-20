@@ -156,6 +156,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adjustNext => 'Next';
 
   @override
+  String adjustCheckCorners(int page) {
+    return 'Check the corners on page $page';
+  }
+
+  @override
   String get enhanceTitle => 'Enhance';
 
   @override

@@ -59,6 +59,12 @@
   "adjustDeletePage": "Delete",
   "adjustFindingEdges": "Finding edges…",
   "adjustNext": "Next",
+  "adjustCheckCorners": "Check the corners on page {page}",
+  "@adjustCheckCorners": {
+    "placeholders": {
+      "page": {"type": "int"}
+    }
+  },
   "enhanceTitle": "Enhance",
   "enhanceBrightness": "Brightness",
   "enhanceContrast": "Contrast",

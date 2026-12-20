@@ -364,6 +364,12 @@ abstract class AppLocalizations {
   /// **'Next'**
   String get adjustNext;
 
+  /// No description provided for @adjustCheckCorners.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the corners on page {page}'**
+  String adjustCheckCorners(int page);
+
   /// No description provided for @enhanceTitle.
   ///
   /// In en, this message translates to:

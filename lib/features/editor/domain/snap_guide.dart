@@ -1,7 +1,8 @@
-import 'dart:ui' show Offset;
+import 'dart:ui' show Offset, Rect;
 
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/domain/crop_geometry.dart';
+import 'package:flash_dox/features/editor/domain/quad_shape.dart';
 
 /// Lines and corners found in the photo, in normalised coordinates
 /// (round 3, P1-3). Computed once when Adjust edges opens.
@@ -44,7 +45,8 @@ class SnapResult<T> {
 class Snapper {
   Snapper(SnapCandidates c, Offset Function(Pt) toScreen)
       : _lines = [for (final (a, b) in c.lines) (toScreen(a), toScreen(b))],
-        _pageCorners = [for (final p in c.pageCorners) toScreen(p)];
+        _pageCorners = [for (final p in c.pageCorners) toScreen(p)],
+        _photo = Rect.fromPoints(toScreen(const Pt(0, 0)), toScreen(const Pt(1, 1)));
 
   static const double edgeToLine = 16;
   static const double edgeMaxAngle = 10;
@@ -58,14 +60,30 @@ class Snapper {
   final List<(Offset, Offset)> _lines;
   final List<Offset> _pageCorners;
 
+  /// The photo on screen, for the shape check.
+  final Rect _photo;
+
+  /// R2-16 §4: a snap may only give a crop that passes the shape check
+  /// ([cropSaneOn]: the R2-08 a rules, every corner inside the photo ±3 %).
+  /// Otherwise there's no snap and the side follows the finger.
+  bool _sane(List<Offset> q) {
+    final w = _photo.width;
+    final h = _photo.height;
+    if (w <= 0 || h <= 0) return true;
+    final n = [for (final o in q) Pt((o.dx - _photo.left) / w, (o.dy - _photo.top) / h)];
+    return cropSaneOn(Quad(tl: n[0], tr: n[1], br: n[2], bl: n[3]), w, h);
+  }
+
   // The line the dragged side holds on to.
   (Offset, Offset)? _heldLine;
 
   void reset() => _heldLine = null;
 
   /// A released corner at [p]: the detected page corner within 6 dp, else
-  /// null (the corner stays where the finger left it).
-  Offset? cornerOnRelease(Offset p) {
+  /// null (the corner stays where the finger left it). With [quad] (the
+  /// crop on screen) and [corner] its index, only when the snapped crop
+  /// passes the shape check (R2-16 §4).
+  Offset? cornerOnRelease(Offset p, {List<Offset>? quad, int? corner}) {
     Offset? best;
     var bestD = cornerToCorner;
     for (final c in _pageCorners) {
@@ -75,6 +93,7 @@ class Snapper {
         best = c;
       }
     }
+    if (best != null && quad != null && corner != null && !_sane([...quad]..[corner] = best)) return null;
     return best;
   }
 
@@ -89,7 +108,8 @@ class Snapper {
     final hl = _heldLine;
     if (hl != null) {
       if (CropGeometry.distanceToLine(mid, hl.$1, hl.$2) <= edgeBreakAway) {
-        return SnapResult(CropGeometry.replaceEdge(quad, edge, hl.$1, hl.$2), snapped: true, justSnapped: false);
+        final held = CropGeometry.replaceEdge(quad, edge, hl.$1, hl.$2);
+        if (_sane(held)) return SnapResult(held, snapped: true, justSnapped: false);
       }
       _heldLine = null;
     }
@@ -108,7 +128,9 @@ class Snapper {
       }
     }
     if (best == null) return SnapResult(quad, snapped: false, justSnapped: false);
+    final snapped = CropGeometry.replaceEdge(quad, edge, best.$1, best.$2);
+    if (!_sane(snapped)) return SnapResult(quad, snapped: false, justSnapped: false);
     _heldLine = best;
-    return SnapResult(CropGeometry.replaceEdge(quad, edge, best.$1, best.$2), snapped: true, justSnapped: true);
+    return SnapResult(snapped, snapped: true, justSnapped: true);
   }
 }
