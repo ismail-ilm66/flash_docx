@@ -2,7 +2,7 @@
   "parameters": {
     "recent_ad_every": {
       "defaultValue": {
-        "value": "6"
+        "value": "3"
       },
       "valueType": "NUMBER",
       "description": "Native ad in Home's Recent list: first after the 3rd file, then every N files (max 3). 0 turns them off."

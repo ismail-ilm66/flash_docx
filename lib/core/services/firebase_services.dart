@@ -40,7 +40,7 @@ class FirebaseServices extends ChangeNotifier {
   bool ready = false;
   bool highQualityAds = false;
   // A native ad in Home's Recent after every this many files; 0 = none.
-  int recentAdEvery = 6;
+  int recentAdEvery = 3;
   bool updateRequired = false;
   bool immediateAllowed = false;
   bool updateInProgress = false;
@@ -59,7 +59,7 @@ class FirebaseServices extends ChangeNotifier {
       unawaited(_initializeMeasurement());
       final config = _config = FirebaseRemoteConfig.instance;
       await config.setDefaults(const {
-        'recent_ad_every': 6,
+        'recent_ad_every': 3,
         'rewarded_ads_enabled': false,
         'high_quality_export_rewarded': false,
         'force_update_enabled': false,

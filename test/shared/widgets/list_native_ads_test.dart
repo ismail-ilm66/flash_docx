@@ -12,6 +12,8 @@ void main() {
     expect(positions(20, 6), [3, 9, 15]);
     expect(positions(40, 6), [3, 9, 15]);
     expect(positions(20, 4), [3, 7, 11]);
+    // The default: after the 3rd, 6th and 9th files.
+    expect(positions(20, 3), [3, 6, 9]);
   });
 
   test('ads only go between files, never after the last one', () {
