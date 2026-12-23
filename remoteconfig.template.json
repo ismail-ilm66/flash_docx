@@ -55,6 +55,13 @@
       },
       "valueType": "NUMBER",
       "description": "v1.4 R3, V14-J: Google Play's rating dialog after this many successful shares or saves (then at most every 30 days, 3 times)."
+    },
+    "email_button_enabled": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "valueType": "BOOLEAN",
+      "description": "v1.4 B1-2: the Email button in the viewers and on the share screen. Off until the share event's app_group shows email apps are at least 10 % of Share-sheet picks. Send feedback doesn't depend on it."
     }
   }
 }

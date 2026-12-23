@@ -490,8 +490,9 @@ Future<void> sharePdfFile(BuildContext context, String path, String name, {Share
   }
   // WhatsApp and the email app read the file after we return.
   if (to == ShareTarget.share) unawaited(f.parent.delete(recursive: true).then((_) {}, onError: (_) {}));
-  if (r.getLeft().toNullable() case final failure? when to != ShareTarget.share && failure is! CancelledFailure && context.mounted) {
-    context.showSnack(to == ShareTarget.whatsapp ? context.l10n.pdfErrDamaged : context.l10n.errorGeneric, error: true);
+  // B1-2: email falls back to the Share sheet with its own notice.
+  if (r.getLeft().toNullable() case final failure? when to == ShareTarget.whatsapp && failure is! CancelledFailure && context.mounted) {
+    context.showSnack(context.l10n.pdfErrDamaged, error: true);
   }
 }
 

@@ -1,7 +1,7 @@
 import 'package:flash_dox/app/theme/app_colors.dart';
 import 'package:flash_dox/app/theme/app_tokens.dart';
+import 'package:flash_dox/app/theme/system_bars.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 abstract final class AppTheme {
   static const String fontFamily = 'Manrope';
@@ -47,9 +47,7 @@ abstract final class AppTheme {
         scrolledUnderElevation: 0,
         centerTitle: false,
         titleTextStyle: text.titleLarge,
-        systemOverlayStyle: c.isDark
-            ? SystemUiOverlayStyle.light
-            : SystemUiOverlayStyle.dark,
+        systemOverlayStyle: c.isDark ? SystemBars.light : SystemBars.dark,
       ),
       iconTheme: IconThemeData(color: c.text, size: Sizes.icon),
       dividerTheme: DividerThemeData(color: c.border, thickness: 1, space: 1),

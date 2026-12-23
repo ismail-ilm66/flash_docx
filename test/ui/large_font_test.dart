@@ -9,6 +9,7 @@ import 'package:flash_dox/app/router/app_router.dart';
 import 'package:flash_dox/app/router/routes.dart';
 import 'package:flash_dox/app/theme/app_theme.dart';
 import 'package:flash_dox/core/services/file_store.dart';
+import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/features/documents/data/db/app_database.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -151,6 +152,28 @@ Future<void> _loadAppFont() async {
   await loader.load();
 }
 
+/// v1.4 B1-3: the status bar and a 3-button navigation bar.
+const _bars = FakeViewPadding(top: 24, bottom: 48);
+
+String? _labelIn(Element e) {
+  String? found;
+  void visit(Element c) {
+    if (found != null) return;
+    if (c.widget case Text(:final data?)) {
+      found = data;
+      return;
+    }
+    if (c.widget case Semantics(properties: SemanticsProperties(:final label?))) {
+      found = label;
+      return;
+    }
+    c.visitChildren(visit);
+  }
+
+  e.visitChildren(visit);
+  return found;
+}
+
 void main() {
   late Directory tmp;
 
@@ -210,7 +233,10 @@ void main() {
   Future<void> setUpView(WidgetTester tester, {double textScale = 2}) async {
     tester.view
       ..physicalSize = _size
-      ..devicePixelRatio = 1;
+      ..devicePixelRatio = 1
+      // v1.4 B1-3: edge-to-edge, the status bar and 3-button navigation.
+      ..padding = _bars
+      ..viewPadding = _bars;
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -229,6 +255,36 @@ void main() {
     await tester.scrollUntilVisible(find.text(l.shareMoreOptions), 200, scrollable: scrollable);
     await tester.tap(find.text(l.shareMoreOptions));
     await settle(tester);
+  }
+
+  /// v1.4 B1-3: no control under the status bar or the navigation bar.
+  /// Controls in a scroll view may scroll under them; full-screen tap areas
+  /// (the camera preview) don't count.
+  void expectInsideSystemBars(WidgetTester tester, String screen, bool Function(BuildContext) onScreen) {
+    final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+    final top = _bars.top;
+    final bottom = size.height - _bars.bottom;
+    final under = <String>{};
+    for (final e in tester.allElements) {
+      final w = e.widget;
+      final control = w is ButtonStyleButton ||
+          w is IconButton ||
+          (w is InkWell && w.onTap != null) ||
+          (w is GestureDetector && w.onTap != null);
+      if (!control || !onScreen(e)) continue;
+      if (e.findAncestorWidgetOfExactType<Scrollable>() != null) continue;
+      final box = e.renderObject;
+      if (box is! RenderBox || !box.hasSize || !box.attached) continue;
+      final r = box.localToGlobal(Offset.zero) & box.size;
+      if (r.height > size.height / 2 || r.width <= 0 || r.height <= 0) continue;
+      if (r.top < top - 0.5 || r.bottom > bottom + 0.5) {
+        final label = e.findAncestorWidgetOfExactType<Tooltip>()?.message ??
+            (e.renderObject is RenderBox ? _labelIn(e) : null) ??
+            w.runtimeType.toString();
+        under.add('$label at ${r.top.round()}–${r.bottom.round()}');
+      }
+    }
+    expect(under, isEmpty, reason: '$screen: under a system bar (status bar to ${top.round()}, navigation bar from ${bottom.round()})');
   }
 
   void expectNothingCutOff(WidgetTester tester, String screen) {
@@ -256,6 +312,7 @@ void main() {
             '${r.text.toPlainText()} (${r.constraints.maxWidth.round()} px)',
     };
     expect(cut, isEmpty, reason: '$screen: labels cut off at 2× font');
+    expectInsideSystemBars(tester, screen, onScreen);
   }
 
   Future<GoRouter> pumpApp(WidgetTester tester, {ThemeMode mode = ThemeMode.light, String location = Routes.home, double textScale = 2}) async {
@@ -496,6 +553,26 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('v1.4 B1-2: with email_button_enabled off (default), WhatsApp and Share only', (tester) async {
+    const apps = MethodChannel('com.swtnoa.flashdox/apps');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      apps,
+      (call) async => switch (call.method) {
+        'whatsapp' => 'com.whatsapp',
+        _ => true,
+      },
+    );
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(apps, null));
+    getIt<ShareService>().resetForTests();
+    final router = await pumpApp(tester);
+    router.go(Routes.viewer(doc.id));
+    await settle(tester);
+    expect(find.text(l.viewerEmail), findsNothing, reason: 'an email app is installed, the switch is off');
+    expect(find.text(l.viewerWhatsApp), findsOneWidget);
+    expect(find.widgetWithText(PrimaryButton, l.viewerShare), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('v1.4 R3, V14-G: Email, WhatsApp and Share are three equal pills at 360 px', (tester) async {
     const apps = MethodChannel('com.swtnoa.flashdox/apps');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -506,6 +583,8 @@ void main() {
       },
     );
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(apps, null));
+    FirebaseServices.instance.emailButtonForTests = true;
+    addTearDown(() => FirebaseServices.instance.emailButtonForTests = null);
     getIt<ShareService>().resetForTests();
     final router = await pumpApp(tester);
     router.go(Routes.viewer(doc.id));
@@ -666,6 +745,12 @@ void main() {
     ))!
         .getOrElse((f) => throw StateError('$f'));
     final router = await pumpApp(tester, textScale: 1);
+    // Measured on the whole 740 px, as in round 11d. With the system bars
+    // (72 px) the ID print layout's More options needs a scroll (v1.4 B1-3
+    // finding; the bars took the same space before edge-to-edge).
+    tester.view
+      ..padding = FakeViewPadding.zero
+      ..viewPadding = FakeViewPadding.zero;
     void fits(String screen) {
       final more = tester.getRect(find.byType(MoreOptionsRow).last);
       final share = tester.getRect(find.byType(PrimaryButton).last);

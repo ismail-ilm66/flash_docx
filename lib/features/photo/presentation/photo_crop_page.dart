@@ -49,11 +49,11 @@ enum _After { preview, print }
 /// Tools › Passport photo: take or pick one photo, then crop it. With
 /// [addToDocumentId], another person's photo for that sheet, at [size].
 ///
-/// [fromCamera] (round 11, the camera's mode strip): straight to the
-/// camera, without asking.
-Future<void> startPassportPhoto(BuildContext context, {String? addToDocumentId, PhotoSize? size, bool fromCamera = false}) async {
+/// v1.4 B1-1: the camera opens in its Passport photo mode and hands the
+/// photo to the crop screen itself.
+Future<void> startPassportPhoto(BuildContext context, {String? addToDocumentId, PhotoSize? size}) async {
   final l = context.l10n;
-  final camera = fromCamera ? true : await AppBottomSheet.show<bool>(
+  final camera = await AppBottomSheet.show<bool>(
     context,
     builder: (ctx) => AppBottomSheet(
       title: l.photoTitle,
@@ -75,7 +75,14 @@ Future<void> startPassportPhoto(BuildContext context, {String? addToDocumentId, 
     ),
   );
   if (camera == null || !context.mounted) return;
-  final path = await _pickPhoto(context, camera: camera, retake: false);
+  if (camera) {
+    await context.push(
+      Routes.camera,
+      extra: CameraArgs(hint: CameraHint.passportPhoto, photoAddTo: addToDocumentId, photoSize: size),
+    );
+    return;
+  }
+  final path = await _pickPhoto(context, camera: false);
   if (path == null || !context.mounted) return;
   await context.push(
     Routes.photoCrop,
@@ -83,16 +90,12 @@ Future<void> startPassportPhoto(BuildContext context, {String? addToDocumentId, 
   );
 }
 
-Future<String?> _pickPhoto(BuildContext context, {required bool camera, bool retake = true}) async {
+/// The crop screen's Retake (camera) or Replace (gallery).
+Future<String?> _pickPhoto(BuildContext context, {required bool camera}) async {
   if (camera) {
     final shot = await context.push<RetakeShot>(
       Routes.camera,
-      extra: CameraArgs(
-        retake: true,
-        mode: ScanMode.document,
-        hint: CameraHint.passportPhoto,
-        showRetakeTitle: retake,
-      ),
+      extra: const CameraArgs(retake: true, mode: ScanMode.document, hint: CameraHint.passportPhoto),
     );
     if (shot == null) return null;
     // The camera records how the phone was held; turn the photo upright.

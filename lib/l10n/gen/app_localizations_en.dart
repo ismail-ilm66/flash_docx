@@ -1000,6 +1000,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cameraStarting => 'Starting camera…';
 
   @override
+  String get cameraNotStarted => 'Camera didn\'t start · Tap to retry';
+
+  @override
   String get cameraHintDocument => 'Hold the phone flat over the page';
 
   @override
@@ -2555,6 +2558,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shareEmailFullSize => 'Email at full size';
+
+  @override
+  String get shareEmailFallback => 'Couldn\'t open email — choose an app';
 
   @override
   String get settingsFeedback => 'Send feedback';

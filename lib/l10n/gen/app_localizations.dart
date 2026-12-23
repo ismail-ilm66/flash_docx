@@ -1822,6 +1822,12 @@ abstract class AppLocalizations {
   /// **'Starting camera…'**
   String get cameraStarting;
 
+  /// v1.4 B1-1: the preview stayed black after one reopen.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera didn\'t start · Tap to retry'**
+  String get cameraNotStarted;
+
   /// No description provided for @cameraHintDocument.
   ///
   /// In en, this message translates to:
@@ -4395,6 +4401,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Email at full size'**
   String get shareEmailFullSize;
+
+  /// v1.4 B1-2: no email app opened, so the Share sheet opens with the same files.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t open email — choose an app'**
+  String get shareEmailFallback;
 
   /// No description provided for @settingsFeedback.
   ///

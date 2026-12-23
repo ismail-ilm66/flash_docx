@@ -649,6 +649,7 @@ class ExportDocument {
     ExportTarget target, {
     StepTimer? timer,
     String? password,
+    void Function(String? error)? onEmailFallback,
   }) async {
     final List<File> files;
     try {
@@ -694,7 +695,12 @@ class ExportDocument {
       result = await _share.sendToWhatsApp(files, mime: options.isImage ? 'image/*' : 'application/pdf');
     } else if (target == ExportTarget.email) {
       // V14-G: the name the file is shared under is the subject.
-      result = await _share.sendToEmail(files, mime: emailMime(options), subject: options.fileName.trim().isEmpty ? doc.title : options.fileName.trim());
+      result = await _share.sendToEmail(
+        files,
+        mime: emailMime(options),
+        subject: options.fileName.trim().isEmpty ? doc.title : options.fileName.trim(),
+        onFallback: onEmailFallback,
+      );
     } else if (options.isImage) {
       result = await _save.saveImages(files);
     } else {

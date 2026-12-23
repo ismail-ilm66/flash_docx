@@ -1,3 +1,4 @@
+import 'package:flash_dox/app/theme/system_bars.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -26,9 +27,7 @@ class AppScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     return Builder(
       builder: (context) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: context.isDark
-            ? SystemUiOverlayStyle.light
-            : SystemUiOverlayStyle.dark,
+        value: context.isDark ? SystemBars.light : SystemBars.dark,
         child: Scaffold(
           backgroundColor: backgroundColor ?? context.colors.bg,
           appBar: topBar,

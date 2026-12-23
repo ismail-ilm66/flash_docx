@@ -6,7 +6,6 @@ import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
-import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/core/utils/bytes.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/export/domain/entities/export_options.dart';
@@ -404,9 +403,10 @@ class _SharePanelState extends State<SharePanel> {
               const SizedBox(height: Space.x3),
             ],
             if (!preparing && !working && prep != null) ..._result(context, prep, o),
-            // V14-G: Email, when the phone has an email app.
+            // V14-G: Email, when the phone has an email app (B1-2: and
+            // Remote Config `email_button_enabled` is on).
             FutureBuilder<bool>(
-              future: getIt<ShareService>().email(),
+              future: emailButtonShown(),
               builder: (context, email) => email.data ?? false
                   ? Padding(
                       padding: const EdgeInsets.only(bottom: 10),

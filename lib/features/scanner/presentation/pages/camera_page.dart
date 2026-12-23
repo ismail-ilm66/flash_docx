@@ -6,7 +6,6 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:camerawesome/camerawesome_plugin.dart' as aw;
 import 'package:camerawesome/pigeon.dart' as awp;
 import 'package:flash_dox/app/di/injection.dart';
-import 'package:flash_dox/app/router/app_router.dart' show rootNavigatorKey;
 import 'package:flash_dox/app/router/routes.dart';
 import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
@@ -23,7 +22,9 @@ import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/documents/presentation/tools/tool_target.dart';
 import 'package:flash_dox/features/editor/data/services/scan_warmer.dart';
+import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
+import 'package:flash_dox/features/photo/domain/photo_frame.dart';
 import 'package:flash_dox/features/photo/presentation/photo_crop_page.dart';
 import 'package:flash_dox/features/scanner/data/device_orientation_tracker.dart';
 import 'package:flash_dox/features/scanner/data/draft_service.dart';
@@ -79,14 +80,17 @@ class CameraArgs {
     this.returnPages = false,
     this.hint,
     this.tool,
-    this.showRetakeTitle = true,
+    this.photoAddTo,
+    this.photoSize,
   });
 
+  /// [CameraHint.passportPhoto] opens in the Passport photo mode.
   final CameraHint? hint;
 
-  /// Round 11d, P1-15: "Retake" as the title only when a Retake button
-  /// opened the camera; a new passport photo says "Passport photo".
-  final bool showRetakeTitle;
+  /// v1.4 B1-1: a passport photo taken here goes to the crop screen for
+  /// this sheet ("+ Add" another person's photo), at this size.
+  final String? photoAddTo;
+  final PhotoSize? photoSize;
 
   /// A scan made for a Home tool (P1-4), handed on to the editor.
   final ToolTarget? tool;
@@ -161,7 +165,18 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   bool _timerOn = false;
   int? _countdown;
 
-  bool get _selfieTools => widget.args.hint == CameraHint.passportPhoto;
+  /// v1.4 B1-1: Passport photo is a mode of this screen (selfie tools, no
+  /// outline, 1×), not a second camera screen: opening a new camera route
+  /// while the old one shut down left the preview black.
+  late bool _photo = widget.args.hint == CameraHint.passportPhoto;
+
+  /// The black-preview watchdog: frames from the analysis stream show the
+  /// camera session is live. One reopen, then "Camera didn't start".
+  DateTime _lastFrameAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Timer? _watchdog;
+  Timer? _staleOutline;
+  bool _reopened = false;
+  bool _cameraFailed = false;
 
   // Feedback + focus state (P0-4 / P0-5).
   final GlobalKey _stackKey = GlobalKey();
@@ -331,23 +346,29 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// those keep the frame guide).
   bool get _outlineWanted =>
       DebugSwitches.liveOutline &&
-      !_selfieTools &&
+      !_photo &&
       widget.args.hint != CameraHint.signature &&
       context.read<ScanSessionBloc>().state.mode == ScanMode.document;
 
+  /// The analysis stream, in every mode (v1.4 B1-1: its frames tell the
+  /// watchdog the camera is live); the live detector only when the outline
+  /// is wanted.
   Future<void> _startOutline() async {
     final cam = _cam;
+    if (cam == null || _leaving) return;
     // R2-13: switched off for this opening by the frame checks.
-    if (!_outlineWanted || cam == null || _streaming || _leaving || _gate.off) return;
-    // Round 11k, P0-42: the app's one detector (started after Home), not a
-    // new isolate per camera open.
-    final live = _live ??= LivePageDetector.shared;
-    await live.start();
-    PerfLog.since('camera_tap', 'isolate_ready', output: 'live outline');
-    _liveSub ??= live.quads.listen(_onOutline);
-    live
-      ..onBadFrame = _onBadFrame
-      ..onFrameSaved = _onFrameSaved;
+    if (_outlineWanted && !_gate.off && _live == null) {
+      // Round 11k, P0-42: the app's one detector (started after Home), not
+      // a new isolate per camera open.
+      final live = _live = LivePageDetector.shared;
+      await live.start();
+      PerfLog.since('camera_tap', 'isolate_ready', output: 'live outline');
+      _liveSub ??= live.quads.listen(_onOutline);
+      live
+        ..onBadFrame = _onBadFrame
+        ..onFrameSaved = _onFrameSaved;
+    }
+    if (_streaming || !identical(cam, _cam)) return;
     try {
       await cam.analysisController?.start();
       _streaming = true;
@@ -370,10 +391,15 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// live isolate; frames that come while one is being looked at are
   /// dropped there.
   Future<void> _onFrame(aw.AnalysisImage img) async {
+    _lastFrameAt = DateTime.now();
+    _reopened = false;
+    // v1.4 B1-1: no live outline without live frames.
+    _staleOutline?.cancel();
+    _staleOutline = Timer(const Duration(milliseconds: 500), _dropOutline);
     final live = _live;
     // Round 11i, P1-21: no outline work from the shutter press until the
     // photo is saved (it competed with the capture and the worker).
-    if (!_streaming || live == null || _leaving || _capturing) return;
+    if (!_streaming || live == null || _leaving || _capturing || !_outlineWanted || _gate.off) return;
     if (_firstStreamFrame) {
       _firstStreamFrame = false;
       PerfLog.since('camera_tap', 'first_stream_frame', output: '${img.width}x${img.height}');
@@ -489,7 +515,6 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       // opening; the shutter and the photo's own detection still work.
       if (!wasOff) {
         PerfLog.tagged('FRAME', {'live': 'off', 'reason': 'bad_quads_5s'}, isolate: 'main');
-        unawaited(_stopOutline());
         setState(() {
           _outline = null;
           _outlineSteady = 0;
@@ -507,6 +532,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     if (q != null) _lastPage = DateTime.now();
     final auto =
         _autoCapture &&
+        !_photo &&
         context.read<ScanSessionBloc>().state.mode == ScanMode.document &&
         _ready;
     // Round 11e, P0-28: from the analysis frame into the photo (a frame of
@@ -623,6 +649,54 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       _camOn = true;
       _camKey++;
       _initializing = true;
+      _cameraFailed = false;
+    });
+  }
+
+  /// v1.4 B1-1: the old camera is closed first (about 300 ms for
+  /// camerawesome to stop), then a new one opens: a late close of the old
+  /// one stopped the new session.
+  Future<void> _reopenCamera() async {
+    _watchdog?.cancel();
+    await _stopOutline();
+    if (!mounted || _leaving) return;
+    setState(() {
+      _cam = null;
+      _camOn = false;
+      _initializing = true;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (mounted && !_leaving) await _openCamera();
+  }
+
+  /// v1.4 B1-1: the camera opened, or the mode or lens changed: if no
+  /// frame comes within 2 s, the camera is reopened once; still black,
+  /// "Camera didn't start · Tap to retry".
+  void _armWatchdog() {
+    _watchdog?.cancel();
+    if (!_streaming) return;
+    final armed = DateTime.now();
+    _watchdog = Timer(const Duration(seconds: 2), () {
+      if (!mounted || _leaving || !_camOn || !_streaming || _capturing || _lastFrameAt.isAfter(armed)) return;
+      final mode = _photo ? ScanMode.photo : context.read<ScanSessionBloc>().state.mode;
+      if (_reopened) {
+        PerfLog.tagged('CAM', words: 'black_preview', {'mode': mode.name, 'failed': 1}, isolate: 'main');
+        unawaited(_stopOutline());
+        setState(() => _cameraFailed = true);
+        return;
+      }
+      _reopened = true;
+      PerfLog.tagged('CAM', words: 'black_preview', {'mode': mode.name, 'reopen': 1}, isolate: 'main');
+      unawaited(_reopenCamera());
+    });
+  }
+
+  void _dropOutline() {
+    if (!mounted || _outline == null) return;
+    setState(() {
+      _outline = null;
+      _outlineSteady = 0;
+      _autoProgress = 0;
     });
   }
 
@@ -670,7 +744,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
           final session = context.read<ScanSessionBloc>().state;
           await _applyFlash(session.flashOn);
           await _applyModeCamera(session.mode);
-          unawaited(_startOutline());
+          await _startOutline();
+          _armWatchdog();
         });
       },
     );
@@ -738,6 +813,10 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
 
   /// Tap-to-focus: focus and exposure jump to the tapped point.
   Future<void> _onPreviewTap(Offset screen) async {
+    if (_cameraFailed) {
+      _reopened = false;
+      return _reopenCamera();
+    }
     if (_cam == null) return;
     final photo = PreviewGeometry.viewportToPhoto(
       screen,
@@ -856,6 +935,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _watchdog?.cancel();
+    _staleOutline?.cancel();
     _routeIn?.removeStatusListener(_onRouteIn);
     PerfLog.stopClock('camera_tap');
     ScanWarmer.cameraOpen = false;
@@ -900,6 +981,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     // Round 11f, timing run: a new scan's first shot starts the report that
     // ends when its PDF is ready.
     if (bloc.state.count == 0 &&
+        !_photo &&
         !widget.args.retake &&
         !widget.args.returnPages) {
       PerfLog.runStart('${bloc.state.mode.name} scan');
@@ -962,6 +1044,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         context.pop(RetakeShot(shot, guide: guide, capture: capture));
         return;
       }
+      if (_photo) return await _toPhotoCrop(shot, capture);
       bloc.add(
         SessionCaptured(shot, guide: guide, capture: capture, live: live),
       );
@@ -1020,7 +1103,24 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// A new scan (not a retake, added pages or a tool scan): kept as a
   /// draft, and offered to keep when the user leaves it.
   bool get _keepsDraft =>
-      !widget.args.retake && !widget.args.returnPages && widget.args.addToDocumentId == null && widget.args.tool == null;
+      !_photo &&
+      !widget.args.retake &&
+      !widget.args.returnPages &&
+      widget.args.addToDocumentId == null &&
+      widget.args.tool == null;
+
+  /// v1.4 B1-1: a passport photo goes upright, then to its crop screen in
+  /// place of the camera (what the separate passport photo camera did).
+  Future<void> _toPhotoCrop(String shot, CaptureMeta capture) async {
+    await getIt<ImageProcessor>().normalizeCapture(shot, capture);
+    if (!mounted) return;
+    await _shutDown();
+    if (!mounted) return;
+    context.pushReplacement(
+      Routes.photoCrop,
+      extra: PhotoCropArgs(photoPath: shot, addToDocumentId: widget.args.photoAddTo, size: widget.args.photoSize),
+    );
+  }
 
   /// Round 11d, P0-26: before a mode change, ✕ or Back with pages taken:
   /// "Keep your 5 pages?" Save as document (then Home has it) · Discard ·
@@ -1070,6 +1170,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// background and the camera comes back on resume.
   Future<void> _shutDown({bool forGood = true}) async {
     if (forGood) _leaving = true;
+    _watchdog?.cancel();
     ScanWarmer.cameraOpen = false;
     await _stopOutline();
     // Round 11i, P1-22: the camera is released before the next screen (or
@@ -1098,7 +1199,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// page for 1 s → page lost → page found); a new message stays at least
   /// 1.5 s. ID / passport show their hint; tools their own.
   String? _statusLine(AppLocalizations l, ScanSessionState s) {
-    final given = widget.args.hint;
+    final hint = widget.args.hint;
+    final given = _photo ? CameraHint.passportPhoto : (hint == CameraHint.passportPhoto ? null : hint);
     String? want;
     if (given != null) {
       want = cameraHintText(l, given);
@@ -1188,28 +1290,42 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       );
   }
 
-  /// P1-10: a mode from the strip (or a swipe). Passport photo has its own
-  /// camera and crop screen.
+  /// P1-10: a mode from the strip (or a swipe). v1.4 B1-1: all four modes,
+  /// Passport photo included, are this one screen: no route changes (Home
+  /// flashed and a second camera went black).
   Future<void> _onMode(ScanMode m) async {
     final bloc = context.read<ScanSessionBloc>();
-    // Round 11d, P1-15: from the passport photo camera, another mode opens
-    // the scanner in that mode.
-    if (_selfieTools) {
-      if (m != ScanMode.photo) context.pushReplacement(Routes.camera, extra: CameraArgs(mode: m));
-      return;
-    }
-    if (m == bloc.state.mode) return;
+    if (_capturing || _countdown != null) return;
+    if (m == (_photo ? ScanMode.photo : bloc.state.mode)) return;
     // Round 11d, P0-26: never lose the pages taken so far.
     if (!await _settlePages() || !mounted) return;
     if (m == ScanMode.photo) {
-      final root = rootNavigatorKey.currentContext;
-      context.pop();
-      if (root != null && root.mounted) {
-        await startPassportPhoto(root, fromCamera: true);
-      }
+      // Selfie tools, no outline, 1× (the document mode's camera).
+      setState(() {
+        _photo = true;
+        _outline = null;
+        _outlineSteady = 0;
+        _autoProgress = 0;
+      });
+      if (bloc.state.mode != ScanMode.document) bloc.add(const SessionModeChanged(ScanMode.document));
+      await _applyModeCamera(ScanMode.document);
+      await _startOutline();
+      _armWatchdog();
       return;
     }
+    final front = _front;
+    setState(() {
+      _photo = false;
+      _timerOn = false;
+      _front = false;
+    });
     bloc.add(SessionModeChanged(m));
+    // Scanning is on the back lens (the lens change reopens the camera).
+    if (front) return _reopenCamera();
+    await _applyModeCamera(m);
+    // The outline (and its detector) for Document.
+    await _startOutline();
+    _armWatchdog();
   }
 
   void _onSwipe(int step) {
@@ -1219,7 +1335,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       ScanMode.document,
       ScanMode.photo,
     ];
-    final i = modes.indexOf(_selfieTools ? ScanMode.photo : context.read<ScanSessionBloc>().state.mode) + step;
+    final i = modes.indexOf(_photo ? ScanMode.photo : context.read<ScanSessionBloc>().state.mode) + step;
     if (i >= 0 && i < modes.length) unawaited(_onMode(modes[i]));
   }
 
@@ -1325,9 +1441,10 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// Round 11d, P1-15: the strip in every mode, the passport photo camera
   /// included (not for a Retake or pages added to a document).
   bool get _showModes =>
-      (!widget.args.retake || (_selfieTools && !widget.args.showRetakeTitle)) &&
+      !widget.args.retake &&
       !widget.args.returnPages &&
-      widget.args.addToDocumentId == null;
+      widget.args.addToDocumentId == null &&
+      widget.args.photoAddTo == null;
 
   Widget? _banner(BuildContext context, ScanSessionState s) {
     final l = context.l10n;
@@ -1435,7 +1552,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         final side = widget.args.retake ? widget.args.retakeSide : s.nextSide;
         final title = side != null
             ? '${modeLabel(context, s.mode)} · ${side == CardSide.back ? l.cameraGuideBack : l.cameraGuideFront}'
-            : _selfieTools && !widget.args.showRetakeTitle
+            : _photo && !widget.args.retake
             ? l.modePhoto
             : widget.args.retake
             ? l.adjustRetake
@@ -1475,7 +1592,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                   lastCapturePath: s.captures.lastOrNull?.thumb,
                   canFinish: s.canFinish && !widget.args.retake,
                   showModes: _showModes,
-                  shownMode: _selfieTools ? ScanMode.photo : null,
+                  shownMode: _photo ? ScanMode.photo : null,
                   photoAspect: PreviewGeometry.defaultPhotoAspect,
                   ready: _ready,
                   // P0-17: never grey while a photo is being taken.
@@ -1488,13 +1605,13 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                   ),
                   onMode: (m) => unawaited(_onMode(m)),
                   onShutter: _shutter,
-                  onFlip: _selfieTools ? _flip : null,
-                  onTimer: _selfieTools
+                  onFlip: _photo ? _flip : null,
+                  onTimer: _photo
                       ? () => setState(() => _timerOn = !_timerOn)
                       : null,
                   timerOn: _timerOn,
                   countdown: _countdown,
-                  onGallery: widget.args.retake ? null : _importFromSheet,
+                  onGallery: widget.args.retake || _photo ? null : _importFromSheet,
                   onFinish: () async {
                     PerfLog.begin('adjust_open');
                     PerfLog.begin('adjust_corners');
@@ -1506,18 +1623,18 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                   },
                   onRemoveLast: s.count == 0 ? null : _undo,
                   onUndo: widget.args.retake ? null : _undo,
-                  onSettings: _selfieTools ? null : _openSettings,
+                  onSettings: _photo ? null : _openSettings,
                   autoCapture: _autoCapture,
                   onAutoCapture:
-                      s.mode == ScanMode.document && !widget.args.retake
+                      s.mode == ScanMode.document && !widget.args.retake && !_photo
                       ? () => _setAutoCapture(!_autoCapture)
                       : null,
                   hd: _hd,
-                  onHd: _selfieTools ? null : () => unawaited(_setHd(!_hd)),
+                  onHd: _photo ? null : () => unawaited(_setHd(!_hd)),
                   outline: _outlineWanted ? _outlineOnScreen() : null,
                   grid: _grid,
                   level: _status == l.cameraHoldFlat ? _tilt : null,
-                  captureProgress: _autoCapture && s.mode == ScanMode.document
+                  captureProgress: _autoCapture && s.mode == ScanMode.document && !_photo
                       ? _autoProgress
                       : 0,
                   preparing: s.status == SessionStatus.preparing,
@@ -1546,7 +1663,20 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     final l = context.l10n;
     // Round 10, P0-2: while the camera starts, the box is plain black (no
     // spinner) and the preview fades in when it's live.
-    if (_permissionDenied || (!_camOn && !_initializing)) {
+    // B1-1: never a black screen; a tap retries (_onPreviewTap).
+    if (_cameraFailed) {
+      return ColoredBox(
+        color: const Color(0xFF1C1C1E),
+        child: Center(
+          child: Text(
+            l.cameraNotStarted,
+            textAlign: TextAlign.center,
+            style: context.text.bodyMedium?.copyWith(color: Colors.white),
+          ),
+        ),
+      );
+    }
+    if (_permissionDenied || (!_camOn && !_initializing && !_leaving)) {
       return EmptyState(
         icon: AppIcons.camera,
         title: l.cameraPermissionTitle,

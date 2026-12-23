@@ -9,6 +9,7 @@ import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/export/domain/entities/export_options.dart';
 import 'package:flash_dox/features/export/domain/usecases/export_document.dart';
 import 'package:flash_dox/features/export/presentation/bloc/export_bloc.dart';
+import 'package:flash_dox/features/export/presentation/email_share.dart';
 import 'package:flash_dox/shared/widgets/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:fpdart/fpdart.dart';
@@ -46,7 +47,7 @@ Future<void> shareToWhatsApp(BuildContext context, ScanDocument doc) async {
 /// V14-G); asked once each.
 Future<({bool whatsApp, bool email})> quickShareApps() async {
   final share = getIt<ShareService>();
-  final (wa, email) = await (share.whatsApp(), share.email()).wait;
+  final (wa, email) = await (share.whatsApp(), emailButtonShown()).wait;
   return (whatsApp: wa != null, email: email);
 }
 

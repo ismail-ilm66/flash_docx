@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
 import android.provider.MediaStore
+import android.util.Log
 import com.swtnoa.flashdox.pdf.PdfEngine
 import com.swtnoa.flashdox.pdf.PdfFiles
 import io.flutter.embedding.android.FlutterActivity
@@ -120,17 +121,14 @@ class MainActivity : FlutterActivity() {
                     // v1.4 R3, V14-G / V14-I: is there an email app; files
                     // (or none) into one; the phone, for feedback.
                     "emailApp" -> result.success(emailApps().isNotEmpty())
-                    "email" -> try {
-                        result.success(sendEmail(
-                            paths = call.argument<List<String>>("paths") ?: emptyList(),
-                            mime = call.argument<String>("mime") ?: "application/pdf",
-                            to = call.argument<List<String>>("to") ?: emptyList(),
-                            subject = call.argument<String>("subject"),
-                            body = call.argument<String>("body"),
-                        ))
-                    } catch (e: Exception) {
-                        result.error("send_failed", e.message, null)
-                    }
+                    "emailApps" -> result.success(emailApps())
+                    "email" -> result.success(sendEmail(
+                        paths = call.argument<List<String>>("paths") ?: emptyList(),
+                        mime = call.argument<String>("mime") ?: "application/pdf",
+                        to = call.argument<List<String>>("to") ?: emptyList(),
+                        subject = call.argument<String>("subject"),
+                        body = call.argument<String>("body"),
+                    ))
                     "phone" -> result.success(mapOf(
                         "maker" to Build.MANUFACTURER,
                         "model" to Build.MODEL,
@@ -381,17 +379,44 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun emailApps() = packageManager.queryIntentActivities(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")), 0)
+    /// The packages that answer SENDTO mailto: (the email apps).
+    private fun emailApps(): List<String> =
+        packageManager.queryIntentActivities(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")), 0)
+            .map { it.activityInfo.packageName }.distinct()
 
-    /// v1.4 R3, V14-G: [paths] attached in an email app only (the mailto:
-    /// selector; one email app opens directly). No files: a plain new email
-    /// (feedback). Nothing is added to the body unless [body] is given.
-    /// False when no email app takes it.
-    private fun sendEmail(paths: List<String>, mime: String, to: List<String>, subject: String?, body: String?): Boolean {
-        val mailto = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
-        val intent = if (paths.isEmpty()) {
-            mailto
-        } else {
+    /// v1.4 R3, V14-G: [paths] attached in an email app only. No files: a
+    /// plain new email (feedback). Nothing is added to the body unless
+    /// [body] is given.
+    ///
+    /// v1.4 B1-2: some phones refuse an ACTION_SEND with a mailto: selector,
+    /// so the email app is picked here (one opens directly, more get a
+    /// chooser of email apps only). The result says which step failed and
+    /// the real exception: `ok`, `step` (apps / uris / start), `files`,
+    /// `bytes`, `err`.
+    private fun sendEmail(paths: List<String>, mime: String, to: List<String>, subject: String?, body: String?): Map<String, Any?> {
+        val bytes = paths.sumOf { File(it).length() }
+        fun failed(step: String, err: String): Map<String, Any?> {
+            Log.w("FD-EMAIL", "step=$step files=${paths.size} bytes=$bytes err=$err")
+            return mapOf("ok" to false, "step" to step, "files" to paths.size, "bytes" to bytes, "err" to err)
+        }
+        fun Exception.text() = "${javaClass.simpleName}: $message"
+        fun Intent.fill(): Intent {
+            if (to.isNotEmpty()) putExtra(Intent.EXTRA_EMAIL, to.toTypedArray())
+            if (subject != null) putExtra(Intent.EXTRA_SUBJECT, subject)
+            if (body != null) putExtra(Intent.EXTRA_TEXT, body)
+            return this
+        }
+        if (paths.isEmpty()) {
+            return try {
+                startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).fill())
+                mapOf("ok" to true)
+            } catch (e: Exception) {
+                failed("start", e.text())
+            }
+        }
+        val mailApps = emailApps()
+        if (mailApps.isEmpty()) return failed("apps", "no email app")
+        val send = try {
             val uris = ArrayList(paths.map {
                 androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", File(it))
             })
@@ -401,23 +426,30 @@ class MainActivity : FlutterActivity() {
                 Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
             }
             send.type = mime
-            // The selector hides the stream from the automatic grant; the
-            // clip carries it.
+            // The clip carries the read grant to the app.
             val clip = android.content.ClipData.newRawUri(null, uris[0])
             for (u in uris.drop(1)) clip.addItem(android.content.ClipData.Item(u))
             send.clipData = clip
             send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            send.selector = mailto
-            send
+            send.fill()
+        } catch (e: Exception) {
+            return failed("uris", e.text())
         }
-        if (to.isNotEmpty()) intent.putExtra(Intent.EXTRA_EMAIL, to.toTypedArray())
-        if (subject != null) intent.putExtra(Intent.EXTRA_SUBJECT, subject)
-        if (body != null) intent.putExtra(Intent.EXTRA_TEXT, body)
+        fun forApp(pkg: String) = Intent(send).apply {
+            selector = null
+            setPackage(pkg)
+        }
         return try {
-            startActivity(intent)
-            true
-        } catch (e: android.content.ActivityNotFoundException) {
-            false
+            if (mailApps.size == 1) {
+                startActivity(forApp(mailApps[0]))
+            } else {
+                startActivity(Intent.createChooser(forApp(mailApps[0]), null).apply {
+                    putExtra(Intent.EXTRA_INITIAL_INTENTS, mailApps.drop(1).map { forApp(it) }.toTypedArray())
+                })
+            }
+            mapOf("ok" to true)
+        } catch (e: Exception) {
+            failed("start", e.text())
         }
     }
 

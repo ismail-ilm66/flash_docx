@@ -24,6 +24,9 @@ Future<void> bootstrap(Flavor flavor) async {
   if (kReleaseMode) debugPrint = (message, {wrapWidth}) {};
 
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  // v1.4 B1-3: edge-to-edge on every Android version, as Android 15+ does
+  // anyway; every screen keeps its controls inside the system bars.
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
   if (flavor == Flavor.dev) {
     Bloc.observer = _LogObserver();

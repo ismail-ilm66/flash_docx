@@ -39,8 +39,10 @@ abstract final class ReviewPrompt {
   static void sessionError() => _sessionError = true;
 
   /// A file reached [target] (the user picked an app, or it was saved).
-  static void shareSucceeded(ShareTarget target) {
-    FirebaseServices.instance.event(UsageEvent.share, {'target': target.name});
+  /// v1.4 B1-2: from the Share sheet, the [app] picked (package name only)
+  /// and its [appGroup] (email, whatsapp, drive, other).
+  static void shareSucceeded(ShareTarget target, {String? app, String? appGroup}) {
+    FirebaseServices.instance.event(UsageEvent.share, {'target': target.name, 'app': ?app, 'app_group': ?appGroup});
     final prefs = _prefs;
     if (prefs != null) unawaited(prefs.addShareSuccess());
   }

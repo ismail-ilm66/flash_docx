@@ -189,6 +189,14 @@ class FirebaseServices extends ChangeNotifier {
     return v.contains('@') ? v : AppInfo.supportEmail;
   }
 
+  /// v1.4 B1-2: Remote Config `email_button_enabled` (default false): the
+  /// Email button in the viewers and on the share screen. Send feedback
+  /// doesn't depend on it.
+  bool get emailButtonEnabled => emailButtonForTests ?? _remote('email_button_enabled')?.asBool() ?? false;
+
+  @visibleForTesting
+  bool? emailButtonForTests;
+
   /// v1.4 R3, V14-J: Remote Config `review_after_shares` (default 2).
   int get reviewAfterShares {
     final v = _remote('review_after_shares')?.asInt() ?? 0;

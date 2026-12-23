@@ -18,6 +18,7 @@ import 'package:flash_dox/features/export/presentation/bloc/export_bloc.dart';
 import 'package:flash_dox/features/pdf/data/pdf_library.dart';
 import 'package:flash_dox/features/reduce/data/reduce_service.dart';
 import 'package:flash_dox/shared/widgets/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:fpdart/fpdart.dart';
 
@@ -31,6 +32,21 @@ const int emailReduceBytes = 15 * 1000 * 1000;
 /// The user's choice on "Too large for email" (null: cancelled).
 enum EmailSizeChoice { reduce, full }
 
+/// v1.4 B1-2: the Email button shows only with Remote Config
+/// `email_button_enabled` on and an email app installed.
+Future<bool> emailButtonShown() async =>
+    FirebaseServices.instance.emailButtonEnabled && await getIt<ShareService>().email();
+
+/// B1-2: no email app opened; the Share sheet opens instead. Debug builds
+/// add the exception's class.
+void Function(String? error) emailFallbackNotice(BuildContext context) {
+  final messenger = ScaffoldMessenger.of(context);
+  final text = context.l10n.shareEmailFallback;
+  return (error) => messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(kDebugMode && error != null ? '$text (${error.split(':').first})' : text)));
+}
+
 /// V14-G: the scan with the user's share settings (as WhatsApp,
 /// [ExportBloc.defaultsFor]), or the share screen's [options], attached in
 /// the email app with the name as the subject. Over [emailLimitBytes] the
@@ -39,6 +55,7 @@ enum EmailSizeChoice { reduce, full }
 Future<bool> shareToEmail(BuildContext context, ScanDocument doc, {ExportOptions? options, String? password}) async {
   final o = options ?? ExportBloc.defaultsFor(getIt<PrefsService>(), doc).copyWith(format: ExportFormat.pdf);
   final export = getIt<ExportDocument>();
+  final fallback = emailFallbackNotice(context);
   final progress = _Progress(context);
   var prepared = await export.prepare(doc, o);
   var sent = o;
@@ -55,9 +72,7 @@ Future<bool> shareToEmail(BuildContext context, ScanDocument doc, {ExportOptions
   }
   final result = await prepared.fold(
     (f) async => Left<Failure, Unit>(f),
-    (ready) => password == null
-        ? export.deliver(doc, ready.files, sent, ExportTarget.email)
-        : export.deliver(doc, ready.files, sent, ExportTarget.email, password: password),
+    (ready) => export.deliver(doc, ready.files, sent, ExportTarget.email, password: password, onEmailFallback: fallback),
   );
   progress.close();
   if (!context.mounted) return result.isRight();
@@ -86,6 +101,7 @@ Future<Either<Failure, PreparedExport>> _reduced(ExportDocument export, ScanDocu
 /// "Reduce and email" makes a copy at [emailReduceBytes] with Reduce
 /// size's PDF path. The file in the library is never changed.
 Future<Either<Failure, Unit>> emailPdfFile(BuildContext context, File file, String name) async {
+  final fallback = emailFallbackNotice(context);
   var send = file;
   final bytes = file.lengthSync();
   if (bytes > emailLimitBytes) {
@@ -103,7 +119,7 @@ Future<Either<Failure, Unit>> emailPdfFile(BuildContext context, File file, Stri
       send = await File(small).rename(out.path);
     }
   }
-  return getIt<ShareService>().sendToEmail([send], subject: name);
+  return getIt<ShareService>().sendToEmail([send], subject: name, onFallback: fallback);
 }
 
 /// "Too large for email" (design "v1.4 · Email · PDF too large"). Back or
