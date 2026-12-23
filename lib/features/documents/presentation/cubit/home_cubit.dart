@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:equatable/equatable.dart';
 import 'package:flash_dox/core/error/failures.dart';
+import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/documents/domain/usecases/watch_documents.dart';
@@ -95,6 +96,7 @@ List<ScanDocument> sortDocuments(List<ScanDocument> docs, HomeSort sort) {
 @injectable
 class HomeCubit extends Cubit<HomeState> {
   HomeCubit(this._watch, this._delete, this._rename, this._setFolder) : super(const HomeState()) {
+    PerfLog.tagged('HOME', {'cubit': 'create', 'id': identityHashCode(this)});
     _subscribe();
   }
 
@@ -104,13 +106,28 @@ class HomeCubit extends Cubit<HomeState> {
   final SetDocumentFolder _setFolder;
   StreamSubscription<List<ScanDocument>>? _sub;
 
+  /// v1.4 R3, V14-K: a document saved while this list wasn't looking (an
+  /// "Open with" copy of the app has its own database connection) appears
+  /// on the next subscribe: pull to refresh, app resume, or after an error.
+  void refresh() {
+    if (!isClosed) _subscribe();
+  }
+
   void _subscribe() {
     _sub?.cancel();
     _sub = _watch(search: state.search.isEmpty ? null : state.search).listen(
-      (docs) => emit(state.copyWith(all: sortDocuments(docs, state.sort), loading: false)),
-      onError: (Object e) => emit(
-        state.copyWith(loading: false, failure: DatabaseFailure(e.toString())),
-      ),
+      (docs) {
+        PerfLog.tagged('HOME', {'cubit': 'emit', 'id': identityHashCode(this), 'rows': docs.length});
+        emit(state.copyWith(all: sortDocuments(docs, state.sort), loading: false));
+      },
+      onError: (Object e) {
+        PerfLog.tagged('HOME', {'cubit': 'error', 'id': identityHashCode(this), 'error': e.runtimeType});
+        emit(state.copyWith(loading: false, failure: DatabaseFailure(e.toString())));
+        // V14-K: one error (a file being moved) must not end the list for
+        // good.
+        Future<void>.delayed(const Duration(seconds: 1), refresh);
+      },
+      cancelOnError: true,
     );
   }
 
@@ -186,6 +203,7 @@ class HomeCubit extends Cubit<HomeState> {
 
   @override
   Future<void> close() {
+    PerfLog.tagged('HOME', {'cubit': 'close', 'id': identityHashCode(this)});
     _sub?.cancel();
     return super.close();
   }

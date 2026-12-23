@@ -117,6 +117,26 @@ class MainActivity : FlutterActivity() {
                     } catch (e: Exception) {
                         result.error("send_failed", e.message, null)
                     }
+                    // v1.4 R3, V14-G / V14-I: is there an email app; files
+                    // (or none) into one; the phone, for feedback.
+                    "emailApp" -> result.success(emailApps().isNotEmpty())
+                    "email" -> try {
+                        result.success(sendEmail(
+                            paths = call.argument<List<String>>("paths") ?: emptyList(),
+                            mime = call.argument<String>("mime") ?: "application/pdf",
+                            to = call.argument<List<String>>("to") ?: emptyList(),
+                            subject = call.argument<String>("subject"),
+                            body = call.argument<String>("body"),
+                        ))
+                    } catch (e: Exception) {
+                        result.error("send_failed", e.message, null)
+                    }
+                    "phone" -> result.success(mapOf(
+                        "maker" to Build.MANUFACTURER,
+                        "model" to Build.MODEL,
+                        "release" to Build.VERSION.RELEASE,
+                        "sdk" to Build.VERSION.SDK_INT,
+                    ))
                     else -> result.notImplemented()
                 }
             }
@@ -358,6 +378,46 @@ class MainActivity : FlutterActivity() {
             } catch (_: Exception) {
             }
             previous?.uncaughtException(t, e)
+        }
+    }
+
+    private fun emailApps() = packageManager.queryIntentActivities(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")), 0)
+
+    /// v1.4 R3, V14-G: [paths] attached in an email app only (the mailto:
+    /// selector; one email app opens directly). No files: a plain new email
+    /// (feedback). Nothing is added to the body unless [body] is given.
+    /// False when no email app takes it.
+    private fun sendEmail(paths: List<String>, mime: String, to: List<String>, subject: String?, body: String?): Boolean {
+        val mailto = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
+        val intent = if (paths.isEmpty()) {
+            mailto
+        } else {
+            val uris = ArrayList(paths.map {
+                androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", File(it))
+            })
+            val send = if (uris.size == 1) {
+                Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+            } else {
+                Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            }
+            send.type = mime
+            // The selector hides the stream from the automatic grant; the
+            // clip carries it.
+            val clip = android.content.ClipData.newRawUri(null, uris[0])
+            for (u in uris.drop(1)) clip.addItem(android.content.ClipData.Item(u))
+            send.clipData = clip
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.selector = mailto
+            send
+        }
+        if (to.isNotEmpty()) intent.putExtra(Intent.EXTRA_EMAIL, to.toTypedArray())
+        if (subject != null) intent.putExtra(Intent.EXTRA_SUBJECT, subject)
+        if (body != null) intent.putExtra(Intent.EXTRA_TEXT, body)
+        return try {
+            startActivity(intent)
+            true
+        } catch (e: android.content.ActivityNotFoundException) {
+            false
         }
     }
 

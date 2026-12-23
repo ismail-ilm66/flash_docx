@@ -12,10 +12,12 @@ import 'package:flash_dox/core/services/ad_sdk.dart';
 import 'package:flash_dox/core/services/device_profile.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
+import 'package:flash_dox/core/services/review_prompt.dart';
 import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/export/domain/entities/export_options.dart';
 import 'package:flash_dox/features/export/presentation/share_sheet.dart';
+import 'package:flash_dox/features/feedback/send_feedback.dart';
 import 'package:flash_dox/features/rewards/domain/reward_gate.dart';
 import 'package:flash_dox/features/settings/presentation/cubit/settings_cubit.dart';
 import 'package:flash_dox/features/settings/presentation/cubit/theme_cubit.dart';
@@ -247,6 +249,13 @@ class _SettingsView extends StatelessWidget {
                       _Row(label: l.settingsPrivacy, onTap: () => _open(AppInfo.privacyPolicyUrl)),
                       _Row(label: l.settingsFaq, onTap: () => _open(AppInfo.faqUrl)),
                       _Row(label: l.settingsRate, onTap: () => _open(storeUrl)),
+                      // v1.4 R3, V14-I.
+                      _Row(
+                        label: l.settingsFeedback,
+                        subtitle: l.settingsFeedbackSub,
+                        icon: AppIcons.feedback,
+                        onTap: () => sendFeedback(context),
+                      ),
                       _Row(
                         label: l.settingsShareApp,
                         onTap: () => getIt<ShareService>().shareText('${AppInfo.name} — $storeUrl', subject: AppInfo.name),
@@ -343,8 +352,10 @@ class _Group extends StatelessWidget {
 
 /// Label on the left; value, then a chevron when tappable.
 class _Row extends StatelessWidget {
-  const _Row({required this.label, this.value, this.onTap, this.trailing});
+  const _Row({required this.label, this.value, this.onTap, this.trailing, this.subtitle, this.icon});
   final String label;
+  final String? subtitle;
+  final AppIcons? icon;
   final String? value;
   final VoidCallback? onTap;
   final Widget? trailing;
@@ -360,8 +371,24 @@ class _Row extends StatelessWidget {
           padding: const EdgeInsets.only(left: Space.x4, right: 14),
           child: Row(
             children: [
+              if (icon != null) ...[
+                AppIcon(icon!, size: 20, color: c.text),
+                const SizedBox(width: Space.x3),
+              ],
               Expanded(
-                child: Text(label, style: context.text.bodyLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w600)),
+                child: subtitle == null
+                    ? Text(label, style: context.text.bodyLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w600))
+                    : Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(label, style: context.text.bodyLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 2),
+                            Text(subtitle!, style: context.text.bodySmall?.copyWith(color: c.muted)),
+                          ],
+                        ),
+                      ),
               ),
               if (value != null && value!.isNotEmpty)
                 Text(value!, style: context.text.bodyMedium?.copyWith(fontWeight: FontWeight.w600, color: c.muted)),
@@ -533,8 +560,15 @@ class _TestPanelState extends State<_TestPanel> {
               if (text == null || perf == null) return;
               final file = File('${File(perf).parent.path}/flashdox_crash_log.txt');
               await file.writeAsString(text);
-              await getIt<ShareService>().shareFiles([file], subject: 'Flash Dox crash log');
+              await getIt<ShareService>().shareFiles([file], subject: 'Flash Dox crash log', counts: false);
             },
+          ),
+          // v1.4 R3, V14-J: Play's rating dialog now ([FD-REVIEW] line).
+          // It only appears in an app installed from Play.
+          SheetAction(
+            label: l.testReviewPrompt,
+            leading: const AppIcon(AppIcons.star),
+            onTap: () => ReviewPrompt.ask(getIt<PrefsService>()),
           ),
           SheetAction(
             label: l.testClearPerfLog,

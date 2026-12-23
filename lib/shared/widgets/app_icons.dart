@@ -72,7 +72,12 @@ enum AppIcons {
   split(Icons.call_split_rounded),
   pageSize(Icons.aspect_ratio_rounded),
   unlock(Icons.lock_open_rounded),
-  fileOpen(Icons.file_open_rounded);
+  fileOpen(Icons.file_open_rounded),
+
+  /// v1.4 R3: a plain envelope (Email, V14-G; never a mail app's logo) and
+  /// a chat bubble (Send feedback, V14-I).
+  mail(Icons.mail_outline_rounded),
+  feedback(Icons.chat_bubble_outline_rounded);
 
   const AppIcons(this.fallback, {this.asset});
 

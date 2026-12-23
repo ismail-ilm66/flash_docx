@@ -163,4 +163,30 @@ class PrefsService {
 
   bool get consentDone => _prefs.getBool(_consentDone) ?? false;
   Future<void> setConsentDone(bool v) => _prefs.setBool(_consentDone, v);
+
+  // ---- v1.4 R3, V14-J: the Play rating prompt ----
+
+  /// App starts so far (the prompt never shows on the first).
+  int get appOpens => _prefs.getInt('app_opens') ?? 0;
+  Future<void> addAppOpen() => _prefs.setInt('app_opens', appOpens + 1);
+
+  /// Shares and saves that reached their target.
+  int get shareSuccessCount => _prefs.getInt('share_success_count') ?? 0;
+  Future<void> addShareSuccess() => _prefs.setInt('share_success_count', shareSuccessCount + 1);
+
+  int get reviewAskedCount => _prefs.getInt('review_asked_count') ?? 0;
+  DateTime? get reviewLastAsked {
+    final ms = _prefs.getInt('review_last_asked');
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  /// [shareSuccessCount] when it was last asked: the next try waits for a
+  /// share after that.
+  int get reviewSharesAtAsk => _prefs.getInt('review_shares_at_ask') ?? 0;
+
+  Future<void> setReviewAsked(DateTime at) async {
+    await _prefs.setInt('review_asked_count', reviewAskedCount + 1);
+    await _prefs.setInt('review_last_asked', at.millisecondsSinceEpoch);
+    await _prefs.setInt('review_shares_at_ask', shareSuccessCount);
+  }
 }

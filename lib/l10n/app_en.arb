@@ -1274,5 +1274,29 @@
   "exportPasswordProtectHint": "PDF only · asked when opening",
   "homeAllTools": "All tools",
   "toolMergePdfs": "Merge PDFs",
-  "badgeNew": "NEW"
+  "badgeNew": "NEW",
+  "viewerEmail": "Email",
+  "shareEmailTooLargeTitle": "Too large for email",
+  "shareEmailTooLargeBody": "This PDF is {size}. Most email apps stop at 20–25 MB.",
+  "@shareEmailTooLargeBody": {
+    "placeholders": {
+      "size": {"type": "String"}
+    }
+  },
+  "shareEmailTooLargeBodyImages": "These pictures are {size}. Most email apps stop at 20–25 MB.",
+  "@shareEmailTooLargeBodyImages": {
+    "placeholders": {
+      "size": {"type": "String"}
+    }
+  },
+  "shareEmailReduce": "Reduce and email",
+  "shareEmailReduceSub": "A smaller file, text stays readable",
+  "shareEmailRecommended": "Recommended",
+  "shareEmailFullSize": "Email at full size",
+  "settingsFeedback": "Send feedback",
+  "settingsFeedbackSub": "Tell us what to fix or add",
+  "reportPageProblem": "Report a problem with this page",
+  "feedbackAttachPage": "Attach this page",
+  "feedbackNoEmail": "No email app found on this phone",
+  "testReviewPrompt": "Show the rating prompt now"
 }

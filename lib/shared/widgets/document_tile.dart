@@ -25,6 +25,7 @@ class DocumentTile extends StatelessWidget {
     this.onLongPress,
     this.selecting = false,
     this.selected = false,
+    this.highlight = false,
   });
 
   final ScanDocument document;
@@ -37,6 +38,9 @@ class DocumentTile extends StatelessWidget {
   final VoidCallback? onLongPress;
   final bool selecting;
   final bool selected;
+
+  /// v1.4 R3, V14-K: a PDF just saved, tinted for 2 s.
+  final bool highlight;
 
   @override
   Widget build(BuildContext context) {
@@ -58,11 +62,12 @@ class DocumentTile extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
-      child: Container(
+      child: AnimatedContainer(
+        duration: Motion.slow,
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
           // Round 11, P0-2: selected rows get an amber tint.
-          color: ticked ? c.accentSoft : null,
+          color: ticked || highlight ? c.accentSoft : c.accentSoft.withValues(alpha: 0),
           border: Border(bottom: BorderSide(color: c.border)),
         ),
         child: Row(

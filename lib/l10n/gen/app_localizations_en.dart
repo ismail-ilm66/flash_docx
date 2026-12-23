@@ -2527,4 +2527,50 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get badgeNew => 'NEW';
+
+  @override
+  String get viewerEmail => 'Email';
+
+  @override
+  String get shareEmailTooLargeTitle => 'Too large for email';
+
+  @override
+  String shareEmailTooLargeBody(String size) {
+    return 'This PDF is $size. Most email apps stop at 20–25 MB.';
+  }
+
+  @override
+  String shareEmailTooLargeBodyImages(String size) {
+    return 'These pictures are $size. Most email apps stop at 20–25 MB.';
+  }
+
+  @override
+  String get shareEmailReduce => 'Reduce and email';
+
+  @override
+  String get shareEmailReduceSub => 'A smaller file, text stays readable';
+
+  @override
+  String get shareEmailRecommended => 'Recommended';
+
+  @override
+  String get shareEmailFullSize => 'Email at full size';
+
+  @override
+  String get settingsFeedback => 'Send feedback';
+
+  @override
+  String get settingsFeedbackSub => 'Tell us what to fix or add';
+
+  @override
+  String get reportPageProblem => 'Report a problem with this page';
+
+  @override
+  String get feedbackAttachPage => 'Attach this page';
+
+  @override
+  String get feedbackNoEmail => 'No email app found on this phone';
+
+  @override
+  String get testReviewPrompt => 'Show the rating prompt now';
 }

@@ -85,9 +85,12 @@ abstract final class PerfLog {
   ///     [FD-MEM] page=3 rssMB=212
   ///
   /// [tag] is `QUEUE`, `PAGE` or `MEM`; [fields] in order.
-  static void tagged(String tag, Map<String, Object?> fields, {String? isolate}) {
+  ///
+  /// [words] go right after the tag (`[FD-REVIEW] asked count=1`).
+  static void tagged(String tag, Map<String, Object?> fields, {String? isolate, String? words}) {
     if (!enabled) return;
     final line = StringBuffer('[FD-$tag]');
+    if (words != null) line.write(' $words');
     for (final e in fields.entries) {
       if (e.value != null) line.write(' ${e.key}=${e.value}');
     }

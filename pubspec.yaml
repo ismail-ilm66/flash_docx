@@ -59,6 +59,8 @@ dependencies:
   firebase_remote_config: ^7.0.1
   google_mobile_ads: ^9.2.0
   in_app_update: ^4.2.5
+  # v1.4 R3, V14-J: Google Play's own rating dialog.
+  in_app_review: ^2.0.12
 
 dev_dependencies:
   drift_dev: ^2.34.0

@@ -7,6 +7,7 @@ import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/perf/ui_watch.dart';
 import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
+import 'package:flash_dox/core/services/review_prompt.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -30,9 +31,11 @@ Future<void> bootstrap(Flavor flavor) async {
 
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
+    ReviewPrompt.sessionError();
     FirebaseServices.instance.error(details.exception, details.stack ?? StackTrace.current, fatal: true);
   };
   PlatformDispatcher.instance.onError = (error, stack) {
+    ReviewPrompt.sessionError();
     FirebaseServices.instance.error(error, stack, fatal: true);
     debugPrint('Uncaught: $error\n$stack');
     return true;
@@ -40,6 +43,7 @@ Future<void> bootstrap(Flavor flavor) async {
 
   await configureDependencies();
   PerfLog.on = getIt<PrefsService>().perfLog;
+  await ReviewPrompt.init(getIt<PrefsService>());
 
   // Round 11k, P0-43: freezes in the [FD-PERF] log (test build).
   UiWatch.install();

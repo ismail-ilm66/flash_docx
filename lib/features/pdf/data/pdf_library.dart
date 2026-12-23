@@ -11,6 +11,7 @@ import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/pdf/data/pdf_engine.dart';
 import 'package:flash_dox/features/pdf/domain/page_ranges.dart';
 import 'package:flash_dox/features/pdf/domain/pdf_error.dart';
+import 'package:flutter/foundation.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
@@ -27,6 +28,11 @@ class PdfLibrary {
   final FileStore _files;
   final AddPdfFile _add;
   final ImageProcessor _processor;
+
+  /// v1.4 R3, V14-K: the PDF saved last (any tool, or the viewer) and when
+  /// Save was tapped. Home shows it on All, at the top, tinted for 2 s,
+  /// then sets this back to null.
+  static final saved = ValueNotifier<({String id, DateTime at})?>(null);
 
   /// R2-09: [path] is in the app's own storage (its cache, where PDFs from
   /// other apps are copied, or its files), so saving can move it.
@@ -74,6 +80,7 @@ class PdfLibrary {
     String? firstPage,
   }) async {
     final total = Stopwatch()..start();
+    final tapped = DateTime.now();
     final PdfInfo known;
     try {
       known = info ?? await _engine.info(path);
@@ -93,6 +100,7 @@ class PdfLibrary {
     );
     final rowMs = total.elapsedMilliseconds;
     return r.map((doc) {
+      saved.value = (id: doc.id, at: tapped);
       if (!known.locked) {
         _thumb(doc, firstPage: firstPage).whenComplete(() {
           FileStore.pdfThumbs.value++;

@@ -7,7 +7,6 @@ import 'package:flash_dox/app/router/routes.dart';
 import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
-import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/core/utils/date_format.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/watch_documents.dart';
@@ -16,8 +15,10 @@ import 'package:flash_dox/features/documents/presentation/widgets/document_menu.
 import 'package:flash_dox/features/documents/presentation/widgets/suggestion_banner.dart';
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/editor/presentation/widgets/page_strip.dart';
+import 'package:flash_dox/features/export/presentation/email_share.dart';
 import 'package:flash_dox/features/export/presentation/share_sheet.dart';
 import 'package:flash_dox/features/export/presentation/whatsapp_share.dart';
+import 'package:flash_dox/features/feedback/send_feedback.dart';
 import 'package:flash_dox/features/pdf/domain/pdf_input.dart';
 import 'package:flash_dox/features/pdf/presentation/pdf_viewer_page.dart';
 import 'package:flash_dox/features/photo/domain/photo_frame.dart';
@@ -40,7 +41,7 @@ class ViewerPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) => getIt<ViewerCubit>(param1: documentId),
-      child: const _ViewerView(),
+      child: const ReviewPromptSpot(child: _ViewerView()),
     );
   }
 }
@@ -118,6 +119,12 @@ class _ViewerViewState extends State<_ViewerView> {
                 leading: const AppIcon(AppIcons.delete),
                 onTap: () => Navigator.of(ctx).pop(_ViewerAction.deletePage),
               ),
+            if (s.current != null)
+              SheetAction(
+                label: l.reportPageProblem,
+                leading: const AppIcon(AppIcons.feedback),
+                onTap: () => Navigator.of(ctx).pop(_ViewerAction.report),
+              ),
             SheetAction(
               label: l.viewerDelete,
               leading: const AppIcon(AppIcons.delete),
@@ -136,6 +143,8 @@ class _ViewerViewState extends State<_ViewerView> {
         await moveToFolderFlow(context, doc, cubit.moveTo);
       case _ViewerAction.sign:
         await openSignFlow(context, doc.id, pageId: s.current?.id);
+      case _ViewerAction.report:
+        await sendFeedback(context, page: s.current, mode: doc.mode);
       case _ViewerAction.deletePage:
         final ok = await AppDialog.confirm(
           context,
@@ -627,13 +636,15 @@ class _ViewerViewState extends State<_ViewerView> {
                           ),
                       ],
                     ),
-                    // Update 2, U2-19: WhatsApp + Share, equal pills
-                    // under the tools.
+                    // Update 2, U2-19 / V14-G: Email + WhatsApp + Share,
+                    // equal pills under the tools.
                     const SizedBox(height: 12),
-                    FutureBuilder<String?>(
-                      future: getIt<ShareService>().whatsApp(),
-                      builder: (context, wa) => SharePills(
-                        whatsApp: wa.data != null,
+                    FutureBuilder<({bool whatsApp, bool email})>(
+                      future: quickShareApps(),
+                      builder: (context, apps) => SharePills(
+                        whatsApp: apps.data?.whatsApp ?? false,
+                        email: apps.data?.email ?? false,
+                        onEmail: pages.isEmpty ? null : () => unawaited(shareToEmail(context, doc)),
                         onWhatsApp: pages.isEmpty ? null : () => unawaited(shareToWhatsApp(context, doc)),
                         onShare: pages.isEmpty ? null : () => showShareSheet(context, doc),
                       ),
@@ -782,4 +793,4 @@ class _WithSuggestion extends StatelessWidget {
   }
 }
 
-enum _ViewerAction { rename, moveToFolder, sign, deletePage, delete }
+enum _ViewerAction { rename, moveToFolder, sign, deletePage, report, delete }

@@ -7,7 +7,7 @@ import 'package:flash_dox/app/router/routes.dart';
 import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
-import 'package:flash_dox/core/services/share_service.dart';
+import 'package:flash_dox/core/services/review_prompt.dart';
 import 'package:flash_dox/core/utils/bytes.dart';
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -377,7 +377,7 @@ class _PdfViewerPageState extends State<PdfViewerPage> with SingleTickerProvider
 
   // ---------- actions ----------
 
-  Future<void> _share({required bool whatsApp}) => sharePdfFile(context, _input.path, _input.name, whatsApp: whatsApp);
+  Future<void> _share({required ShareTarget to}) => sharePdfFile(context, _input.path, _input.name, to: to);
 
   bool _saving = false;
 
@@ -497,7 +497,9 @@ class _PdfViewerPageState extends State<PdfViewerPage> with SingleTickerProvider
   // ---------- build ----------
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ReviewPromptSpot(child: Builder(builder: _screen));
+
+  Widget _screen(BuildContext context) {
     final l = context.l10n;
     final c = context.colors;
     final ready = _sizes != null;
@@ -637,12 +639,14 @@ class _PdfViewerPageState extends State<PdfViewerPage> with SingleTickerProvider
                 ],
               ),
               const SizedBox(height: 12),
-              FutureBuilder<String?>(
-                future: getIt<ShareService>().whatsApp(),
-                builder: (context, wa) => SharePills(
-                  whatsApp: wa.data != null,
-                  onWhatsApp: () => unawaited(_share(whatsApp: true)),
-                  onShare: () => unawaited(_share(whatsApp: false)),
+              FutureBuilder<({bool whatsApp, bool email})>(
+                future: quickShareApps(),
+                builder: (context, apps) => SharePills(
+                  whatsApp: apps.data?.whatsApp ?? false,
+                  email: apps.data?.email ?? false,
+                  onEmail: () => unawaited(_share(to: ShareTarget.email)),
+                  onWhatsApp: () => unawaited(_share(to: ShareTarget.whatsapp)),
+                  onShare: () => unawaited(_share(to: ShareTarget.share)),
                 ),
               ),
             ],

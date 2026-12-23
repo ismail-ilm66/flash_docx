@@ -4347,6 +4347,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'NEW'**
   String get badgeNew;
+
+  /// No description provided for @viewerEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'Email'**
+  String get viewerEmail;
+
+  /// No description provided for @shareEmailTooLargeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Too large for email'**
+  String get shareEmailTooLargeTitle;
+
+  /// No description provided for @shareEmailTooLargeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This PDF is {size}. Most email apps stop at 20–25 MB.'**
+  String shareEmailTooLargeBody(String size);
+
+  /// No description provided for @shareEmailTooLargeBodyImages.
+  ///
+  /// In en, this message translates to:
+  /// **'These pictures are {size}. Most email apps stop at 20–25 MB.'**
+  String shareEmailTooLargeBodyImages(String size);
+
+  /// No description provided for @shareEmailReduce.
+  ///
+  /// In en, this message translates to:
+  /// **'Reduce and email'**
+  String get shareEmailReduce;
+
+  /// No description provided for @shareEmailReduceSub.
+  ///
+  /// In en, this message translates to:
+  /// **'A smaller file, text stays readable'**
+  String get shareEmailReduceSub;
+
+  /// No description provided for @shareEmailRecommended.
+  ///
+  /// In en, this message translates to:
+  /// **'Recommended'**
+  String get shareEmailRecommended;
+
+  /// No description provided for @shareEmailFullSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Email at full size'**
+  String get shareEmailFullSize;
+
+  /// No description provided for @settingsFeedback.
+  ///
+  /// In en, this message translates to:
+  /// **'Send feedback'**
+  String get settingsFeedback;
+
+  /// No description provided for @settingsFeedbackSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Tell us what to fix or add'**
+  String get settingsFeedbackSub;
+
+  /// No description provided for @reportPageProblem.
+  ///
+  /// In en, this message translates to:
+  /// **'Report a problem with this page'**
+  String get reportPageProblem;
+
+  /// No description provided for @feedbackAttachPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Attach this page'**
+  String get feedbackAttachPage;
+
+  /// No description provided for @feedbackNoEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'No email app found on this phone'**
+  String get feedbackNoEmail;
+
+  /// No description provided for @testReviewPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the rating prompt now'**
+  String get testReviewPrompt;
 }
 
 class _AppLocalizationsDelegate

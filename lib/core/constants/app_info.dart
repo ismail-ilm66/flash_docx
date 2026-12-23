@@ -13,4 +13,8 @@ abstract final class AppInfo {
   static const String playStoreUrl =
       'https://play.google.com/store/apps/details?id=$androidPackage';
   static const String appStoreUrl = 'https://apps.apple.com/app/id0000000000';
+
+  /// v1.4 R3, V14-I: the support address on the Play listing (Store
+  /// settings › Contact details). Remote Config `support_email` replaces it.
+  static const String supportEmail = 'ilm68265@gmail.com';
 }

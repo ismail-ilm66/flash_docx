@@ -368,6 +368,22 @@ void main() {
     );
   });
 
+  test('v1.4 R3, V14-G: email attaches the files with the name as the subject and keeps them for the email app', () async {
+    final jpg = (await export.prepare(
+      doc,
+      const ExportOptions(footer: false),
+    )).getOrElse((_) => const PreparedExport([])).files;
+    when(() => share.sendToEmail(any(), mime: any(named: 'mime'), subject: any(named: 'subject'))).thenAnswer((_) async => const Right(unit));
+    when(() => repo.logActivity(any(), any())).thenAnswer((_) async => const Right(unit));
+    final r = await export.deliver(doc, jpg, const ExportOptions(fileName: 'My lease', footer: false), ExportTarget.email);
+    expect(r.isRight(), isTrue);
+    final call = verify(() => share.sendToEmail(captureAny(), mime: captureAny(named: 'mime'), subject: captureAny(named: 'subject'))).captured;
+    final sent = call[0] as List<File>;
+    expect(call[1], 'application/pdf');
+    expect(call[2], 'My lease');
+    expect(sent.every((f) => f.existsSync()), isTrue, reason: 'the email app reads them after we return');
+  });
+
   test('deliver names the files after the chosen file name', () async {
     // Footer off: the prepared files are then the cached renders themselves.
     final jpg = (await export.prepare(

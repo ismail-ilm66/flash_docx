@@ -8,6 +8,7 @@ import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
+import 'package:flash_dox/core/services/review_prompt.dart';
 import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/core/services/shortcut_service.dart';
 import 'package:flash_dox/core/utils/id.dart';
@@ -19,6 +20,7 @@ import 'package:flash_dox/features/documents/presentation/widgets/reorder_sheet.
 import 'package:flash_dox/features/export/domain/entities/export_options.dart';
 import 'package:flash_dox/features/export/domain/usecases/export_document.dart';
 import 'package:flash_dox/features/export/presentation/bloc/export_bloc.dart';
+import 'package:flash_dox/features/export/presentation/email_share.dart';
 import 'package:flash_dox/features/ocr/domain/text_recognizer.dart';
 import 'package:flash_dox/features/pdf/data/pdf_engine.dart';
 import 'package:flash_dox/features/pdf/data/pdf_inbox.dart';
@@ -35,6 +37,7 @@ import 'package:flash_dox/features/scanner/data/import_service.dart';
 import 'package:flash_dox/features/signature/presentation/pages/sign_document_page.dart';
 import 'package:flash_dox/shared/widgets/widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:fpdart/fpdart.dart' show Either, Unit;
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
@@ -472,14 +475,24 @@ Future<void> _toText(BuildContext context, PdfInput input) async {
 /// Update 2: the PDF at [path] to the share sheet (or WhatsApp), as
 /// "[name].pdf" (a copy in the export folder, so the name is the one the
 /// other app shows).
-Future<void> sharePdfFile(BuildContext context, String path, String name, {bool whatsApp = false}) async {
+Future<void> sharePdfFile(BuildContext context, String path, String name, {ShareTarget to = ShareTarget.share}) async {
   final out = File(getIt<FileStore>().exportPath('pdf_${newId()}/${PdfLibrary.safeName(name)}.pdf'));
   await out.parent.create(recursive: true);
   final f = await File(path).copy(out.path);
+  if (!context.mounted) return;
   final share = getIt<ShareService>();
-  final r = whatsApp ? await share.sendToWhatsApp([f]) : await share.shareFiles([f], subject: name);
-  if (!whatsApp) unawaited(f.parent.delete(recursive: true).then((_) {}, onError: (_) {}));
-  if (r.isLeft() && whatsApp && context.mounted) context.showSnack(context.l10n.pdfErrDamaged, error: true);
+  final Either<Failure, Unit> r;
+  if (to == ShareTarget.email) {
+    // V14-G: "Too large for email" first when it's over 20 MB.
+    r = await emailPdfFile(context, f, name);
+  } else {
+    r = to == ShareTarget.whatsapp ? await share.sendToWhatsApp([f]) : await share.shareFiles([f], subject: name);
+  }
+  // WhatsApp and the email app read the file after we return.
+  if (to == ShareTarget.share) unawaited(f.parent.delete(recursive: true).then((_) {}, onError: (_) {}));
+  if (r.getLeft().toNullable() case final failure? when to != ShareTarget.share && failure is! CancelledFailure && context.mounted) {
+    context.showSnack(to == ShareTarget.whatsapp ? context.l10n.pdfErrDamaged : context.l10n.errorGeneric, error: true);
+  }
 }
 
 /// Update 2: a Home tool (Sign, Reduce size's Max file size, Extract

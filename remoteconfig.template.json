@@ -41,6 +41,20 @@
       },
       "valueType": "BOOLEAN",
       "description": "Show the optional 'New update available' sheet (Update / Later) on Home when Google Play has a newer version. On when not set."
+    },
+    "support_email": {
+      "defaultValue": {
+        "value": "ilm68265@gmail.com"
+      },
+      "valueType": "STRING",
+      "description": "v1.4 R3, V14-I: where Send feedback and 'Report a problem with this page' go (the Play listing's contact address)."
+    },
+    "review_after_shares": {
+      "defaultValue": {
+        "value": "2"
+      },
+      "valueType": "NUMBER",
+      "description": "v1.4 R3, V14-J: Google Play's rating dialog after this many successful shares or saves (then at most every 30 days, 3 times)."
     }
   }
 }

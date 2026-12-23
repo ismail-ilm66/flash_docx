@@ -9,6 +9,7 @@ import 'package:flash_dox/app/router/app_router.dart';
 import 'package:flash_dox/app/router/routes.dart';
 import 'package:flash_dox/app/theme/app_theme.dart';
 import 'package:flash_dox/core/services/file_store.dart';
+import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/features/documents/data/db/app_database.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/repositories/document_repository.dart';
@@ -471,8 +472,16 @@ void main() {
 
   testWidgets('Update 2, U2-19: WhatsApp and Share are equal pills under the tools', (tester) async {
     const apps = MethodChannel('com.swtnoa.flashdox/apps');
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(apps, (call) async => call.method == 'whatsapp' ? 'com.whatsapp' : true);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      apps,
+      (call) async => switch (call.method) {
+        'whatsapp' => 'com.whatsapp',
+        'emailApp' => false,
+        _ => true,
+      },
+    );
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(apps, null));
+    getIt<ShareService>().resetForTests();
     final router = await pumpApp(tester);
     router.go(Routes.viewer(doc.id));
     await settle(tester);
@@ -484,6 +493,54 @@ void main() {
     expect(tester.getTopLeft(wa).dy, tester.getTopLeft(share).dy);
     expect(tester.getTopLeft(share).dx - tester.getTopRight(wa).dx, 12, reason: '12 dp gap');
     expectNothingCutOff(tester, 'Viewer with WhatsApp');
+    await close(tester);
+  });
+
+  testWidgets('v1.4 R3, V14-G: Email, WhatsApp and Share are three equal pills at 360 px', (tester) async {
+    const apps = MethodChannel('com.swtnoa.flashdox/apps');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      apps,
+      (call) async => switch (call.method) {
+        'whatsapp' => 'com.whatsapp',
+        _ => true,
+      },
+    );
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(apps, null));
+    getIt<ShareService>().resetForTests();
+    final router = await pumpApp(tester);
+    router.go(Routes.viewer(doc.id));
+    await settle(tester);
+    Finder pill(String label) => find.ancestor(of: find.text(label), matching: find.byWidgetPredicate((w) => w is FilledButton));
+    final email = pill(l.viewerEmail);
+    final wa = pill(l.viewerWhatsApp);
+    final share = pill(l.viewerShare);
+    expect(email, findsOneWidget);
+    expect(tester.getSize(email), tester.getSize(wa), reason: 'exactly equal');
+    expect(tester.getSize(wa), tester.getSize(share), reason: 'exactly equal');
+    expect(tester.getSize(email).height, 50);
+    expect(tester.getTopRight(email).dx < tester.getTopLeft(wa).dx, isTrue, reason: 'Email first');
+    expect(tester.getTopRight(wa).dx < tester.getTopLeft(share).dx, isTrue, reason: 'WhatsApp in the middle');
+    expect(tester.getTopLeft(wa).dx - tester.getTopRight(email).dx, 8, reason: '8 dp gap');
+    expectNothingCutOff(tester, 'Viewer with Email');
+    await close(tester);
+
+    // At the normal font size the envelope shows too.
+    getIt<ShareService>().resetForTests();
+    final normal = await pumpApp(tester, textScale: 1);
+    normal.go(Routes.viewer(doc.id));
+    await settle(tester);
+    expect(find.byWidgetPredicate((w) => w is AppIcon && w.icon == AppIcons.mail), findsOneWidget);
+    expectNothingCutOff(tester, 'Viewer with Email, 1×');
+
+    // Email only: Email and Share, two equal pills.
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(apps, (call) async => call.method == 'whatsapp' ? null : true);
+    getIt<ShareService>().resetForTests();
+    normal.go(Routes.home);
+    await settle(tester);
+    normal.go(Routes.viewer(doc.id));
+    await settle(tester);
+    expect(pill(l.viewerWhatsApp), findsNothing);
+    expect(tester.getSize(pill(l.viewerEmail)), tester.getSize(pill(l.viewerShare)));
     await close(tester);
   });
 

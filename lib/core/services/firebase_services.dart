@@ -5,6 +5,7 @@ import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
+import 'package:flash_dox/core/constants/app_info.dart';
 import 'package:flutter/foundation.dart';
 import 'package:in_app_update/in_app_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -13,7 +14,13 @@ enum UsageEvent {
   scanCompleted('scan_completed'),
   exportCompleted('export_completed'),
   ocrCompleted('ocr_completed'),
-  rewardEarned('reward_earned')
+  rewardEarned('reward_earned'),
+
+  /// v1.4 R3: a share or save reached its target (`target`).
+  share('share'),
+  emailTooLarge('email_too_large'),
+  feedbackOpen('feedback_open'),
+  reviewPrompt('review_prompt')
   ;
 
   const UsageEvent(this.key);
@@ -156,10 +163,36 @@ class FirebaseServices extends ChangeNotifier {
     FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(true),
   ]);
 
-  void event(UsageEvent event) {
+  void event(UsageEvent event, [Map<String, Object>? parameters]) {
     if (ready) {
-      FirebaseAnalytics.instance.logEvent(name: event.key).ignore();
+      FirebaseAnalytics.instance.logEvent(name: event.key, parameters: parameters).ignore();
     }
+  }
+
+  /// A Remote Config value the console has set (null when it never set
+  /// it, or before the first fetch).
+  RemoteConfigValue? _remote(String key) {
+    final config = _config;
+    if (config == null) return null;
+    try {
+      final v = config.getValue(key);
+      return v.source == ValueSource.valueStatic ? null : v;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// v1.4 R3, V14-I: where Send feedback goes (the Play listing's contact
+  /// address unless Remote Config `support_email` says otherwise).
+  String get supportEmail {
+    final v = _remote('support_email')?.asString().trim() ?? '';
+    return v.contains('@') ? v : AppInfo.supportEmail;
+  }
+
+  /// v1.4 R3, V14-J: Remote Config `review_after_shares` (default 2).
+  int get reviewAfterShares {
+    final v = _remote('review_after_shares')?.asInt() ?? 0;
+    return v > 0 ? v : 2;
   }
 
   void error(Object error, StackTrace stack, {required bool fatal}) {

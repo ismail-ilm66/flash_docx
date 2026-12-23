@@ -23,6 +23,7 @@ import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/export/domain/usecases/export_document.dart';
 import 'package:flash_dox/features/export/presentation/bloc/export_bloc.dart';
 import 'package:flash_dox/features/export/presentation/share_sheet.dart';
+import 'package:flash_dox/features/pdf/data/pdf_library.dart';
 import 'package:flash_dox/features/pdf/presentation/pdf_navigation.dart';
 import 'package:flash_dox/features/photo/presentation/photo_crop_page.dart';
 import 'package:flash_dox/features/reduce/presentation/reduce_size_page.dart';
@@ -43,7 +44,7 @@ class HomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) => getIt<HomeCubit>(),
-      child: const _HomeView(),
+      child: const ReviewPromptSpot(child: _HomeView()),
     );
   }
 }
@@ -61,7 +62,7 @@ class _HomeView extends StatefulWidget {
 /// the header): the Scan a document card with ID Card ·
 /// Passport · Import, Tools, folder pills and the documents. A floating
 /// camera button sits bottom right; no bottom navigation.
-class _HomeViewState extends State<_HomeView> {
+class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   StreamSubscription<List<String>>? _shareSub;
   bool _importing = false;
   bool _searching = false;
@@ -71,9 +72,17 @@ class _HomeViewState extends State<_HomeView> {
   // Native ads between Recent rows (Remote Config `recent_ad_every`).
   final ListNativeAds _listAds = ListNativeAds();
 
+  /// v1.4 R3, V14-K: the PDF just saved ([PdfLibrary.saved]), tinted for
+  /// 2 s once Home is on screen; [_toLog] until its row is listed.
+  String? _highlight;
+  ({String id, DateTime at})? _toLog;
+  Timer? _highlightTimer;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    PdfLibrary.saved.addListener(_onPdfSaved);
     _listAds.addListener(_onListAds);
     final shareIn = getIt<ShareInService>();
     unawaited(_initialImages(shareIn));
@@ -91,6 +100,9 @@ class _HomeViewState extends State<_HomeView> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    PdfLibrary.saved.removeListener(_onPdfSaved);
+    _highlightTimer?.cancel();
     ShortcutService.importRequests.removeListener(_onImportShortcut);
     LeaveAppGuard.interceptor = null;
     _shareSub?.cancel();
@@ -104,6 +116,73 @@ class _HomeViewState extends State<_HomeView> {
 
   void _onListAds() {
     if (mounted) setState(() {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // V14-K: a PDF saved by an "Open with" copy of the app (its own
+    // database connection) shows when the user comes back.
+    if (state == AppLifecycleState.resumed) context.read<HomeCubit>().refresh();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Home is on screen again (or opened after the save): show the saved PDF.
+    if ((ModalRoute.of(context)?.isCurrent ?? true) && PdfLibrary.saved.value != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showSaved();
+      });
+    }
+  }
+
+  /// V14-K: a PDF was saved (viewer or a tool): Home goes to All and
+  /// search ends, so nothing filters it out.
+  void _onPdfSaved() {
+    final saved = PdfLibrary.saved.value;
+    if (saved == null || !mounted) return;
+    _toLog = saved;
+    context.read<HomeCubit>().setFolder(null);
+    if (_searching) _closeSearch();
+    _logSaved(context.read<HomeCubit>().state);
+    if (ModalRoute.of(context)?.isCurrent ?? false) _showSaved();
+  }
+
+  /// `[FD-PERF] step=pdf_save_home`: Save tapped → the row is in the list.
+  void _logSaved(HomeState s) {
+    final saved = _toLog;
+    if (saved == null || !s.documents.any((d) => d.id == saved.id)) return;
+    _toLog = null;
+    PerfLog.tagged('PERF', {
+      'step': 'pdf_save_home',
+      'doc': PerfLog.shortId(saved.id),
+      'in_list_ms': DateTime.now().difference(saved.at).inMilliseconds,
+    });
+  }
+
+  /// The saved PDF at the top of Recent, tinted for 2 s.
+  void _showSaved() {
+    final saved = PdfLibrary.saved.value;
+    if (saved == null) return;
+    _toLog ??= saved;
+    final cubit = context.read<HomeCubit>();
+    if (cubit.state.folder != null) cubit.setFolder(null);
+    _logSaved(cubit.state);
+    if (_scroll.hasClients) unawaited(_scroll.animateTo(0, duration: Motion.slow, curve: Curves.easeOut));
+    PdfLibrary.saved.value = null;
+    _highlightTimer?.cancel();
+    setState(() => _highlight = saved.id);
+    _highlightTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _highlight = null);
+    });
+  }
+
+  /// V14-K: pull to refresh subscribes to the list again.
+  Future<void> _pullRefresh() async {
+    final cubit = context.read<HomeCubit>();
+    final next = cubit.stream.first;
+    cubit.refresh();
+    await next.timeout(const Duration(seconds: 3), onTimeout: () => cubit.state);
   }
 
   void _onImportShortcut() {
@@ -376,8 +455,11 @@ class _HomeViewState extends State<_HomeView> {
     final l = context.l10n;
     final c = context.colors;
     return BlocConsumer<HomeCubit, HomeState>(
-      listenWhen: (a, b) => a.selecting != b.selecting,
-      listener: (context, s) => _syncBack(),
+      listenWhen: (a, b) => a.selecting != b.selecting || a.all != b.all,
+      listener: (context, s) {
+        _syncBack();
+        _logSaved(s);
+      },
       builder: (context, s) {
         final cubit = context.read<HomeCubit>();
         final showEmpty = !s.loading && s.all.isEmpty && s.search.isEmpty;
@@ -501,6 +583,7 @@ class _HomeViewState extends State<_HomeView> {
                     document: d,
                     selecting: s.selecting,
                     selected: s.selected.contains(d.id),
+                    highlight: d.id == _highlight,
                     onTap: s.selecting ? () => cubit.toggleSelected(d.id) : () => context.push(Routes.viewer(d.id)),
                     onLongPress: s.selecting || _searching ? null : () => cubit.startSelection(d.id),
                     onMore: () => _onMore(context, d),
@@ -534,10 +617,16 @@ class _HomeViewState extends State<_HomeView> {
                         onSettings: () => context.push(Routes.settings),
                       ),
                     Expanded(
-                      child: CustomScrollView(
-                        controller: _scroll,
-                        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                        slivers: list,
+                      child: RefreshIndicator(
+                        onRefresh: _pullRefresh,
+                        color: c.accent,
+                        child: CustomScrollView(
+                          controller: _scroll,
+                          // Pull to refresh works on a short list too.
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                          slivers: list,
+                        ),
                       ),
                     ),
                   ],

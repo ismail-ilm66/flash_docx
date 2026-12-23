@@ -12,6 +12,7 @@ import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/documents/presentation/tools/tool_target.dart';
 import 'package:flash_dox/features/editor/presentation/bloc/page_editor_bloc.dart';
+import 'package:flash_dox/features/feedback/send_feedback.dart';
 import 'package:flash_dox/features/photo/domain/face_locator.dart';
 import 'package:flash_dox/shared/widgets/widgets.dart';
 import 'package:flash_dox/shared/widgets/zoomable_pages.dart';
@@ -107,6 +108,22 @@ class _EnhanceViewState extends State<_EnhanceView> {
 
   /// Round 6, P0-3: a nearly full phone may fail to save; say so (without
   /// blocking) before saving.
+  /// v1.4 R3, V14-I: Enhance's ⋮.
+  Future<void> _more(BuildContext context, ScanPage page, ScanMode mode) async {
+    final report = await AppBottomSheet.show<bool>(
+      context,
+      builder: (ctx) => AppBottomSheet(
+        child: SheetAction(
+          label: ctx.l10n.reportPageProblem,
+          leading: const AppIcon(AppIcons.feedback),
+          onTap: () => Navigator.of(ctx).pop(true),
+        ),
+      ),
+    );
+    if (report != true || !context.mounted) return;
+    await sendFeedback(context, page: page, mode: mode);
+  }
+
   Future<void> _save(PageEditorBloc bloc) async {
     final free = await getIt<StorageService>().freeBytes();
     if (!mounted) return;
@@ -241,6 +258,13 @@ class _EnhanceViewState extends State<_EnhanceView> {
                   ? l.pageOfTotal(s.index + 1, s.pages.length)
                   : null,
               actions: [
+                // v1.4 R3, V14-I: ⋮ › Report a problem with this page.
+                if (page != null)
+                  IconButton(
+                    tooltip: l.commonMore,
+                    icon: const AppIcon(AppIcons.more, size: 20),
+                    onPressed: () => _more(context, page, s.args.mode),
+                  ),
                 TopBarTextAction(
                   label: l.enhanceDone,
                   onPressed: page == null || saving ? null : () => _save(bloc),

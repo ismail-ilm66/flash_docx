@@ -34,7 +34,7 @@ class PerfRunDialog extends StatelessWidget {
       if (PerfLog.path case final p?) File(p),
     ].where((f) => f.existsSync()).toList();
     if (files.isEmpty) return;
-    await getIt<ShareService>().shareFiles(files, subject: 'Flash Dox [FD-PERF]');
+    await getIt<ShareService>().shareFiles(files, subject: 'Flash Dox [FD-PERF]', counts: false);
   }
 
   @override

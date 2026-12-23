@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flash_dox/core/error/failures.dart';
+import 'package:flash_dox/core/services/review_prompt.dart';
 import 'package:flutter/services.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:gal/gal.dart';
@@ -40,6 +41,12 @@ class SaveService {
   }
 
   Future<Either<Failure, Unit>> saveImages(List<File> files) async {
+    final r = await _saveImages(files);
+    if (r.isRight()) ReviewPrompt.shareSucceeded(ShareTarget.save);
+    return r;
+  }
+
+  Future<Either<Failure, Unit>> _saveImages(List<File> files) async {
     if (Platform.isAndroid) return _saveAndroid(files, image: true);
     try {
       if (!await Gal.hasAccess(toAlbum: true)) {
@@ -65,6 +72,12 @@ class SaveService {
   /// A PDF (or any file): Download/Flash Dox on Android; the OS "save to"
   /// dialog on iOS (`CancelledFailure` when dismissed).
   Future<Either<Failure, String>> saveFileWithDialog(File file) async {
+    final r = await _saveFile(file);
+    if (r.isRight()) ReviewPrompt.shareSucceeded(ShareTarget.save);
+    return r;
+  }
+
+  Future<Either<Failure, String>> _saveFile(File file) async {
     if (Platform.isAndroid) return (await _saveAndroid([file], image: false)).map((_) => lastSaved?.uri ?? '');
     try {
       final bytes = await file.readAsBytes();

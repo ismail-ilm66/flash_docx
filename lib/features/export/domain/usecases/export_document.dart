@@ -129,6 +129,13 @@ class ExportDocument {
   static int stepsFor(ScanDocument doc, ExportOptions o) =>
       usesOneImage(doc, o) ? 2 : doc.pages.length + (shrinks(doc, o) ? 1 : 0);
 
+  /// V14-G: the attachment's type for the email app.
+  static String emailMime(ExportOptions o) => switch (o.format) {
+    ExportFormat.pdf => 'application/pdf',
+    ExportFormat.jpg => 'image/jpeg',
+    ExportFormat.png => 'image/png',
+  };
+
   /// Prepare then deliver, in one go.
   Future<Either<Failure, Unit>> call(
     ScanDocument doc,
@@ -685,15 +692,18 @@ class ExportDocument {
       result = await _share.shareFiles(files, subject: doc.title);
     } else if (target == ExportTarget.whatsapp) {
       result = await _share.sendToWhatsApp(files, mime: options.isImage ? 'image/*' : 'application/pdf');
+    } else if (target == ExportTarget.email) {
+      // V14-G: the name the file is shared under is the subject.
+      result = await _share.sendToEmail(files, mime: emailMime(options), subject: options.fileName.trim().isEmpty ? doc.title : options.fileName.trim());
     } else if (options.isImage) {
       result = await _save.saveImages(files);
     } else {
       result = (await _save.saveFileWithDialog(files.first)).map((_) => unit);
     }
     // The sheet or save has the files now (or was closed): free the space.
-    // WhatsApp (U2-19) reads them after we return; they go with the export
-    // folder on the next launch.
-    if (target != ExportTarget.whatsapp) {
+    // WhatsApp (U2-19) and the email app (V14-G) read them after we return;
+    // they go with the export folder on the next launch.
+    if (target != ExportTarget.whatsapp && target != ExportTarget.email) {
       await _files.discardExportFiles([
         for (final f in [...prepared, ...files]) f.path,
       ]);

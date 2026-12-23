@@ -6,12 +6,14 @@ import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
+import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/core/utils/bytes.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/export/domain/entities/export_options.dart';
 import 'package:flash_dox/features/export/domain/entities/page_footer.dart';
 import 'package:flash_dox/features/export/domain/usecases/export_document.dart';
 import 'package:flash_dox/features/export/presentation/bloc/export_bloc.dart';
+import 'package:flash_dox/features/export/presentation/email_share.dart';
 import 'package:flash_dox/features/export/presentation/image_size_sheet.dart';
 import 'package:flash_dox/features/export/presentation/max_size_sheet.dart';
 import 'package:flash_dox/features/pdf/presentation/password_sheets.dart';
@@ -102,6 +104,12 @@ class _SharePanelState extends State<SharePanel> {
     if (_protect.value && !bloc.state.options.isImage) {
       password = await askNewPdfPassword(context);
       if (password == null || !mounted) return;
+    }
+    if (target == ExportTarget.email) {
+      // V14-G: these settings, "Too large for email" first when needed.
+      final sent = await shareToEmail(context, bloc.state.document, options: bloc.state.options, password: password);
+      if (sent && mounted && !widget.inline) Navigator.of(context).pop();
+      return;
     }
     bloc.add(ExportRequested(target, password: password));
   }
@@ -396,6 +404,21 @@ class _SharePanelState extends State<SharePanel> {
               const SizedBox(height: Space.x3),
             ],
             if (!preparing && !working && prep != null) ..._result(context, prep, o),
+            // V14-G: Email, when the phone has an email app.
+            FutureBuilder<bool>(
+              future: getIt<ShareService>().email(),
+              builder: (context, email) => email.data ?? false
+                  ? Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: SecondaryButton(
+                        label: l.viewerEmail,
+                        icon: AppIcons.mail,
+                        dense: true,
+                        onPressed: working ? null : () => _go(ExportTarget.email),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
             Row(
               children: [
                 Expanded(
