@@ -212,6 +212,28 @@ Future<PdfInput?> choosePdf(BuildContext context, {bool scansAsThemselves = fals
   return scanAsPdf(context, doc);
 }
 
+/// v1.4 B11-2 (Merge): several at once, in the order they were ticked,
+/// at most [max]. Scans become PDFs with the share settings; the Phone tab
+/// picks several files too.
+Future<List<PdfInput>> choosePdfs(BuildContext context, {int max = 20}) async {
+  final picked = await AppBottomSheet.show<List<Object>>(context, builder: (_) => _ChoosePdfSheet(max: max));
+  final inputs = <PdfInput>[];
+  for (final item in picked ?? const <Object>[]) {
+    if (!context.mounted) break;
+    switch (item) {
+      case InboxFile(:final error?):
+        context.showSnack(pdfErrorMessage(context, error), error: true);
+      case InboxFile(:final path, :final name):
+        inputs.add(PdfInput(path: path, name: name, pages: 0));
+      case final ScanDocument doc when doc.isPdfFile:
+        inputs.add(PdfInput.saved(doc));
+      case final ScanDocument doc:
+        if (await scanAsPdf(context, doc) case final input?) inputs.add(input);
+    }
+  }
+  return inputs;
+}
+
 /// U2-08: a scan as a PDF, with the user's share settings.
 Future<PdfInput?> scanAsPdf(BuildContext context, ScanDocument doc) async {
   final l = context.l10n;
@@ -263,7 +285,11 @@ Future<PdfInput?> pickPhotosAsPdf(BuildContext context, {bool camera = false}) a
 }
 
 class _ChoosePdfSheet extends StatefulWidget {
-  const _ChoosePdfSheet();
+  const _ChoosePdfSheet({this.max});
+
+  /// B11-2: several items, up to [max], returned as a list in tick order;
+  /// null picks one.
+  final int? max;
 
   @override
   State<_ChoosePdfSheet> createState() => _ChoosePdfSheetState();
@@ -272,17 +298,48 @@ class _ChoosePdfSheet extends StatefulWidget {
 class _ChoosePdfSheetState extends State<_ChoosePdfSheet> {
   bool _phone = false;
 
+  /// B11-2: the ticked items, in tick order.
+  final _ticked = <ScanDocument>[];
+
+  bool get _multiple => widget.max != null;
+
   Future<void> _pick() async {
-    final files = await PdfInbox.pick();
-    final f = files?.firstOrNull;
-    if (f != null && mounted) Navigator.of(context).pop(f);
+    final files = await PdfInbox.pick(multiple: _multiple);
+    if (files == null || files.isEmpty || !mounted) return;
+    Navigator.of(context).pop(_multiple ? files.take(widget.max!).toList() : files.first);
+  }
+
+  void _tap(ScanDocument d) {
+    if (!_multiple) {
+      Navigator.of(context).pop(d);
+      return;
+    }
+    setState(() {
+      final at = _ticked.indexWhere((t) => t.id == d.id);
+      if (at >= 0) {
+        _ticked.removeAt(at);
+      } else if (_ticked.length < widget.max!) {
+        _ticked.add(d);
+      }
+    });
+  }
+
+  int? _order(ScanDocument d) {
+    final at = _ticked.indexWhere((t) => t.id == d.id);
+    return at < 0 ? null : at + 1;
   }
 
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
     return AppBottomSheet(
-      title: l.pdfChooseTitle,
+      title: _multiple ? l.pdfChooseFilesTitle : l.pdfChooseTitle,
+      footer: _multiple && !_phone
+          ? PrimaryButton(
+              label: l.pdfAddFiles(_ticked.length),
+              onPressed: _ticked.isEmpty ? null : () => Navigator.of(context).pop(List<Object>.of(_ticked)),
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -313,7 +370,15 @@ class _ChoosePdfSheetState extends State<_ChoosePdfSheet> {
                 }
                 return Column(
                   children: [
-                    for (final d in docs.take(40)) DocumentTile(document: d, compact: true, onTap: () => Navigator.of(context).pop(d)),
+                    for (final d in docs.take(40))
+                      DocumentTile(
+                        document: d,
+                        compact: true,
+                        selecting: _multiple,
+                        selected: _order(d) != null,
+                        order: _order(d),
+                        onTap: () => _tap(d),
+                      ),
                   ],
                 );
               },

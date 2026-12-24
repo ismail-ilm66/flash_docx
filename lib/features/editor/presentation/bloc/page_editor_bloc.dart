@@ -4,9 +4,11 @@ import 'dart:math' as math;
 
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:equatable/equatable.dart';
+import 'package:flash_dox/app/di/injection.dart';
 import 'package:flash_dox/core/constants/sizes.dart';
 import 'package:flash_dox/core/error/failures.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/services/device_profile.dart';
 import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
@@ -758,6 +760,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     Emitter<PageEditorState> emit,
   ) async {
     _prefetchCancel?.cancel();
+    if (e.forEnhance && !_onEnhance) unawaited(_enhanceTimer.start(state.pages.length));
     if (e.forEnhance) _onEnhance = true;
     final cur = state.current;
     if (cur == null) return;
@@ -911,6 +914,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     ];
     for (final i in order) {
       if (token.isCancelled || emit.isDone || isClosed) return;
+      if (i >= state.pages.length) return;
       final p = state.pages[i];
       final neighbour = (i - i0).abs() == 1;
       try {
@@ -946,7 +950,13 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
         debugPrint('[editor] prefetch: $err');
       }
     }
+    // v1.4 B11-4: every page's look is ready.
+    if (!token.isCancelled && !isClosed && state.pages.every((p) => !PageFinisher.covers(p.edits) || _finisher.ready(p) != null)) {
+      unawaited(_enhanceTimer.allReady());
+    }
   }
+
+  final _enhanceTimer = EnhanceTimer();
 
   // ---------- fingers (round 11, P1-11) ----------
 
@@ -1069,6 +1079,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     bool settled = true,
   }) {
     _previews.remember(p.id, path);
+    if (p.id == state.current?.id) _enhanceTimer.firstShown();
     emit(
       state.copyWith(
         enhancePreviews: {...state.enhancePreviews, key: path},
@@ -1206,5 +1217,48 @@ class _DebounceTransformer<E> extends StreamTransformerBase<E, E> {
       },
     );
     return ctrl.stream;
+  }
+}
+
+/// v1.4 B11-4: the measurement the owner asked for, for a 15-page scan on
+/// the Huawei: `[FD-ENH] at=start|first|all ms= pages= free_mb= rss_mb=`
+/// (Enhance opened → the page on screen shows → every page is ready). The
+/// per-page `[FD-PERF] step=finish` lines give decode, filter, thumb and
+/// save.
+class EnhanceTimer {
+  Stopwatch? _clock;
+  int _pages = 0;
+  bool _first = false;
+  bool _all = false;
+
+  Future<void> start(int pages) async {
+    _clock = Stopwatch()..start();
+    _pages = pages;
+    await _log('start');
+  }
+
+  void firstShown() {
+    if (_clock == null || _first) return;
+    _first = true;
+    unawaited(_log('first'));
+  }
+
+  Future<void> allReady() async {
+    if (_clock == null || _all) return;
+    _all = true;
+    await _log('all');
+  }
+
+  Future<void> _log(String at) async {
+    if (!PerfLog.enabled) return;
+    final ms = _clock?.elapsedMilliseconds ?? 0;
+    final free = getIt.isRegistered<DeviceProfile>() ? await getIt<DeviceProfile>().freeBytes() : null;
+    PerfLog.tagged('ENH', {
+      'at': at,
+      'ms': ms,
+      'pages': _pages,
+      'free_mb': free == null ? '-' : free >> 20,
+      'rss_mb': ProcessInfo.currentRss >> 20,
+    });
   }
 }

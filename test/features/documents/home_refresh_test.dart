@@ -26,18 +26,13 @@ void main() {
         updatedAt: DateTime(2026),
       );
 
-  test('refresh subscribes again and sees a row saved elsewhere', () async {
+  test('refresh asks the list to read the database again (B11-1: a new subscription got the cached result)', () async {
     final watch = _Watch();
-    var rows = [doc('a')];
-    when(() => watch(search: any(named: 'search'))).thenAnswer((_) => Stream.value(rows));
+    when(() => watch(search: any(named: 'search'))).thenAnswer((_) => Stream.value([doc('a')]));
     final cubit = HomeCubit(watch, _Delete(), _Rename(), _Folder());
     await Future<void>.delayed(Duration.zero);
-    expect(cubit.state.all.map((d) => d.id), ['a']);
-
-    rows = [doc('a'), doc('pdf')];
     cubit.refresh();
-    await Future<void>.delayed(Duration.zero);
-    expect(cubit.state.all.map((d) => d.id), containsAll(['a', 'pdf']));
+    verify(watch.refresh).called(1);
     await cubit.close();
   });
 

@@ -163,6 +163,9 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.swtnoa.flashdox/device")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    // v1.4 B11-1: "openwith" when this copy runs in another
+                    // app's task (a PDF opened from WhatsApp or Files).
+                    "engine" -> result.success(if (isTaskRoot) "main" else "openwith")
                     "memory" -> try {
                         val am = getSystemService(ActivityManager::class.java)
                         val info = ActivityManager.MemoryInfo()

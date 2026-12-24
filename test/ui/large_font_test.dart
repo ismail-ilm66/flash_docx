@@ -527,6 +527,35 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('v1.4 B11-2: Merge picks several files, numbered in tick order', (tester) async {
+    final router = await pumpApp(tester);
+    router.go(Routes.pdfMerge);
+    await settle(tester);
+    await tester.tap(find.text(l.mergeAddPdf));
+    await settle(tester);
+    expect(find.text(l.pdfChooseFilesTitle), findsOneWidget);
+    final add = find.ancestor(of: find.text(l.pdfAddFiles(0)), matching: find.byType(FilledButton));
+    expect(tester.widget<FilledButton>(add).onPressed, isNull, reason: 'nothing ticked yet');
+    Finder number(String title, String n) =>
+        find.descendant(of: find.ancestor(of: find.text(title), matching: find.byType(DocumentTile)), matching: find.text(n));
+    await tester.tap(find.text('ID card'));
+    await tester.pump();
+    await tester.tap(find.text('Lease'));
+    await tester.pump();
+    final ticked = find.byWidgetPredicate((w) => w is DocumentTile && w.selected);
+    expect(ticked, findsNWidgets(2));
+    expect(number('ID card', '1'), findsOneWidget);
+    expect(find.text(l.pdfAddFiles(2)), findsOneWidget);
+    expectNothingCutOff(tester, 'Choose files to merge');
+    // Unticking the first moves the other to 1.
+    await tester.tap(find.text('ID card'));
+    await tester.pump();
+    expect(ticked, findsOneWidget);
+    expect(find.descendant(of: ticked, matching: find.text('1')), findsOneWidget);
+    expect(find.text(l.pdfAddFiles(1)), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('Update 2, U2-19: WhatsApp and Share are equal pills under the tools', (tester) async {
     const apps = MethodChannel('com.swtnoa.flashdox/apps');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(

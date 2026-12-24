@@ -1849,7 +1849,7 @@ abstract class AppLocalizations {
   /// No description provided for @adjustBlurry.
   ///
   /// In en, this message translates to:
-  /// **'This page looks blurry'**
+  /// **'Photo looks blurry'**
   String get adjustBlurry;
 
   /// No description provided for @cameraHintCard.
@@ -3921,6 +3921,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Choose a PDF'**
   String get pdfChooseTitle;
+
+  /// v1.4 B11-2: the chooser in multi-select (Merge).
+  ///
+  /// In en, this message translates to:
+  /// **'Choose files to merge'**
+  String get pdfChooseFilesTitle;
+
+  /// v1.4 B11-2: the multi-select chooser's button.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{Add files} =1{Add 1 file} other{Add {count} files}}'**
+  String pdfAddFiles(int count);
 
   /// No description provided for @pdfTabFlashDox.
   ///

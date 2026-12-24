@@ -67,6 +67,11 @@ abstract class PageEdits with _$PageEdits {
     /// Update 2, U2-21: blue and red pen strokes are removed from the page
     /// (off by default).
     @Default(false) bool penMarks,
+
+    /// v1.4 B11-3: the camera photo looked blurry (the phone moved), so
+    /// Auto takes its gentle setting: no extra sharpening and a softer
+    /// black point, so smeared text turns grey, never into black blobs.
+    @Default(false) bool blurry,
   }) = _PageEdits;
   const PageEdits._();
 

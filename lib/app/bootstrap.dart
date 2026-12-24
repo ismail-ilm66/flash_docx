@@ -8,6 +8,7 @@ import 'package:flash_dox/core/perf/ui_watch.dart';
 import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/services/review_prompt.dart';
+import 'package:flash_dox/features/documents/data/db/db_sync.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -47,11 +48,23 @@ Future<void> bootstrap(Flavor flavor) async {
   await configureDependencies();
   PerfLog.on = getIt<PrefsService>().perfLog;
   await ReviewPrompt.init(getIt<PrefsService>());
+  unawaited(_joinOtherCopies());
 
   // Round 11k, P0-43: freezes in the [FD-PERF] log (test build).
   UiWatch.install();
   unawaited(FirebaseServices.instance.start());
   runApp(const FlashDoxApp());
+}
+
+/// v1.4 B11-1: Home hears saves made in an "Open with" copy of the app.
+Future<void> _joinOtherCopies() async {
+  var engine = 'main';
+  try {
+    engine = await const MethodChannel('com.swtnoa.flashdox/device').invokeMethod<String>('engine') ?? engine;
+  } on Object {
+    // Off Android: one copy.
+  }
+  await getIt<DbSync>().start(engine: engine);
 }
 
 class _LogObserver extends BlocObserver {

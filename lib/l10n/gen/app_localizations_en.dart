@@ -1012,7 +1012,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cameraLowLight => 'Low light: turn on flash';
 
   @override
-  String get adjustBlurry => 'This page looks blurry';
+  String get adjustBlurry => 'Photo looks blurry';
 
   @override
   String get cameraHintCard => 'Fit the card in the frame';
@@ -2209,6 +2209,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pdfChooseTitle => 'Choose a PDF';
+
+  @override
+  String get pdfChooseFilesTitle => 'Choose files to merge';
+
+  @override
+  String pdfAddFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Add $count files',
+      one: 'Add 1 file',
+      zero: 'Add files',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get pdfTabFlashDox => 'Flash Dox';

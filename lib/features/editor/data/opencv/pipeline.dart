@@ -2742,9 +2742,9 @@ cv.Mat levelsL(cv.Mat bgr, double loPct, double hiPct, {double span = 252}) {
 /// Rounding between steps and then stretching contrast is what drew grey
 /// "marble" patches and contour lines on plain paper. [chroma] scales the
 /// colour (Colour boost 1.35, Grayscale 0).
-cv.Mat autoFilter(cv.Mat bgr, {double chroma = 1.10, bool protect = false}) {
+cv.Mat autoFilter(cv.Mat bgr, {double chroma = 1.10, bool protect = false, bool soft = false}) {
   final dn = denoise(bgr);
-  final out = autoFrom(dn, chroma: chroma, protect: protect);
+  final out = autoFrom(dn, chroma: chroma, protect: protect, soft: soft);
   dn.dispose();
   return out;
 }
@@ -3129,14 +3129,19 @@ double textPageStrength(cv.Mat gray) {
 /// (crayon fills, printed colour) out of the background division and the
 /// paper whitening. A result much darker than the page also takes the
 /// gentle path (R2-04's safety net).
-cv.Mat autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect = false}) {
-  if (!protect) return _autoFrom(dn, chroma: chroma, cacheKey: cacheKey);
+///
+/// v1.4 B11-3, [soft] (a blurry camera photo): no unsharp, and the darkest
+/// ink goes to L 24 rather than 0, so smeared text stays grey instead of
+/// turning into bold black blobs.
+cv.Mat autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect = false, bool soft = false}) {
+  if (soft) PerfLog.tagged('PAGE', {'auto': 'soft'}, isolate: 'worker');
+  if (!protect) return _autoFrom(dn, chroma: chroma, cacheKey: cacheKey, soft: soft);
   final share = colourShare(dn);
   if (share >= kCpGentle) {
     PerfLog.tagged('PAGE', {'colour_areas': share.toStringAsFixed(2), 'path': 'gentle'}, isolate: 'worker');
     return gentleColour(dn);
   }
-  final out = _autoFrom(dn, chroma: chroma, cacheKey: cacheKey, protect: true, lift: true);
+  final out = _autoFrom(dn, chroma: chroma, cacheKey: cacheKey, protect: true, lift: true, soft: soft);
   PerfLog.tagged('PAGE', {'colour_areas': share.toStringAsFixed(2), 'path': 'protected'}, isolate: 'worker');
   if (tooDark(out, dn)) {
     PerfLog.tagged('PAGE', {'fallback': 'too_dark', 'path': 'gentle'}, isolate: 'worker');
@@ -3146,7 +3151,7 @@ cv.Mat autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect
   return out;
 }
 
-cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect = false, bool lift = false}) {
+cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect = false, bool lift = false, bool soft = false}) {
   final flattened = _flatten(dn, cacheKey: cacheKey, protect: protect);
   final merged = flattened.flat;
   final colourAreas = flattened.colourAreas;
@@ -3169,11 +3174,13 @@ cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protec
   final lSub = _subF(labCh[0]);
   final lo = _percentileOf(lSub, 1);
   final hi = _percentileOf(lSub, 99.5);
-  final k = 99.0 / math.max(1e-3, hi - lo);
+  // B11-3: soft maps [lo, hi] to [24, 99] instead of [0, 99].
+  final floor = soft ? kSoftInkFloor : 0.0;
+  final k = (99.0 - floor) / math.max(1e-3, hi - lo);
   final stretched = labCh[0].convertTo(
     cv.MatType.CV_32FC1,
     alpha: k,
-    beta: -lo * k,
+    beta: floor - lo * k,
   );
   final l = _clip(stretched, 0, 100);
   stretched.dispose();
@@ -3202,12 +3209,18 @@ cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protec
   lab2.dispose();
   final f255 = bgrF.convertTo(cv.MatType.CV_32FC3, alpha: 255);
   bgrF.dispose();
-  // Unsharp, then the only rounding.
-  final blur = cv.gaussianBlur(f255, (0, 0), 1.2);
-  final sharp = cv.addWeighted(f255, 1.35, blur, -0.35, 0);
-  final out = sharp.convertTo(cv.MatType.CV_8UC3);
-  for (final x in [f255, blur, sharp]) {
-    x.dispose();
+  // Unsharp (not on a blurry photo, B11-3), then the only rounding.
+  final cv.Mat out;
+  if (soft) {
+    out = f255.convertTo(cv.MatType.CV_8UC3);
+    f255.dispose();
+  } else {
+    final blur = cv.gaussianBlur(f255, (0, 0), 1.2);
+    final sharp = cv.addWeighted(f255, 1.35, blur, -0.35, 0);
+    out = sharp.convertTo(cv.MatType.CV_8UC3);
+    for (final x in [f255, blur, sharp]) {
+      x.dispose();
+    }
   }
   if (!lift) return out;
   // R2-04 Fix 1: blue / red / green pen stays coloured (not on colour areas).
@@ -4373,9 +4386,9 @@ cv.Mat colorBoostFrom(cv.Mat dn, {String? cacheKey}) => autoFrom(dn, chroma: 1.3
 /// Filters whose Enhance result is cached between renders (the Auto look).
 bool usesAutoBase(FilterType f) => f == FilterType.auto;
 
-cv.Mat applyFilter(cv.Mat bgr, FilterType filter) => switch (filter) {
+cv.Mat applyFilter(cv.Mat bgr, FilterType filter, {bool soft = false}) => switch (filter) {
   FilterType.original => bgr.clone(),
-  FilterType.auto => autoFilter(bgr, protect: true),
+  FilterType.auto => autoFilter(bgr, protect: true, soft: soft),
   FilterType.idColor => idColorFilter(bgr),
   FilterType.colorBoost => colorBoostFilter(bgr),
   FilterType.grayscale => grayscaleFilter(bgr),
@@ -4400,9 +4413,9 @@ cv.Mat cleanPage(cv.Mat warped, {bool card = false, bool quick = false}) {
 /// [filter] on a cleaned page: the filter's own steps without its
 /// denoise. `original` isn't a cleaned look (it's the raw page): callers
 /// render it from the original instead; here it is just a copy.
-cv.Mat applyFilterFromClean(cv.Mat clean, FilterType filter, {String? cacheKey}) => switch (filter) {
+cv.Mat applyFilterFromClean(cv.Mat clean, FilterType filter, {String? cacheKey, bool soft = false}) => switch (filter) {
   FilterType.original => clean.clone(),
-  FilterType.auto => autoFrom(clean, cacheKey: cacheKey, protect: true),
+  FilterType.auto => autoFrom(clean, cacheKey: cacheKey, protect: true, soft: soft),
   FilterType.idColor => idColorFrom(clean),
   FilterType.colorBoost => colorBoostFrom(clean, cacheKey: cacheKey),
   FilterType.grayscale => grayscaleFrom(clean, cacheKey: cacheKey),
@@ -4509,6 +4522,9 @@ double cardSharpnessOf(cv.Mat img, Quad quad, double aspect) {
 /// Variance of the Laplacian on a 1000 px copy (reference `sharpness()`), and
 /// the mean brightness of that copy. Low sharpness = blurry; low brightness =
 /// dark. Thresholds live in `CaptureChecks`.
+///
+/// v1.4 B11-3: a camera page's sharpness is measured on the cropped page
+/// ([pageSharpness]), so a soft table around it doesn't count.
 ({double sharpness, double brightness}) captureStats(cv.Mat bgr) {
   final s = 1000.0 / math.max(bgr.rows, bgr.cols);
   final small = cv.resize(bgr, (
@@ -4526,6 +4542,27 @@ double cardSharpnessOf(cv.Mat img, Quad quad, double aspect) {
   mean.dispose();
   std.dispose();
   return (sharpness: variance, brightness: brightness);
+}
+
+/// v1.4 B11-3: the darkest ink in a soft Auto ([autoFrom] `soft`), on L
+/// 0..100.
+const double kSoftInkFloor = 24;
+
+/// v1.4 B11-3: variance of the Laplacian of the cropped [page], on a copy
+/// at most 1000 px long (never enlarged: enlarging softens it).
+double pageSharpness(cv.Mat page) {
+  final s = math.min(1.0, 1000.0 / math.max(page.rows, page.cols));
+  final small = s < 1 ? cv.resize(page, ((page.cols * s).round(), (page.rows * s).round()), interpolation: cv.INTER_AREA) : page;
+  final gray = cv.cvtColor(small, cv.COLOR_BGR2GRAY);
+  final lap = cv.laplacian(gray, cv.MatType.CV_64F);
+  final (mean, std) = cv.meanStdDev(lap);
+  final variance = std.val1 * std.val1;
+  gray.dispose();
+  lap.dispose();
+  mean.dispose();
+  std.dispose();
+  if (!identical(small, page)) small.dispose();
+  return variance;
 }
 
 // ---------------------------------------------------------------------------
@@ -4552,7 +4589,7 @@ cv.Mat renderEdits(String path, PageEdits edits, {int? maxLongEdge, bool preview
   // Update 2, U2-21: never on the crop-only placeholder.
   final cropped = previewDecode ? cropped0 : penMarksPass(cropped0, edits);
   if (!identical(cropped, cropped0)) cropped0.dispose();
-  final filtered = applyFilter(cropped, edits.filter);
+  final filtered = applyFilter(cropped, edits.filter, soft: edits.blurry);
   cropped.dispose();
   timer?.lap('filter ${edits.filter.name}');
   return finishEdits(filtered, edits, timer: timer);
@@ -4806,7 +4843,7 @@ cv.Mat renderFromClean(
     throw const JobAborted('load');
   }
   final penned = penMarksPass(sized, edits);
-  final filtered = applyFilterFromClean(penned, edits.filter, cacheKey: '$basePath@${penned.cols}${edits.penMarks ? '#pen' : ''}');
+  final filtered = applyFilterFromClean(penned, edits.filter, cacheKey: '$basePath@${penned.cols}${edits.penMarks ? '#pen' : ''}', soft: edits.blurry);
   if (!identical(penned, sized)) penned.dispose();
   sized.dispose();
   timer?.lap('filter ${edits.filter.name}');
@@ -6060,10 +6097,13 @@ IngestReport ingest({
     // smeared on the other (the phone moved). Camera shots only; cards'
     // smooth photo areas would look "blurry".
     var blurryCells = const <(int, int)>[];
+    var sharpness = stats.sharpness;
     final found = detection.quad;
     if (aspectHint == null && capture != null && found != null) {
       final page = warpToQuad(preview, found);
       blurryCells = blurryRegions(page);
+      // v1.4 B11-3: the page's own sharpness, not the table's.
+      sharpness = pageSharpness(page);
       page.dispose();
       lap('blur');
     }
@@ -6079,7 +6119,7 @@ IngestReport ingest({
     final landscape = img.cols >= img.rows;
     return IngestReport(
       detection: detection,
-      sharpness: stats.sharpness,
+      sharpness: sharpness,
       brightness: stats.brightness,
       width: landscape ? long : short,
       height: landscape ? short : long,
@@ -6143,11 +6183,11 @@ cv.Mat _renderLook(
   if (!identical(work, work0)) work0.dispose();
   try {
     if (autoBasePath == null || !usesAutoBase(edits.filter)) {
-      final out = applyFilter(work, edits.filter);
+      final out = applyFilter(work, edits.filter, soft: edits.blurry);
       timer?.lap('filter ${edits.filter.name}');
       return out;
     }
-    final auto = _autoBase(work, autoBasePath, timer);
+    final auto = _autoBase(work, autoBasePath, timer, soft: edits.blurry);
     timer?.lap('filter ${edits.filter.name} from auto base');
     return auto;
   } finally {
@@ -6233,11 +6273,11 @@ cv.Mat _renderLookFromClean(
   final key = '$cleanPreviewPath${edits.penMarks ? '#pen' : ''}';
   try {
     if (autoPath == null || !usesAutoBase(edits.filter)) {
-      final out = applyFilterFromClean(page, edits.filter, cacheKey: key);
+      final out = applyFilterFromClean(page, edits.filter, cacheKey: key, soft: edits.blurry);
       timer?.lap('filter ${edits.filter.name}');
       return out;
     }
-    final auto = _autoBase(page, autoPath, timer, cleaned: true, cacheKey: key);
+    final auto = _autoBase(page, autoPath, timer, cleaned: true, cacheKey: key, soft: edits.blurry);
     timer?.lap('filter ${edits.filter.name} from auto');
     return auto;
   } finally {
@@ -6275,7 +6315,7 @@ cv.Mat _finishLook(cv.Mat look, PageEdits edits) => _withoutFingers(withCleanBor
 
 /// [autoFilter] of [work] ([autoFrom] when [cleaned]), read from [path] if
 /// an earlier look wrote it.
-cv.Mat _autoBase(cv.Mat work, String path, StepTimer? timer, {bool cleaned = false, String? cacheKey}) {
+cv.Mat _autoBase(cv.Mat work, String path, StepTimer? timer, {bool cleaned = false, String? cacheKey, bool soft = false}) {
   if (File(path).existsSync()) {
     final m = cv.imread(path, flags: cv.IMREAD_COLOR);
     if (!m.isEmpty) {
@@ -6284,7 +6324,7 @@ cv.Mat _autoBase(cv.Mat work, String path, StepTimer? timer, {bool cleaned = fal
     }
     m.dispose();
   }
-  final auto = cleaned ? autoFrom(work, cacheKey: cacheKey, protect: true) : autoFilter(work, protect: true);
+  final auto = cleaned ? autoFrom(work, cacheKey: cacheKey, protect: true, soft: soft) : autoFilter(work, protect: true, soft: soft);
   timer?.lap(cleaned ? 'auto' : 'auto base (denoise)');
   // Round 11c (A4): JPEG q95, not PNG; renamed so a half-written file is
   // never read.

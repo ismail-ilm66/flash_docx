@@ -26,6 +26,7 @@ class DocumentTile extends StatelessWidget {
     this.selecting = false,
     this.selected = false,
     this.highlight = false,
+    this.order,
   });
 
   final ScanDocument document;
@@ -41,6 +42,10 @@ class DocumentTile extends StatelessWidget {
 
   /// v1.4 R3, V14-K: a PDF just saved, tinted for 2 s.
   final bool highlight;
+
+  /// v1.4 B11-2: a ticked row's place in the selection (1, 2, 3…), shown
+  /// in its box instead of the tick.
+  final int? order;
 
   @override
   Widget build(BuildContext context) {
@@ -139,7 +144,16 @@ class DocumentTile extends StatelessWidget {
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(color: selected ? c.accent : c.muted, width: 1.6),
                       ),
-                      child: selected ? Icon(Icons.check_rounded, size: 16, color: c.onAccent) : null,
+                      child: !selected
+                          ? null
+                          : order != null
+                          ? Center(
+                              child: Text(
+                                '$order',
+                                style: context.text.labelMedium?.copyWith(color: c.onAccent, fontWeight: FontWeight.w800, height: 1),
+                              ),
+                            )
+                          : Icon(Icons.check_rounded, size: 16, color: c.onAccent),
                     ),
                   ),
                 ),

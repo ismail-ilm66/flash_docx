@@ -100,10 +100,12 @@ class _MergePageState extends State<MergePage> {
     }
   }
 
+  /// v1.4 B11-2: several files at once, added in the order they were
+  /// ticked (locked ones ask for their password one by one).
   Future<void> _addPdf() async {
-    final input = await choosePdf(context);
-    if (input == null || !mounted) return;
-    await _addAll([input]);
+    final inputs = await choosePdfs(context, max: (_maxFiles - _items.length).clamp(1, 20));
+    if (inputs.isEmpty || !mounted) return;
+    await _addAll(inputs);
   }
 
   Future<void> _addPhotos() async {

@@ -39,6 +39,13 @@ class DocumentRepositoryImpl implements DocumentRepository {
   // ---------- queries ----------
 
   @override
+  void refreshAll() => _db.notifyUpdates({
+        TableUpdate.onTable(_db.documents),
+        TableUpdate.onTable(_db.pages),
+        TableUpdate.onTable(_db.activities),
+      });
+
+  @override
   Stream<List<ScanDocument>> watchAll({String? search}) {
     final q = _db.select(_db.documents)
       ..orderBy([(d) => OrderingTerm.desc(d.updatedAt)]);

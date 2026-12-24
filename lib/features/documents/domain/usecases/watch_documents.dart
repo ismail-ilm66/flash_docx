@@ -9,4 +9,7 @@ class WatchDocuments {
 
   Stream<List<ScanDocument>> call({String? search}) =>
       _repo.watchAll(search: search);
+
+  /// v1.4 B11-1: the list reads the database again.
+  void refresh() => _repo.refreshAll();
 }

@@ -75,7 +75,15 @@ class DraftPages extends Table {
 @lazySingleton
 @DriftDatabase(tables: [Documents, Pages, Activities, DraftPages])
 class AppDatabase extends _$AppDatabase {
-  AppDatabase() : super(driftDatabase(name: 'flashdox'));
+  // v1.4 B11-1: an "Open with" copy of the app writes through its own
+  // connection; a busy connection waits instead of failing.
+  AppDatabase()
+      : super(
+          driftDatabase(
+            name: 'flashdox',
+            native: DriftNativeOptions(setup: (db) => db.execute('PRAGMA busy_timeout = 5000;')),
+          ),
+        );
 
   /// For tests.
   AppDatabase.test(super.e);

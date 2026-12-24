@@ -15,6 +15,7 @@ import 'package:flash_dox/features/editor/domain/entities/render_size.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/editor/domain/snap_guide.dart';
 import 'package:flash_dox/features/export/domain/shrink_to_fit.dart';
+import 'package:flash_dox/features/scanner/domain/entities/capture_checks.dart';
 import 'package:flash_dox/features/scanner/domain/entities/capture_meta.dart';
 import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
@@ -85,6 +86,9 @@ class OpenCvImageProcessor implements ImageProcessor {
     // Round 11j, P0-40: an imported picture with no page found is already
     // a flat scan or a screenshot: the whole picture is the page, no error.
     final whole = r.quad == null && capture == null && guide == null && snapAspectRatio == null;
+    // v1.4 B11-3: a camera Document page that looks blurry keeps Auto
+    // gentle (saved with the page, so every render and export follows).
+    final blurry = capture != null && snapAspectRatio == null && (r.blurryCells.isNotEmpty || CaptureChecks.isBlurry(r.sharpness));
     return AutoEditsResult(
       edits: PageEdits(
         // Round 11c, B2/B3: the corners found on the work copy, else the
@@ -93,6 +97,7 @@ class OpenCvImageProcessor implements ImageProcessor {
         crop: r.quad ?? (live != null && pipe.quadSaneOn(live, r.width, r.height) ? live : null) ?? (whole ? Quad.full() : pipe.fallbackQuad(guide: guide)),
         filter: filter,
         outputAspect: outputAspect,
+        blurry: blurry,
       ),
       detected: r.quad != null || whole,
       orientation: r.orientation,

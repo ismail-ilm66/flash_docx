@@ -5,6 +5,10 @@ import 'package:fpdart/fpdart.dart';
 abstract interface class DocumentRepository {
   Stream<List<ScanDocument>> watchAll({String? search});
   Stream<ScanDocument?> watch(String id);
+
+  /// v1.4 B11-1: every open list reads the database again (a write made
+  /// through another connection, or a refresh the user asked for).
+  void refreshAll();
   Future<Either<Failure, ScanDocument>> get(String id);
   Future<Either<Failure, ScanDocument>> create({
     required ScanMode mode,

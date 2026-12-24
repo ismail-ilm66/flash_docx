@@ -189,11 +189,18 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   StorageLevel _storage = StorageLevel.ok;
 
   /// Round 7, P0-1: the gyroscope shows "Hold still" while the phone moves
-  /// (never blocks the shutter) and tells focus when to go back to the page.
+  /// and tells focus when to go back to the page. v1.4 B11-3: a tap while
+  /// it moves waits for a steady phone (at most 0.6 s).
   final MotionMonitor _motion = MotionMonitor();
   StreamSubscription<GyroscopeEvent>? _gyro;
   Timer? _focusTimer;
   bool _moving = false;
+
+  /// B11-3: the shutter is waiting for a steady phone or for focus.
+  bool _steadying = false;
+
+  /// B11-3: the last focus on the page (a tap, a mode change, the refresh).
+  DateTime? _lastFocusAt;
 
   // ---- round 11 (section G) ----
   final PrefsService _prefs = getIt<PrefsService>();
@@ -307,7 +314,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     _gyro = gyroscopeEventStream(samplingPeriod: SensorInterval.uiInterval)
         .listen(
           (e) {
-            if (_motion.add((x: e.x, y: e.y, z: e.z, at: e.timestamp)) &&
+            // B11-3: when it arrived, so "steady for 150 ms" can be read
+            // against the clock.
+            if (_motion.add((x: e.x, y: e.y, z: e.z, at: DateTime.now())) &&
                 mounted) {
               setState(() => _moving = _motion.isMoving);
             }
@@ -585,6 +594,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   Future<void> _focusAt(Offset photo) async {
     final cam = _cam;
     if (cam == null) return;
+    _lastFocusAt = DateTime.now();
+    _motion.markFocused();
     const w = 1000.0;
     final h = w / _photoAspect;
     final size = awp.PreviewSize(width: w, height: h);
@@ -988,6 +999,11 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     }
     final shotPage = bloc.state.count + 1;
     setState(() => _capturing = true);
+    final waited = await _steadyAndFocused();
+    if (!mounted || _leaving) {
+      if (mounted) setState(() => _capturing = false);
+      return;
+    }
     _captureFeedback();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       debugPrint(
@@ -1013,6 +1029,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         // the full detector.
         liveLocked: _outline != null &&
             (_outlineSteady >= 0.25 || DateTime.now().difference(_lastPage) <= const Duration(milliseconds: 500)),
+        waitMs: waited.inMilliseconds,
       );
       // Round 11c, B2: the live outline at the shutter, the page's corners
       // if detection finds none.
@@ -1066,6 +1083,50 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         }
       }
     }
+  }
+
+  /// v1.4 B11-3: before the shot, a moving phone waits until it is steady
+  /// (150 ms, at most 0.6 s) under "Hold still…", and focus goes back to
+  /// the page when it was last set over 1.5 s ago and the phone has moved
+  /// since (a still phone keeps its focus: continuous autofocus, and no
+  /// 0.3 s added to every shot of a steady scan). Both run together, so
+  /// the wait is never over 0.6 s. camerawesome's `focusOnPoint` doesn't
+  /// say when focus has locked, so focus gets a fixed [_focusWait].
+  Future<Duration> _steadyAndFocused() async {
+    final at = _lastFocusAt;
+    final refocus = at == null || (_motion.movedSinceFocus && DateTime.now().difference(at) > const Duration(milliseconds: 1500));
+    final moving = (_motion.steadyFor(DateTime.now()) ?? MotionMonitor.steadyNeed) < MotionMonitor.steadyNeed;
+    if (!refocus && !moving) return Duration.zero;
+    final wait = Stopwatch()..start();
+    if (moving) setState(() => _steadying = true);
+    try {
+      await Future.wait([
+        if (moving) _motion.untilSteady(),
+        if (refocus) ...[
+          _focusAt(_pageFocusPoint()),
+          Future<void>.delayed(_focusWait),
+        ],
+      ]);
+    } finally {
+      if (mounted && moving) setState(() => _steadying = false);
+    }
+    return wait.elapsed;
+  }
+
+  static const _focusWait = Duration(milliseconds: 300);
+
+  /// The page's centre in photo coordinates: the live outline, else the
+  /// ID / passport frame, else the middle.
+  Offset _pageFocusPoint() {
+    final q = _outline;
+    if (q != null) {
+      final pts = q.points;
+      return Offset(
+        pts.map((p) => p.x).reduce((a, b) => a + b) / 4,
+        pts.map((p) => p.y).reduce((a, b) => a + b) / 4,
+      );
+    }
+    return _cardFocusPoint() ?? const Offset(0.5, 0.5);
   }
 
   /// One photo to a new file; a phone that can't take one while the
@@ -1638,6 +1699,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                       ? _autoProgress
                       : 0,
                   preparing: s.status == SessionStatus.preparing,
+                  saving: _steadying,
                   onSwipe: _showModes ? _onSwipe : null,
                   focusPoint: _focusPoint,
                   flashTick: _flashTick,

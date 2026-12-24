@@ -108,9 +108,11 @@ class HomeCubit extends Cubit<HomeState> {
 
   /// v1.4 R3, V14-K: a document saved while this list wasn't looking (an
   /// "Open with" copy of the app has its own database connection) appears
-  /// on the next subscribe: pull to refresh, app resume, or after an error.
+  /// on pull to refresh and app resume. B11-1: a new subscription alone got
+  /// drift's cached result, so the queries are run again.
   void refresh() {
-    if (!isClosed) _subscribe();
+    if (isClosed) return;
+    _watch.refresh();
   }
 
   void _subscribe() {
@@ -125,7 +127,9 @@ class HomeCubit extends Cubit<HomeState> {
         emit(state.copyWith(loading: false, failure: DatabaseFailure(e.toString())));
         // V14-K: one error (a file being moved) must not end the list for
         // good.
-        Future<void>.delayed(const Duration(seconds: 1), refresh);
+        Future<void>.delayed(const Duration(seconds: 1), () {
+          if (!isClosed) _subscribe();
+        });
       },
       cancelOnError: true,
     );

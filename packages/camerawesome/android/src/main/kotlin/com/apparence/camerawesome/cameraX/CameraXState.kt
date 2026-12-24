@@ -184,6 +184,9 @@ data class CameraXState(
                 if (currentCaptureMode == CaptureModes.PHOTO) {
                     val imageCapture = ImageCapture.Builder()
 //                .setJpegQuality(100)
+                        // Flash Dox v1.4 B11-3: the full-quality capture
+                        // (no zero-shutter-lag frame from the ring buffer).
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                         .apply {
                             // Flash Dox patch: the photo size set from Dart.
                             val photoSelector = photoResolutionSelector()
@@ -261,6 +264,9 @@ data class CameraXState(
             if (currentCaptureMode == CaptureModes.PHOTO) {
                 val imageCapture = ImageCapture.Builder()
 //                .setJpegQuality(100)
+                        // Flash Dox v1.4 B11-3: the full-quality capture
+                        // (no zero-shutter-lag frame from the ring buffer).
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                     .apply {
                         // Flash Dox patch: the photo size set from Dart (it was
                         // commented out, so photos were always the largest).

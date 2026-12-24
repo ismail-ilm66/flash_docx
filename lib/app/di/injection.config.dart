@@ -18,12 +18,12 @@ import 'package:flash_dox/core/services/isolate_runner.dart' as _i448;
 import 'package:flash_dox/core/services/night_mode_service.dart' as _i990;
 import 'package:flash_dox/core/services/prefs_service.dart' as _i567;
 import 'package:flash_dox/core/services/save_service.dart' as _i792;
-import 'package:flash_dox/features/scanner/data/detect_test_files.dart' as _i1001;
 import 'package:flash_dox/core/services/share_in_service.dart' as _i742;
 import 'package:flash_dox/core/services/share_service.dart' as _i856;
 import 'package:flash_dox/core/services/storage_service.dart' as _i114;
 import 'package:flash_dox/features/documents/data/db/app_database.dart'
     as _i554;
+import 'package:flash_dox/features/documents/data/db/db_sync.dart' as _i1028;
 import 'package:flash_dox/features/documents/data/repositories/document_repository_impl.dart'
     as _i257;
 import 'package:flash_dox/features/documents/data/services/document_fixups.dart'
@@ -97,6 +97,8 @@ import 'package:flash_dox/features/rewards/data/admob_reward_gate.dart' as _i32;
 import 'package:flash_dox/features/rewards/domain/reward_gate.dart' as _i607;
 import 'package:flash_dox/features/rewards/presentation/reward_cubit.dart'
     as _i904;
+import 'package:flash_dox/features/scanner/data/detect_test_files.dart'
+    as _i625;
 import 'package:flash_dox/features/scanner/data/device_orientation_tracker.dart'
     as _i401;
 import 'package:flash_dox/features/scanner/data/draft_service.dart' as _i756;
@@ -166,6 +168,9 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i554.AppDatabase>(),
         gh<_i626.FileStore>(),
       ),
+    );
+    gh.lazySingleton<_i1028.DbSync>(
+      () => _i1028.DbSync(gh<_i554.AppDatabase>()),
     );
     gh.lazySingleton<_i917.TextRecognizer>(
       () => _i346.MlKitTextRecognizer(),
@@ -237,22 +242,12 @@ extension GetItInjectableX on _i174.GetIt {
     gh.factory<_i948.WatchDocuments>(
       () => _i948.WatchDocuments(gh<_i132.DocumentRepository>()),
     );
-    gh.factory<_i922.PreparePages>(
-      () => _i922.PreparePages(
-        gh<_i618.ImageProcessor>(),
+    gh.lazySingleton<_i209.PdfLibrary>(
+      () => _i209.PdfLibrary(
+        gh<_i794.PdfEngine>(),
         gh<_i626.FileStore>(),
-        gh<_i567.PrefsService>(),
-        gh<_i855.ImageFormatService>(),
-        gh<_i1001.DetectTestFiles>(),
-        gh<_i977.FaceLocator>(),
-        gh<_i448.IsolateRunner>(),
-      ),
-    );
-    gh.lazySingleton<_i1001.DetectTestFiles>(
-      () => _i1001.DetectTestFiles(
+        gh<_i310.AddPdfFile>(),
         gh<_i618.ImageProcessor>(),
-        gh<_i792.SaveService>(),
-        gh<_i626.FileStore>(),
       ),
     );
     gh.factory<_i904.RewardCubit>(
@@ -284,6 +279,17 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i618.ImageProcessor>(),
         gh<_i626.FileStore>(),
         gh<_i132.DocumentRepository>(),
+      ),
+    );
+    gh.factory<_i922.PreparePages>(
+      () => _i922.PreparePages(
+        gh<_i618.ImageProcessor>(),
+        gh<_i626.FileStore>(),
+        gh<_i567.PrefsService>(),
+        gh<_i855.ImageFormatService>(),
+        gh<_i625.DetectTestFiles>(),
+        gh<_i977.FaceLocator>(),
+        gh<_i448.IsolateRunner>(),
       ),
     );
     gh.lazySingleton<_i108.SmartNamer>(
@@ -348,18 +354,17 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i990.NightModeService>(),
       ),
     );
-    gh.lazySingleton<_i209.PdfLibrary>(
-      () => _i209.PdfLibrary(
-        gh<_i794.PdfEngine>(),
-        gh<_i626.FileStore>(),
-        gh<_i310.AddPdfFile>(),
-        gh<_i618.ImageProcessor>(),
-      ),
-    );
     gh.lazySingleton<_i748.DocumentFixups>(
       () => _i748.DocumentFixups(
         gh<_i132.DocumentRepository>(),
         gh<_i567.PrefsService>(),
+      ),
+    );
+    gh.lazySingleton<_i625.DetectTestFiles>(
+      () => _i625.DetectTestFiles(
+        gh<_i618.ImageProcessor>(),
+        gh<_i792.SaveService>(),
+        gh<_i626.FileStore>(),
       ),
     );
     gh.lazySingleton<_i841.ScanWarmer>(
@@ -370,17 +375,6 @@ extension GetItInjectableX on _i174.GetIt {
       () =>
           _i769.PreviewCache(gh<_i618.ImageProcessor>(), gh<_i626.FileStore>()),
     );
-    gh.factoryParam<_i382.ScanSessionBloc, _i355.ScanMode?, bool?>(
-      (initialMode, keepDraft) => _i382.ScanSessionBloc(
-        gh<_i922.PreparePages>(),
-        gh<_i567.PrefsService>(),
-        gh<_i769.PreviewCache>(),
-        gh<_i756.DraftService>(),
-        gh<_i841.ScanWarmer>(),
-        initialMode,
-        keepDraft,
-      ),
-    );
     gh.lazySingleton<_i120.PageRenderService>(
       () => _i120.PageRenderService(
         gh<_i618.ImageProcessor>(),
@@ -390,6 +384,33 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i769.PreviewCache>(),
         gh<_i107.PageFinisher>(),
         gh<_i448.IsolateRunner>(),
+      ),
+    );
+    gh.factoryParam<_i411.ViewerCubit, String, dynamic>(
+      (documentId, _) => _i411.ViewerCubit(
+        gh<_i310.WatchDocument>(),
+        gh<_i310.RenameDocument>(),
+        gh<_i310.DeleteDocument>(),
+        gh<_i310.DeletePage>(),
+        gh<_i310.ReorderPages>(),
+        gh<_i310.AddPages>(),
+        gh<_i120.PageRenderService>(),
+        gh<_i769.PreviewCache>(),
+        gh<_i310.NameSuggestionActions>(),
+        gh<_i310.SetDocumentFolder>(),
+        gh<_i310.MovePages>(),
+        documentId,
+      ),
+    );
+    gh.factoryParam<_i382.ScanSessionBloc, _i355.ScanMode?, bool?>(
+      (initialMode, keepDraft) => _i382.ScanSessionBloc(
+        gh<_i922.PreparePages>(),
+        gh<_i567.PrefsService>(),
+        gh<_i769.PreviewCache>(),
+        gh<_i756.DraftService>(),
+        gh<_i841.ScanWarmer>(),
+        initialMode,
+        keepDraft,
       ),
     );
     gh.factoryParam<_i323.OcrCubit, String, String?>(
@@ -437,22 +458,6 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i618.ImageProcessor>(),
         gh<_i666.FooterArtwork>(),
         pdfEngine: gh<_i794.PdfEngine>(),
-      ),
-    );
-    gh.factoryParam<_i411.ViewerCubit, String, dynamic>(
-      (documentId, _) => _i411.ViewerCubit(
-        gh<_i310.WatchDocument>(),
-        gh<_i310.RenameDocument>(),
-        gh<_i310.DeleteDocument>(),
-        gh<_i310.DeletePage>(),
-        gh<_i310.ReorderPages>(),
-        gh<_i310.AddPages>(),
-        gh<_i120.PageRenderService>(),
-        gh<_i769.PreviewCache>(),
-        gh<_i310.NameSuggestionActions>(),
-        gh<_i310.SetDocumentFolder>(),
-        gh<_i310.MovePages>(),
-        documentId,
       ),
     );
     gh.factoryParam<_i314.ExportBloc, _i355.ScanDocument, dynamic>(

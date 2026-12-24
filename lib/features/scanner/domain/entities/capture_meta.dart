@@ -9,7 +9,11 @@ class CaptureMeta {
     this.frontCamera = false,
     this.deviceInExif = false,
     this.liveLocked = false,
+    this.waitMs = 0,
   });
+
+  /// v1.4 B11-3: how long the shutter waited for a steady phone and focus.
+  final int waitMs;
 
   /// Round 11h, P0-37: the live outline was steady on the page when the
   /// shutter fired: ingest starts from its corners and only refines them

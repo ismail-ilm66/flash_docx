@@ -212,6 +212,11 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
       // Round 7, P0-4: blur is never raised here, on the camera, nor for
       // ID / passport. A document page that's partly smeared (2 of 9
       // cells) or clearly unreadable gets a short banner on Adjust edges.
+      PerfLog.tagged('CAM', {
+        'sharp': e.result?.sharpness?.round() ?? '-',
+        'blurry': _blurry(e.result),
+        'wait_ms': list[i].capture?.waitMs ?? 0,
+      });
       list[i] = list[i].copyWith(
         status: CaptureStatus.ready,
         page: e.page,

@@ -79,11 +79,12 @@ class _SplashPageState extends State<SplashPage> with SingleTickerProviderStateM
   }
 
   /// Round 6, P0-4: on a low-RAM phone, decoded images are capped too, so
-  /// only the pages on screen stay in memory at full size.
+  /// only the pages on screen stay in memory at full size. v1.4 B11-4: on
+  /// 4 GB phones too (the Huawei is 4 GB, so it never had the cap).
   Future<void> _loadDeviceProfile() async {
     final device = getIt<DeviceProfile>();
     await device.load();
-    if (device.isLowRam) {
+    if (device.atMost4GB) {
       PaintingBinding.instance.imageCache
         ..maximumSizeBytes = 40 << 20
         ..maximumSize = 50;
