@@ -16,6 +16,8 @@ _ScanPage _$ScanPageFromJson(Map<String, dynamic> json) => _ScanPage(
   processedPath: json['processedPath'] as String?,
   thumbPath: json['thumbPath'] as String?,
   ocrText: json['ocrText'] as String?,
+  detectSrc: json['detectSrc'] as String?,
+  needsCheck: json['needsCheck'] as bool? ?? false,
 );
 
 Map<String, dynamic> _$ScanPageToJson(_ScanPage instance) => <String, dynamic>{
@@ -28,6 +30,8 @@ Map<String, dynamic> _$ScanPageToJson(_ScanPage instance) => <String, dynamic>{
   'processedPath': instance.processedPath,
   'thumbPath': instance.thumbPath,
   'ocrText': instance.ocrText,
+  'detectSrc': instance.detectSrc,
+  'needsCheck': instance.needsCheck,
 };
 
 const _$CardSideEnumMap = {CardSide.front: 'front', CardSide.back: 'back'};

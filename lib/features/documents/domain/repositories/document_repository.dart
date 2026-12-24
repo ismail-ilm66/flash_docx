@@ -14,6 +14,7 @@ abstract interface class DocumentRepository {
     required ScanMode mode,
     required List<ScanPage> pages,
     String? title,
+    bool magic = false,
   });
   /// Update 2, U2-02: [filePath] (a PDF) into the library as a new
   /// document titled [title] (" (2)" etc. when taken); the file is copied
@@ -32,6 +33,9 @@ abstract interface class DocumentRepository {
 
   /// Moves a document to a Home folder (feature 3).
   Future<Either<Failure, Unit>> setFolder(String id, DocFolder folder);
+
+  /// v1.4 B2-2: the document's Flash Magic mark (cleared when it is edited).
+  Future<Either<Failure, Unit>> setMagic(String id, {required bool magic});
 
   /// Stores (or clears) the smart-name suggestion. Doesn't touch updatedAt:
   /// a background suggestion mustn't reorder Home.

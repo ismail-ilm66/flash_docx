@@ -487,6 +487,26 @@ class _DetectTestSheetState extends State<_DetectTestSheet> {
               if (mounted) setState(() {});
             },
           ),
+          // v1.4 B2-2: Flash Magic before Remote Config turns it on.
+          SwitchListTile(
+            title: Text(l.detectTestMagic),
+            subtitle: Text(l.detectTestMagicSub),
+            value: _prefs.flashMagicTest,
+            onChanged: (v) async {
+              await _prefs.setFlashMagicTest(v);
+              if (mounted) setState(() {});
+            },
+          ),
+          // v1.4 B2-1: the debug sample export (from R1).
+          SwitchListTile(
+            title: Text(l.detectTestLabels),
+            subtitle: Text(l.detectTestLabelsSub),
+            value: _prefs.saveLabelSamples,
+            onChanged: (v) async {
+              await _prefs.setSaveLabelSamples(v);
+              if (mounted) setState(() {});
+            },
+          ),
         ],
       ),
     );

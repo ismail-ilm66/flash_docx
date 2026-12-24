@@ -17,17 +17,17 @@ class ImportPipeline {
 
   /// One future per picture (null: it couldn't be read). [firstOrder]: the
   /// first picture's place in the scan.
-  List<Future<ScanPage?>> start(List<String> paths, {required ScanMode mode, bool copySource = true, int firstOrder = 0}) {
+  List<Future<ScanPage?>> start(List<String> paths, {required ScanMode mode, bool copySource = true, int firstOrder = 0, bool magic = false}) {
     // Test build: the import is timed like a scan (from here to the PDF),
     // unless it joins a scan already being timed.
     if (!PerfLog.runActive) PerfLog.runStart('import of ${paths.length} picture${paths.length == 1 ? '' : 's'}');
-    final jobs = _prepare.oneByOne(paths, mode: mode, copySource: copySource, firstOrder: firstOrder);
+    final jobs = _prepare.oneByOne(paths, mode: mode, copySource: copySource, firstOrder: firstOrder, magic: magic);
     for (final (j, job) in jobs.indexed) {
       job.then((page) {
         if (page == null) return;
         PerfLog.notePage(page.id, firstOrder + j + 1, source: 'import');
         PerfLog.page(page.id, '-', 'prepared');
-        _warmer.warm(page, mode).ignore();
+        _warmer.warm(page, mode, ahead: magic).ignore();
       }).ignore();
     }
     return jobs;

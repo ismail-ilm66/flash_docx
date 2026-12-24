@@ -9,6 +9,7 @@ import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
+import 'package:flash_dox/features/editor/data/services/edge_models_service.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/photo/domain/face_locator.dart';
 import 'package:flash_dox/features/scanner/data/detect_test_files.dart';
@@ -23,7 +24,7 @@ import 'package:injectable/injectable.dart';
 /// filter from Settings → draft [ScanPage] ready for Adjust edges.
 @injectable
 class PreparePages {
-  PreparePages(this._processor, this._files, this._prefs, [ImageFormatService? formats, this._testFiles, this._faces, this._runner]) : _formats = formats ?? ImageFormatService();
+  PreparePages(this._processor, this._files, this._prefs, [ImageFormatService? formats, this._testFiles, this._faces, this._runner, this._models]) : _formats = formats ?? ImageFormatService();
 
   final ImageProcessor _processor;
   final FileStore _files;
@@ -32,6 +33,7 @@ class PreparePages {
   final DetectTestFiles? _testFiles;
   final FaceLocator? _faces;
   final IsolateRunner? _runner;
+  final EdgeModelsService? _models;
 
   FilterType get _cardFilter =>
       FilterType.values.where((f) => f.name == _prefs.lastCardFilter).firstOrNull ?? FilterType.idColor;
@@ -42,6 +44,8 @@ class PreparePages {
 
   /// [fallbacks] are per-image crops to use when nothing is detected (the
   /// camera's on-screen guide frame in ID / passport modes).
+  /// [magic] (v1.4 B2-2): a Flash Magic page: the two corner models decide
+  /// first (B2-1), and a page they don't agree on is marked to be checked.
   Future<Either<Failure, List<ScanPage>>> call(
     List<String> sourcePaths, {
     required ScanMode mode,
@@ -54,8 +58,11 @@ class PreparePages {
     bool copySource = true,
     void Function(int index, AutoEditsResult result)? onPrepared,
     JobPriority priority = JobPriority.interactive,
+    bool magic = false,
   }) async {
     final rules = ScanModeRules.of(mode);
+    // B2-1: only document pages; cards keep their own frame and snap.
+    final models = rules.aspectRatio == null ? await _models?.specFor(magic: magic) : null;
     final filter = _defaultFilter;
     final pages = <ScanPage>[];
     try {
@@ -115,7 +122,9 @@ class PreparePages {
           perfPage: perfPage,
           priority: priority,
           detectV2: _prefs.detectTestFiles,
+          models: models,
         );
+        if (auto.modelMs != null) _models?.recordTiming(auto.modelMs).ignore();
         final work = File(workTmp);
         if (work.existsSync()) {
           final base = _files.basePreviewPath(id, original);
@@ -129,8 +138,8 @@ class PreparePages {
         }
         var edits = auto.edits;
         // Round 11, P1-6: "Auto crop" off: a Document camera shot starts on
-        // Adjust edges with the whole photo.
-        if (camera && !isCard && !_prefs.autoCrop) edits = edits.copyWith(crop: Quad.full());
+        // Adjust edges with the whole photo. Flash Magic always crops.
+        if (camera && !isCard && !magic && !_prefs.autoCrop) edits = edits.copyWith(crop: Quad.full());
         if (isCard) {
           edits = edits.copyWith(
             quarterTurns: await _cardTurns(id, original, edits, auto),
@@ -147,6 +156,8 @@ class PreparePages {
             edgesDetected: auto.detected,
             detectedCrop: auto.edits.crop,
             imported: !camera,
+            detectSrc: auto.modelSrc,
+            needsCheck: magic && !auto.byModels,
           ),
         );
         onPrepared?.call(i, auto);
@@ -162,7 +173,7 @@ class PreparePages {
   /// that can't be read comes back null.
   /// [firstOrder]: the first picture's place in the scan (after pages
   /// already taken).
-  List<Future<ScanPage?>> oneByOne(List<String> sourcePaths, {required ScanMode mode, bool copySource = true, int firstOrder = 0}) {
+  List<Future<ScanPage?>> oneByOne(List<String> sourcePaths, {required ScanMode mode, bool copySource = true, int firstOrder = 0, bool magic = false}) {
     var chain = Future<void>.value();
     // R2-16 §2b: no Enhance work starts until every picture is on Adjust
     // edges.
@@ -188,6 +199,7 @@ class PreparePages {
                 copySource: copySource,
                 perfPages: [i + 1],
                 priority: JobPriority.interactive,
+                magic: magic,
               );
               done.complete(r.fold((_) => null, (pages) => pages.single.copyWith(order: i)));
             } finally {

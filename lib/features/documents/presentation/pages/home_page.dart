@@ -19,6 +19,7 @@ import 'package:flash_dox/features/documents/presentation/widgets/draft_card.dar
 import 'package:flash_dox/features/documents/presentation/widgets/folder_chips.dart';
 import 'package:flash_dox/features/documents/presentation/widgets/pick_document_sheet.dart';
 import 'package:flash_dox/features/documents/presentation/widgets/tools_row.dart';
+import 'package:flash_dox/features/editor/data/services/edge_models_service.dart';
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/export/domain/usecases/export_document.dart';
 import 'package:flash_dox/features/export/presentation/bloc/export_bloc.dart';
@@ -351,11 +352,11 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     }
   }
 
-  void _scan(BuildContext context, ScanMode mode) {
+  void _scan(BuildContext context, ScanMode mode, {bool? magic}) {
     // Round 11i, P1-22: the camera's opening steps are timed from here.
     PerfLog.clock('camera_tap');
     PerfLog.step('camera_tap', 0, output: mode.name);
-    context.push(Routes.camera, extra: CameraArgs(mode: mode));
+    context.push(Routes.camera, extra: CameraArgs(mode: mode, magic: magic));
   }
 
   Future<void> _onMore(BuildContext context, ScanDocument doc) async {
@@ -488,6 +489,15 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                 children: [
                   DraftCard(drafts: getIt<DraftService>()),
                   _ScanCard(onTap: () => _scan(context, ScanMode.document)),
+                  // v1.4 B2-2: Flash Magic, only where it's offered (else
+                  // Home is exactly as before).
+                  if (getIt<EdgeModelsService>().magicAvailable) ...[
+                    const SizedBox(height: 10),
+                    _MagicCard(
+                      fresh: getIt<PrefsService>().showMagicNew(DateTime.now()),
+                      onTap: () => _scan(context, ScanMode.document, magic: true),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   Row(
                     children: [
@@ -904,6 +914,114 @@ class _ScanCard extends StatelessWidget {
                   const SizedBox(width: Space.x3),
                   const SizedBox(width: 56, height: 64, child: CustomPaint(painter: _ScanIllustration())),
                 ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// v1.4 B2-2: the Flash Magic card under "Scan a document": 60 dp, dark in
+/// both themes with a thin yellow border and a soft glow; the sparkle in a
+/// yellow tile, "Flash Magic" in yellow (NEW for 14 days), "Let AI scan it
+/// for you", a chevron. Opens the camera with Flash Magic on.
+class _MagicCard extends StatelessWidget {
+  const _MagicCard({required this.onTap, required this.fresh});
+
+  final VoidCallback onTap;
+  final bool fresh;
+
+  static const _bg = Color(0xFF16181B);
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final l = context.l10n;
+    return Semantics(
+      button: true,
+      label: '${l.magicToggle}${fresh ? ', ${l.badgeNew}' : ''}. ${l.magicCardLine}',
+      excludeSemantics: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [BoxShadow(color: c.accent.withValues(alpha: 0.22), blurRadius: 18, spreadRadius: -2)],
+        ),
+        child: Material(
+          key: const ValueKey('home-magic-card'),
+          color: _bg,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: c.accent.withValues(alpha: 0.55)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 60),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(Space.x3, Space.x2, Space.x3, Space.x2),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(color: c.accent.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(10)),
+                      alignment: Alignment.center,
+                      child: AppIcon(AppIcons.sparkle, size: 20, color: c.accent),
+                    ),
+                    const SizedBox(width: Space.x3),
+                    Expanded(
+                      child: MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: 1.3,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    l.magicToggle,
+                                    maxLines: 1,
+                                    style: context.text.titleMedium?.copyWith(fontSize: 16, fontWeight: FontWeight.w800, color: c.accent, height: 1.2),
+                                  ),
+                                  if (fresh) ...[
+                                    const SizedBox(width: Space.x2),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(color: c.accent, borderRadius: Radii.pillR),
+                                      child: Text(
+                                        l.badgeNew,
+                                        style: context.text.labelSmall?.copyWith(fontSize: 10, fontWeight: FontWeight.w800, color: c.onAccent, letterSpacing: 0.4),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                l.magicCardLine,
+                                maxLines: 1,
+                                style: context.text.bodySmall?.copyWith(fontSize: 13, fontWeight: FontWeight.w600, color: const Color(0xFFD9D9D6)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: Space.x2),
+                    const AppIcon(AppIcons.chevronRight, size: 18, color: Color(0xFFD9D9D6)),
+                  ],
+                ),
               ),
             ),
           ),

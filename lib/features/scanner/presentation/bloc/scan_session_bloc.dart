@@ -52,6 +52,11 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
         ) {
     on<SessionModeChanged>(_onMode);
     on<SessionFlashToggled>(_onFlash);
+    on<SessionMagicSet>((e, emit) async {
+      emit(state.copyWith(magic: e.on, result: state.result, pending: state.pending));
+      if (e.remember) await _prefs.setFlashMagicOn(e.on);
+    });
+    on<SessionResumed>((_, emit) => emit(state.copyWith(status: SessionStatus.capturing, waitingForQueue: false)));
     on<SessionCaptured>(_onCaptured);
     on<_CaptureProcessed>(_onProcessed);
     on<_CaptureThumbReady>((e, emit) {
@@ -69,12 +74,12 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
     on<SessionFinished>(_onFinished);
     on<SessionCleared>((_, emit) {
       _jobs.clear();
-      emit(ScanSessionState(mode: state.mode, flashOn: state.flashOn));
+      emit(ScanSessionState(mode: state.mode, flashOn: state.flashOn, magic: state.magic));
     });
     on<SessionReset>((_, emit) {
       _discardAll(state.captures);
       if (_keepDraft) unawaited(_drafts.discard());
-      emit(ScanSessionState(mode: state.mode, flashOn: state.flashOn));
+      emit(ScanSessionState(mode: state.mode, flashOn: state.flashOn, magic: state.magic));
     });
   }
 
@@ -119,6 +124,9 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
     return out;
   }
 
+  /// v1.4 B2-2: Flash Magic applies to Document scans only.
+  bool get _magicOn => state.magic && state.mode == ScanMode.document;
+
   /// Serial background queue: one page at a time.
   Future<void> _queue = Future.value();
 
@@ -158,6 +166,7 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
 
   void _enqueue(Capture c) {
     final mode = state.mode;
+    final magic = _magicOn;
     final done = Completer<({ScanPage page, bool blurry})?>();
     _jobs[c.id] = done.future;
     _queue = _queue.then((_) async {
@@ -176,6 +185,7 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
         perfPages: [state.captures.indexWhere((x) => x.id == c.id) + 1],
         copySource: false,
         onPrepared: (_, result) => res = result,
+        magic: magic,
       );
       debugPrint('[capture] processed in background in ${sw.elapsedMilliseconds} ms');
       done.complete(r.fold((_) => null, (pages) => (page: pages.single, blurry: _blurry(res))));
@@ -186,7 +196,7 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
         PerfLog.notePage(pages.single.id, n, source: 'camera');
         PerfLog.page(pages.single.id, '-', 'prepared');
         PerfLog.memory(n, at: 'prepared');
-        unawaited(_warmer.warm(pages.single, mode));
+        unawaited(_warmer.warm(pages.single, mode, ahead: magic));
       });
       if (isClosed) return;
       r.fold(
@@ -273,7 +283,7 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
       }
     }
     final first = state.captures.length;
-    final jobs = ImportPipeline(_prepare, _warmer).start(e.paths, mode: state.mode, firstOrder: first);
+    final jobs = ImportPipeline(_prepare, _warmer).start(e.paths, mode: state.mode, firstOrder: first, magic: _magicOn);
     emit(
       state.copyWith(
         status: SessionStatus.ready,

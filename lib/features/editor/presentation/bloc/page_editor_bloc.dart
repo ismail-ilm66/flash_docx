@@ -160,6 +160,8 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   void onChange(Change<PageEditorState> change) {
     super.onChange(change);
     final next = change.nextState;
+    final cur = next.current;
+    if (cur != null) _seen.add(cur.id);
     if (next.currentBlurry) {
       final id = next.current!.id;
       _blurryTimers[id] ??= Timer(blurryShown, () {
@@ -210,6 +212,29 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
 
   bool _enhanceVisited = false;
   int enhanceEntry = 0;
+
+  /// v1.4 B2-2: pages opened on Adjust edges in this editor (a Flash Magic
+  /// page's yellow dot goes once it has been opened, at Next).
+  final Set<String> _seen = {};
+
+  /// Pages already reported at Next (`reportAdjustNext`).
+  final Set<String> reportedAtNext = {};
+
+  /// v1.4 B2-1 / B2-2: [page]'s corners before this editor (the ones
+  /// detection found for a new page; the saved ones when editing).
+  Quad? cropBefore(ScanPage page) =>
+      page.detectedCrop ?? state.args.pages.where((p) => p.id == page.id).firstOrNull?.edits.crop;
+
+  /// The corners moved by more than a hair (0.2 % of the photo).
+  static bool cornersChanged(Quad? before, Quad? after) {
+    if (before == null || after == null) return before != after;
+    for (var i = 0; i < 4; i++) {
+      final a = before.points[i];
+      final b = after.points[i];
+      if ((a.x - b.x).abs() > 0.002 || (a.y - b.y).abs() > 0.002) return true;
+    }
+    return false;
+  }
 
   Timer? _fingersUndoTimer;
 
@@ -1140,11 +1165,27 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
         return;
       }
     }
+    if (args.magic) {
+      final shown = state.current?.id;
+      if (shown != null) _seen.add(shown);
+      // v1.4 B2-2: dots go from pages opened here; a page Magic finished
+      // by itself whose corners the user moved counts as corrected.
+      var corrected = 0;
+      pages = [
+        for (final pg in pages)
+          () {
+            final before = args.pages.where((p) => p.id == pg.id).firstOrNull;
+            if (before != null && before.detectSrc == 'models' && !before.needsCheck && cornersChanged(before.edits.crop, pg.edits.crop)) corrected++;
+            return pg.needsCheck && _seen.contains(pg.id) ? pg.copyWith(needsCheck: false) : pg;
+          }(),
+      ];
+      if (corrected > 0) FirebaseServices.instance.event(UsageEvent.magicCorrected, {'pages': corrected});
+    }
     final result = args.isNewDocument
         ? await _createDocument(mode: args.mode, pages: pages)
         : args.addingPages
         ? (await _addPages(args.documentId!, pages)).map((_) => null)
-        : (await _updatePages(pages)).map((_) => null);
+        : (await _updatePages(pages, keepMagic: args.magic)).map((_) => null);
 
     await result.fold(
       (f) async =>

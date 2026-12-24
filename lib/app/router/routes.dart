@@ -11,6 +11,9 @@ abstract final class Routes {
   static const photoCrop = '/photo';
   static const reduce = '/reduce';
 
+  /// v1.4 B2-2: Flash Magic's working screen.
+  static const magic = '/magic';
+
   // Update 2: PDF files and tools (each takes its input as `extra`).
   static const pdfViewer = '/pdf';
   static const pdfTools = '/pdf-tools';

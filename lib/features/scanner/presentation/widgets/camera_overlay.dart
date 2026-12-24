@@ -57,10 +57,17 @@ class CameraOverlay extends StatelessWidget {
     this.captureProgress = 0,
     this.preparing = false,
     this.onSwipe,
+    this.magic = false,
+    this.onMagic,
   });
 
   /// Round 11, P1-3: ↶ removes the last photo (once there is one).
   final VoidCallback? onUndo;
+
+  /// v1.4 B2-2: the Flash Magic pill (null: hidden) and whether it's on
+  /// (Done reads "Magic ›", the tip line says so).
+  final VoidCallback? onMagic;
+  final bool magic;
 
   /// ⋮: camera settings (P1-6).
   final VoidCallback? onSettings;
@@ -169,6 +176,8 @@ class CameraOverlay extends StatelessWidget {
       child: Center(
         child: guide != null
             ? _Chip(text: guide!, level: level)
+            : magic
+            ? _Chip(text: l.magicTip, accent: outline != null)
             : outline != null
             ? _Chip(text: l.cameraPageFound, accent: true)
             : null,
@@ -228,6 +237,10 @@ class CameraOverlay extends StatelessWidget {
                   children: [
                     _RoundButton(icon: AppIcons.close, label: l.commonClose, onTap: onClose, plain: true),
                     const Spacer(),
+                    if (onMagic != null) ...[
+                      Flexible(flex: 6, child: MagicPill(on: magic, onTap: onMagic!)),
+                      const Spacer(),
+                    ],
                     if (onTimer != null) ...[
                       _RoundButton(
                         icon: AppIcons.timer,
@@ -374,11 +387,11 @@ class CameraOverlay extends StatelessWidget {
                                 busy: preparing,
                                 onTap: canFinish ? onFinish : null,
                                 onLongPress: onRemoveLast,
-                                label: canFinish ? l.cameraDone : l.cameraRemoveLast,
+                                label: canFinish ? (magic ? l.magicDone : l.cameraDone) : l.cameraRemoveLast,
                               ),
                             ),
                             const SizedBox(height: 6),
-                            _DoneButton(onTap: canFinish && !preparing ? onFinish : null),
+                            _DoneButton(onTap: canFinish && !preparing ? onFinish : null, magic: magic),
                           ],
                         ),
                         ),
@@ -618,8 +631,11 @@ class _UndoButton extends StatelessWidget {
 
 /// The filled amber Done under the page stack (P1-4).
 class _DoneButton extends StatelessWidget {
-  const _DoneButton({required this.onTap});
+  const _DoneButton({required this.onTap, this.magic = false});
   final VoidCallback? onTap;
+
+  /// v1.4 B2-2: "Magic ›".
+  final bool magic;
 
   @override
   Widget build(BuildContext context) {
@@ -637,7 +653,7 @@ class _DoneButton extends StatelessWidget {
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
-                context.l10n.cameraDone,
+                magic ? '${context.l10n.magicDone} ›' : context.l10n.cameraDone,
                 maxLines: 1,
                 style: context.text.labelLarge?.copyWith(fontSize: 14, fontWeight: FontWeight.w800, color: c.onAccent),
               ),
@@ -866,6 +882,56 @@ class _RoundButton extends StatelessWidget {
                       ),
                     )
                   : AppIcon(icon!, size: 20, color: active ? c.accent : _ink),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// v1.4 B2-2: the camera's Flash Magic switch: a pill, yellow when on.
+class MagicPill extends StatelessWidget {
+  const MagicPill({required this.on, required this.onTap, super.key});
+
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final l = context.l10n;
+    final fg = on ? c.onAccent : _ink;
+    return Semantics(
+      button: true,
+      toggled: on,
+      label: l.magicToggle,
+      excludeSemantics: true,
+      child: Material(
+        color: on ? c.accent : const Color(0x59000000),
+        shape: StadiumBorder(side: on ? BorderSide.none : const BorderSide(color: Color(0x66FFFFFF))),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 36),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AppIcon(AppIcons.sparkle, size: 16, color: fg),
+                    const SizedBox(width: 6),
+                    Text(
+                      l.magicToggle,
+                      maxLines: 1,
+                      style: context.text.labelLarge?.copyWith(fontSize: 14, fontWeight: FontWeight.w800, color: fg),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

@@ -100,7 +100,12 @@ class ScanSessionState extends Equatable {
     this.insertAt,
     this.waitingForQueue = false,
     this.pending = const [],
+    this.magic = false,
   });
+
+  /// v1.4 B2-2: Flash Magic is on (Document mode): pages run the two corner
+  /// models and are finished ahead; Done becomes "Magic ›".
+  final bool magic;
 
   /// Round 11b, P0-18: with [result], the photos still being prepared.
   final List<PendingPage> pending;
@@ -169,6 +174,7 @@ class ScanSessionState extends Equatable {
     bool clearInsertAt = false,
     bool? waitingForQueue,
     List<PendingPage>? pending,
+    bool? magic,
   }) =>
       ScanSessionState(
         mode: mode ?? this.mode,
@@ -181,8 +187,9 @@ class ScanSessionState extends Equatable {
         insertAt: clearInsertAt ? null : insertAt ?? this.insertAt,
         waitingForQueue: waitingForQueue ?? this.waitingForQueue,
         pending: pending ?? const [],
+        magic: magic ?? this.magic,
       );
 
   @override
-  List<Object?> get props => [mode, captures, flashOn, status, failure, result, notice, insertAt, waitingForQueue, pending];
+  List<Object?> get props => [mode, captures, flashOn, status, failure, result, notice, insertAt, waitingForQueue, pending, magic];
 }

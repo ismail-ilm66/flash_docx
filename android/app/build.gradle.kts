@@ -121,6 +121,13 @@ flutter {
     source = "../.."
 }
 
+// v1.4 B2-1: the corner models run on the CPU (XNNPACK, 2 threads), never
+// the GPU delegate; tflite_flutter's litert-gpu would add its native
+// libraries to the download for nothing.
+configurations.all {
+    exclude(group = "com.google.ai.edge.litert", module = "litert-gpu")
+}
+
 dependencies {
     // Update 2, U2-19: FileProvider for sending a file straight to WhatsApp.
     implementation("androidx.core:core-ktx:1.13.1")

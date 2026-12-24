@@ -7,6 +7,7 @@ import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
+import 'package:flash_dox/features/editor/presentation/adjust_next_report.dart';
 import 'package:flash_dox/features/editor/presentation/bloc/page_editor_bloc.dart';
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/editor/presentation/widgets/page_strip.dart';
@@ -77,7 +78,14 @@ class _AdjustView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    return BlocBuilder<PageEditorBloc, PageEditorState>(
+    return BlocConsumer<PageEditorBloc, PageEditorState>(
+      // v1.4 B2-2: a Flash Magic document's Next saves here; back to the
+      // viewer on the page Edit was opened on.
+      listenWhen: (a, b) => b.args.magic && a.status != b.status,
+      listener: (context, s) {
+        if (s.status == EditorStatus.saved) context.pop();
+        if (s.status == EditorStatus.failed && s.failure != null) context.showSnack(failureMessage(context, s.failure), error: true);
+      },
       builder: (context, s) {
         final bloc = context.read<PageEditorBloc>();
         final page = s.current;
@@ -127,7 +135,7 @@ class _AdjustView extends StatelessWidget {
                   // Round 11j follow-up: Next works as soon as this page is
                   // there; pages still being prepared (imports) join Enhance
                   // as they're ready, and Done waits for them.
-                  onPressed: page == null
+                  onPressed: page == null || s.status == EditorStatus.saving
                       ? null
                       : () {
                           // R2-16 §4.3: a broken crop is never passed on
@@ -136,6 +144,13 @@ class _AdjustView extends StatelessWidget {
                           if (bad != null) {
                             bloc.add(EditorPageSelected(bad));
                             context.showSnack(l.adjustCheckCorners(bad + 1));
+                            return;
+                          }
+                          reportAdjustNext(bloc);
+                          // v1.4 B2-2: a Flash Magic document skips
+                          // Enhance: saved, back to the viewer.
+                          if (s.args.magic) {
+                            bloc.add(const EditorSaveRequested());
                             return;
                           }
                           bloc.prepareEnhance();

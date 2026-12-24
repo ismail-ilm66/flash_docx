@@ -13,6 +13,20 @@ class SessionFlashToggled extends ScanSessionEvent {
   const SessionFlashToggled();
 }
 
+/// v1.4 B2-2: Flash Magic on or off. [remember]: the camera's pill (saved
+/// in prefs); the Home card and "+" turn it on for this scan only.
+class SessionMagicSet extends ScanSessionEvent {
+  const SessionMagicSet({required this.on, this.remember = false});
+  final bool on;
+  final bool remember;
+}
+
+/// v1.4 B2-2: Cancel on the magic screen: back to taking pictures, every
+/// page kept.
+class SessionResumed extends ScanSessionEvent {
+  const SessionResumed();
+}
+
 /// A photo was just taken. Only records it; processing is queued.
 class SessionCaptured extends ScanSessionEvent {
   const SessionCaptured(this.path, {this.guide, this.capture, this.live});

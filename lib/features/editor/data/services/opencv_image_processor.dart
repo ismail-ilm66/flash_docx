@@ -64,6 +64,7 @@ class OpenCvImageProcessor implements ImageProcessor {
     Object? perfPage,
     JobPriority priority = JobPriority.interactive,
     bool detectV2 = false,
+    EdgeModelsSpec? models,
   }) async {
     // The guide and the live outline were mapped into the portrait
     // capture; turn them the way the phone was held (the sensor part brings
@@ -75,7 +76,7 @@ class OpenCvImageProcessor implements ImageProcessor {
     }
     final r = await _runner.run(
       ingestInIsolate,
-      IngestMsg(sourcePath, previewOut, snapAspectRatio, guide, capture, perfPage, (capture?.liveLocked ?? false) ? live : null, detectV2),
+      IngestMsg(sourcePath, previewOut, snapAspectRatio, guide, capture, perfPage, (capture?.liveLocked ?? false) ? live : null, detectV2, snapAspectRatio == null ? models : null),
       debugLabel: 'ingest',
       // Round 11c, B2: a new photo is prepared before any warm-up work.
       // Round 11j: an import's later pictures go on the background lane.
@@ -109,6 +110,8 @@ class OpenCvImageProcessor implements ImageProcessor {
       height: r.height,
       candidates: r.ranked,
       detectLine: r.detectLine,
+      modelSrc: r.modelSrc,
+      modelMs: r.modelMs,
     );
   }
 
@@ -609,8 +612,12 @@ class IngestMsg {
     this.perfPage,
     this.live,
     this.v2 = false,
+    this.models,
   ]);
   final String src;
+
+  /// v1.4 B2-1: run the corner models on this page (Document pages only).
+  final EdgeModelsSpec? models;
 
   /// R2-16 §1.4: the "Save detection test files" switch is on: v2 runs too,
   /// logged only.
@@ -638,9 +645,13 @@ class IngestResult {
     this.cardSharpness,
     this.blurryCells = const [],
     this.detectLine = '',
+    this.modelSrc,
+    this.modelMs,
   });
   final String orientation;
   final String detectLine;
+  final String? modelSrc;
+  final double? modelMs;
   final List<(int, int)> blurryCells;
   final Quad? quad;
   final List<Quad> ranked;
@@ -683,6 +694,7 @@ IngestResult ingestInIsolate(IngestMsg m) {
     perfPage: m.perfPage,
     live: m.live,
     v2: m.v2,
+    models: m.models,
     searchArea: g == null
         ? null
         : (
@@ -704,6 +716,8 @@ IngestResult ingestInIsolate(IngestMsg m) {
     width: r.width,
     height: r.height,
     detectLine: r.detectLine,
+    modelSrc: r.models?.src.name,
+    modelMs: r.models == null ? null : r.models!.a.ms + (r.models!.b?.ms ?? 0),
     log:
         '${r.width}×${r.height} (${(r.width * r.height / 1e6).toStringAsFixed(1)} MP, '
         '${mb.toStringAsFixed(1)} MB) decode 1/${r.decodeScale}; ${r.detection}; '

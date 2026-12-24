@@ -176,7 +176,31 @@ void main() {
     final db = AppDatabase.test(NativeDatabase.opened(raw, closeUnderlyingOnClose: false));
     final rows = await db.select(db.documents).get();
     expect(rows.single.pdfJson, isNull);
-    expect(raw.select('PRAGMA user_version').first.values.first, 6);
+    expect(raw.select('PRAGMA user_version').first.values.first, db.schemaVersion);
+    await db.close();
+    raw.close();
+  });
+
+  test('v6 → v7 adds the Flash Magic columns (v1.4 B2-2), keeps documents and pages', () async {
+    final raw = sqlite3.openInMemory();
+    v2.forEach(raw.execute);
+    raw
+      ..execute('ALTER TABLE "documents" ADD COLUMN "folder" INTEGER NOT NULL DEFAULT 0')
+      ..execute('ALTER TABLE "documents" ADD COLUMN "suggestion" TEXT NULL')
+      ..execute('ALTER TABLE "documents" ADD COLUMN "pdf_json" TEXT NULL')
+      ..execute('CREATE TABLE IF NOT EXISTS draft_pages (id TEXT NOT NULL PRIMARY KEY)');
+    final now = DateTime(2026, 12, 24).toIso8601String();
+    raw
+      ..execute('INSERT INTO documents (id, title, mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', ['doc', 'Doc', 0, now, now])
+      ..execute('INSERT INTO pages (id, document_id, original_path, edits_json, page_order) VALUES (?, ?, ?, ?, ?)', ['p1', 'doc', '/o.jpg', '{}', 0])
+      ..execute('PRAGMA user_version = 6;');
+    final db = AppDatabase.test(NativeDatabase.opened(raw, closeUnderlyingOnClose: false));
+    final doc = (await db.select(db.documents).get()).single;
+    final page = (await db.select(db.pages).get()).single;
+    expect(doc.magic, isFalse);
+    expect(page.needsCheck, isFalse);
+    expect(page.detectSrc, isNull);
+    expect(raw.select('PRAGMA user_version').first.values.first, 7);
     await db.close();
     raw.close();
   });

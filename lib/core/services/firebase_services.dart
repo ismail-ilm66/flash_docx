@@ -20,7 +20,19 @@ enum UsageEvent {
   share('share'),
   emailTooLarge('email_too_large'),
   feedbackOpen('feedback_open'),
-  reviewPrompt('review_prompt')
+  reviewPrompt('review_prompt'),
+
+  /// v1.4 B2-1: one page's detection with the corner models (`src`
+  /// models / fallback, `adjusted`), at Next on Adjust edges.
+  detectResult('detect_result'),
+
+  /// v1.4 B2-2: a Flash Magic run (`pages`, `by_models`, `needs_check`,
+  /// `ms_total`, `device_low_ram`).
+  magicRun('magic_run'),
+
+  /// v1.4 B2-2: pages Magic finished by itself whose corners the user
+  /// changed later in the same session (`pages`).
+  magicCorrected('magic_corrected')
   ;
 
   const UsageEvent(this.key);
@@ -196,6 +208,39 @@ class FirebaseServices extends ChangeNotifier {
 
   @visibleForTesting
   bool? emailButtonForTests;
+
+  /// v1.4 B2-1: Remote Config `edge_model_enabled` (default true): the
+  /// corner models may run at all (off switches them off for everyone).
+  bool get edgeModelEnabled => edgeModelsForTests ?? _remote('edge_model_enabled')?.asBool() ?? true;
+
+  /// v1.4 B2-1: Remote Config `edge_model_rollout_percent` (default 10):
+  /// a phone is in when `hash(app instance id) % 100 <` this.
+  int get edgeModelRolloutPercent => (_remote('edge_model_rollout_percent')?.asInt() ?? 10).clamp(0, 100);
+
+  /// v1.4 B2-1: Remote Config `edge_model_normal_flow` (default false):
+  /// normal scanning uses the two-model detection too.
+  bool get edgeModelNormalFlow => _remote('edge_model_normal_flow')?.asBool() ?? false;
+
+  /// v1.4 B2-2: Remote Config `flash_magic_enabled` (default false): Flash
+  /// Magic is offered (Home card, camera switch).
+  bool get flashMagicEnabled => flashMagicForTests ?? _remote('flash_magic_enabled')?.asBool() ?? false;
+
+  @visibleForTesting
+  bool? edgeModelsForTests;
+
+  @visibleForTesting
+  bool? flashMagicForTests;
+
+  /// v1.4 B2-1: Firebase Analytics' app instance id (the rollout bucket),
+  /// or null before Firebase is up.
+  Future<String?> appInstanceId() async {
+    if (!ready) return null;
+    try {
+      return await FirebaseAnalytics.instance.appInstanceId;
+    } on Object {
+      return null;
+    }
+  }
 
   /// v1.4 R3, V14-J: Remote Config `review_after_shares` (default 2).
   int get reviewAfterShares {

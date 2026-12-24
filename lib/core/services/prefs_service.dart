@@ -189,4 +189,53 @@ class PrefsService {
     await _prefs.setInt('review_last_asked', at.millisecondsSinceEpoch);
     await _prefs.setInt('review_shares_at_ask', shareSuccessCount);
   }
+
+  // ---- v1.4 B2-1 / B2-2 ----
+
+  /// The rollout bucket's id (Firebase's app instance id once known, else a
+  /// random one), kept so a phone stays in or out of a rollout step.
+  String? get edgeInstallId => _prefs.getString('edge_install_id');
+  Future<void> setEdgeInstallId(String id) => _prefs.setString('edge_install_id', id);
+
+  /// A + B together took over 150 ms (median of the first 5 pages): this
+  /// phone runs model A only, with the classic detection when A isn't sure.
+  bool get edgeModelsSlow => _prefs.getBool('edge_models_slow') ?? false;
+  Future<void> setEdgeModelsSlow() => _prefs.setBool('edge_models_slow', true);
+
+  /// The first pages' A + B times (ms), until there are 5.
+  List<int> get edgeModelTimes => [for (final v in _prefs.getStringList('edge_model_times') ?? const <String>[]) ?int.tryParse(v)];
+  Future<void> setEdgeModelTimes(List<int> ms) => _prefs.setStringList('edge_model_times', [for (final v in ms) '$v']);
+
+  /// The camera's Flash Magic switch (off by default).
+  bool get flashMagicOn => _prefs.getBool('flash_magic_on') ?? false;
+  Future<void> setFlashMagicOn(bool on) => _prefs.setBool('flash_magic_on', on);
+
+  /// When Flash Magic first became available here (the Home card's NEW
+  /// badge shows for 14 days).
+  DateTime? get flashMagicSeenAt {
+    final ms = _prefs.getInt('flash_magic_seen_at');
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  Future<void> setFlashMagicSeenAt(DateTime at) => _prefs.setInt('flash_magic_seen_at', at.millisecondsSinceEpoch);
+
+  /// The card's NEW badge: 14 days from when the card was first shown.
+  bool showMagicNew(DateTime now) {
+    final seen = flashMagicSeenAt;
+    if (seen == null) {
+      unawaited(setFlashMagicSeenAt(now));
+      return true;
+    }
+    return now.difference(seen) < const Duration(days: 14);
+  }
+
+  /// Hidden test switch: Flash Magic on this phone whatever Remote Config
+  /// and the rollout say (never on low-RAM phones).
+  bool get flashMagicTest => _prefs.getBool('flash_magic_test') ?? false;
+  Future<void> setFlashMagicTest(bool on) => _prefs.setBool('flash_magic_test', on);
+
+  /// Hidden test switch (B2-1, from R1): at Next on Adjust edges, save the
+  /// photo and its final corners for labelling (fd_train).
+  bool get saveLabelSamples => _prefs.getBool('save_label_samples') ?? false;
+  Future<void> setSaveLabelSamples(bool on) => _prefs.setBool('save_label_samples', on);
 }

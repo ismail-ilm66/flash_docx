@@ -4455,6 +4455,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show the rating prompt now'**
   String get testReviewPrompt;
+
+  /// v1.4 B2-2: the feature's name (never 'AI Magic'). Camera pill, Home card, Recent meta line.
+  ///
+  /// In en, this message translates to:
+  /// **'Flash Magic'**
+  String get magicToggle;
+
+  /// v1.4 B2-2: the camera's Done button while Flash Magic is on (shown as 'Magic ›').
+  ///
+  /// In en, this message translates to:
+  /// **'Magic'**
+  String get magicDone;
+
+  /// No description provided for @magicTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Magic on · we crop and clean every page for you'**
+  String get magicTip;
+
+  /// No description provided for @magicCardLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Let AI scan it for you'**
+  String get magicCardLine;
+
+  /// No description provided for @magicStepEdges.
+  ///
+  /// In en, this message translates to:
+  /// **'Finding edges…'**
+  String get magicStepEdges;
+
+  /// No description provided for @magicStepStraighten.
+  ///
+  /// In en, this message translates to:
+  /// **'Straightening…'**
+  String get magicStepStraighten;
+
+  /// No description provided for @magicStepClean.
+  ///
+  /// In en, this message translates to:
+  /// **'Cleaning page {n}'**
+  String magicStepClean(int n);
+
+  /// No description provided for @magicStepPdf.
+  ///
+  /// In en, this message translates to:
+  /// **'Making your PDF…'**
+  String get magicStepPdf;
+
+  /// No description provided for @magicTickEdges.
+  ///
+  /// In en, this message translates to:
+  /// **'Edges found'**
+  String get magicTickEdges;
+
+  /// No description provided for @magicTickStraight.
+  ///
+  /// In en, this message translates to:
+  /// **'Straightened'**
+  String get magicTickStraight;
+
+  /// No description provided for @magicSlow.
+  ///
+  /// In en, this message translates to:
+  /// **'Large photo, almost done…'**
+  String get magicSlow;
+
+  /// No description provided for @magicShowNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Show pages now'**
+  String get magicShowNow;
+
+  /// v1.4 B2-2: under the magic screen's bar (design: '4 of 10 pages').
+  ///
+  /// In en, this message translates to:
+  /// **'{i} of {n} pages'**
+  String magicPageOf(int i, int n);
+
+  /// No description provided for @magicCheckNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Page {n} may need a quick look · tap Edit'**
+  String magicCheckNotice(int n);
+
+  /// No description provided for @magicSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Flash Magic · {n, plural, =1{1 page} other{{n} pages}}'**
+  String magicSubtitle(int n);
+
+  /// No description provided for @detectTestMagic.
+  ///
+  /// In en, this message translates to:
+  /// **'Flash Magic on this phone'**
+  String get detectTestMagic;
+
+  /// No description provided for @detectTestMagicSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Skips Remote Config and the rollout (not on low-RAM phones)'**
+  String get detectTestMagicSub;
+
+  /// No description provided for @detectTestLabels.
+  ///
+  /// In en, this message translates to:
+  /// **'Save photos for labelling'**
+  String get detectTestLabels;
+
+  /// No description provided for @detectTestLabelsSub.
+  ///
+  /// In en, this message translates to:
+  /// **'At Next on Adjust edges: the photo and its final corners to Pictures/Flash Dox/Labels'**
+  String get detectTestLabelsSub;
 }
 
 class _AppLocalizationsDelegate

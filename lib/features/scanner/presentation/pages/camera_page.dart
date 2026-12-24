@@ -21,9 +21,11 @@ import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/documents/presentation/tools/tool_target.dart';
+import 'package:flash_dox/features/editor/data/services/edge_models_service.dart';
 import 'package:flash_dox/features/editor/data/services/scan_warmer.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
+import 'package:flash_dox/features/magic/presentation/magic_args.dart';
 import 'package:flash_dox/features/photo/domain/photo_frame.dart';
 import 'package:flash_dox/features/photo/presentation/photo_crop_page.dart';
 import 'package:flash_dox/features/scanner/data/device_orientation_tracker.dart';
@@ -82,7 +84,12 @@ class CameraArgs {
     this.tool,
     this.photoAddTo,
     this.photoSize,
+    this.magic,
   });
+
+  /// v1.4 B2-2: Flash Magic on (the Home card, "+" on a Magic document) or
+  /// off for this scan; null: the camera's own switch (prefs).
+  final bool? magic;
 
   /// [CameraHint.passportPhoto] opens in the Passport photo mode.
   final CameraHint? hint;
@@ -348,7 +355,25 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
           onError: (Object _) {},
           cancelOnError: true,
         );
+    // v1.4 B2-2: Flash Magic's starting state.
+    if (_magicAllowed) {
+      final on = widget.args.magic ?? getIt<PrefsService>().flashMagicOn;
+      if (on) context.read<ScanSessionBloc>().add(const SessionMagicSet(on: true));
+    }
   }
+
+  /// v1.4 B2-2: Flash Magic can be used here: offered on this phone, and a
+  /// new Document scan or pages added to a document (not a retake, a tool
+  /// scan, pages for Adjust edges or a passport photo).
+  late final bool _magicAllowed =
+      getIt<EdgeModelsService>().magicAvailable &&
+      !widget.args.retake &&
+      !widget.args.returnPages &&
+      widget.args.tool == null &&
+      widget.args.hint == null &&
+      (widget.args.mode ?? ScanMode.document) == ScanMode.document;
+
+  bool _magicShown(ScanSessionState s) => _magicAllowed && !_photo && s.mode == ScanMode.document;
 
   /// Round 11b, C1: the live outline runs in Document mode only (in ID /
   /// passport it sat on the table or grabbed the document under the card;
@@ -1568,6 +1593,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
 
   Future<void> _onReady(BuildContext context, ScanSessionState s) async {
     final pages = s.result!;
+    if (s.magic && _magicShown(s)) return _toMagic(context, s);
     if (widget.args.returnPages) {
       // The caller takes whole pages: imports still being prepared too.
       final more = await Future.wait([for (final p in s.pending) p.page]);
@@ -1592,6 +1618,34 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       },
     );
     context.pushReplacement(Routes.adjust, extra: args);
+  }
+
+  /// v1.4 B2-2: "Magic ›": the magic screen over the camera. It saves the
+  /// document and opens the viewer; Cancel comes back here with every page
+  /// kept, and the camera opens again. Pages added to a document come back
+  /// with the first new page's id, for the viewer.
+  Future<void> _toMagic(BuildContext context, ScanSessionState s) async {
+    final bloc = context.read<ScanSessionBloc>();
+    final router = GoRouter.of(context);
+    final result = await router.push<String>(
+      Routes.magic,
+      extra: MagicArgs(
+        pages: s.result!,
+        pending: [for (final p in s.pending) (order: p.order, page: p.page.then((r) => r?.page))],
+        mode: s.mode,
+        documentId: widget.args.addToDocumentId,
+        readyAtTap: s.captures.where((c) => c.status != CaptureStatus.processing).length,
+      ),
+    );
+    if (!mounted) return;
+    if (result != null) {
+      // Added to a document: back to its viewer.
+      router.pop(result);
+      return;
+    }
+    bloc.add(const SessionResumed());
+    _leaving = false;
+    await _openCamera();
   }
 
   @override
@@ -1701,6 +1755,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                   preparing: s.status == SessionStatus.preparing,
                   saving: _steadying,
                   onSwipe: _showModes ? _onSwipe : null,
+                  magic: s.magic && _magicShown(s),
+                  onMagic: _magicShown(s) ? () => context.read<ScanSessionBloc>().add(SessionMagicSet(on: !s.magic, remember: true)) : null,
                   focusPoint: _focusPoint,
                   flashTick: _flashTick,
                   onPreviewTap: _onPreviewTap,

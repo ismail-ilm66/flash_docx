@@ -9,6 +9,7 @@ import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/services/review_prompt.dart';
 import 'package:flash_dox/features/documents/data/db/db_sync.dart';
+import 'package:flash_dox/features/editor/data/services/edge_models_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -49,11 +50,25 @@ Future<void> bootstrap(Flavor flavor) async {
   PerfLog.on = getIt<PrefsService>().perfLog;
   await ReviewPrompt.init(getIt<PrefsService>());
   unawaited(_joinOtherCopies());
+  _addModelLicences();
 
   // Round 11k, P0-43: freezes in the [FD-PERF] log (test build).
   UiWatch.install();
-  unawaited(FirebaseServices.instance.start());
+  unawaited(FirebaseServices.instance.start().then((_) => getIt<EdgeModelsService>().init()));
   runApp(const FlashDoxApp());
+}
+
+/// v1.4 B2-1: the two corner models' licences, in Settings → Licences.
+void _addModelLicences() {
+  LicenseRegistry.addLicense(() async* {
+    for (final (pkg, file) in [('scanic (Flash Magic corner model A)', 'LICENSE_scanic.txt'), ('DocCornerNet (Flash Magic corner model B)', 'LICENSE_DocCornerNet.txt')]) {
+      try {
+        yield LicenseEntryWithLineBreaks([pkg], await rootBundle.loadString('assets/models/$file'));
+      } on Object {
+        // Not bundled (tests).
+      }
+    }
+  });
 }
 
 /// v1.4 B11-1: Home hears saves made in an "Open with" copy of the app.

@@ -62,6 +62,34 @@
       },
       "valueType": "BOOLEAN",
       "description": "v1.4 B1-2: the Email button in the viewers and on the share screen. Off until the share event's app_group shows email apps are at least 10 % of Share-sheet picks. Send feedback doesn't depend on it."
+    },
+    "edge_model_enabled": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "valueType": "BOOLEAN",
+      "description": "v1.4 B2-1: the two corner models (Flash Magic) may run. false switches them off for everyone at once."
+    },
+    "edge_model_rollout_percent": {
+      "defaultValue": {
+        "value": "10"
+      },
+      "valueType": "NUMBER",
+      "description": "v1.4 B2-1: phones with hash(app instance id) % 100 below this get the corner models (and so Flash Magic). 10, then 50, then 100, each step 3-4 days, while crash-free users and magic_corrected stay good."
+    },
+    "edge_model_normal_flow": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "valueType": "BOOLEAN",
+      "description": "v1.4 B2-1: normal scanning (camera, import, Auto on Adjust edges) uses the two-model detection too. Turn on only once magic_corrected / by_models stays under 5 %."
+    },
+    "flash_magic_enabled": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "valueType": "BOOLEAN",
+      "description": "v1.4 B2-2: Flash Magic is offered (Home card and the camera switch). Needs edge_model_enabled and a phone in the rollout; never on low-RAM phones."
     }
   }
 }

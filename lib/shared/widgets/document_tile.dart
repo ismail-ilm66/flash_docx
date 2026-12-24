@@ -77,6 +77,9 @@ class DocumentTile extends StatelessWidget {
         ),
         child: Row(
           children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
             Container(
               width: 52,
               height: 64,
@@ -104,6 +107,22 @@ class DocumentTile extends StatelessWidget {
                         ),
                       ),
                     ),
+            ),
+                // v1.4 B2-2: a small yellow sparkle on a Flash Magic document.
+                if (d.magic)
+                  Positioned(
+                    top: -4,
+                    left: -4,
+                    child: Container(
+                      key: const ValueKey('magic-badge'),
+                      width: 18,
+                      height: 18,
+                      decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle, border: Border.all(color: c.bg, width: 1.5)),
+                      alignment: Alignment.center,
+                      child: AppIcon(AppIcons.sparkle, size: 11, color: c.onAccent),
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -219,7 +238,8 @@ String documentMeta(BuildContext context, ScanDocument d) {
     if (d.mode == ScanMode.photo) return '$folder · ${l.photoSheetType}';
     return '$folder · ${modeLabel(context, d.mode)} · ${d.mode == ScanMode.idCard ? l.sidesCount(n) : l.pagesCount(n)}';
   }
-  return [folder, l.pagesCount(d.pages.length), if (d.sizeBytes > 0) formatBytes(d.sizeBytes)].join(' · ');
+  // v1.4 B2-2: "Flash Magic · 10 pages · 3.1 MB" until it's edited.
+  return [if (d.magic) l.magicToggle else folder, l.pagesCount(d.pages.length), if (d.sizeBytes > 0) formatBytes(d.sizeBytes)].join(' · ');
 }
 
 String modeLabel(BuildContext context, ScanMode m) {

@@ -13,6 +13,7 @@ import 'package:flash_dox/features/documents/domain/usecases/watch_documents.dar
 import 'package:flash_dox/features/documents/presentation/cubit/viewer_cubit.dart';
 import 'package:flash_dox/features/documents/presentation/widgets/document_menu.dart';
 import 'package:flash_dox/features/documents/presentation/widgets/suggestion_banner.dart';
+import 'package:flash_dox/features/editor/data/services/edge_models_service.dart';
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/editor/presentation/widgets/page_strip.dart';
 import 'package:flash_dox/features/export/presentation/email_share.dart';
@@ -24,6 +25,7 @@ import 'package:flash_dox/features/pdf/presentation/pdf_viewer_page.dart';
 import 'package:flash_dox/features/photo/domain/photo_frame.dart';
 import 'package:flash_dox/features/photo/presentation/photo_crop_page.dart';
 import 'package:flash_dox/features/scanner/presentation/add_pages.dart';
+import 'package:flash_dox/features/scanner/presentation/pages/camera_page.dart';
 import 'package:flash_dox/features/signature/presentation/pages/sign_document_page.dart';
 import 'package:flash_dox/shared/widgets/widgets.dart';
 import 'package:flash_dox/shared/widgets/zoomable_pages.dart';
@@ -33,21 +35,29 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 class ViewerPage extends StatelessWidget {
-  const ViewerPage({required this.documentId, super.key});
+  const ViewerPage({required this.documentId, super.key, this.initialPageId, this.checkNotice = false});
 
   final String documentId;
+
+  /// v1.4 B2-2: the page to open on (Flash Magic: the first page to check),
+  /// and whether to say "Page n may need a quick look · tap Edit".
+  final String? initialPageId;
+  final bool checkNotice;
 
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) => getIt<ViewerCubit>(param1: documentId),
-      child: const ReviewPromptSpot(child: _ViewerView()),
+      child: ReviewPromptSpot(child: _ViewerView(initialPageId: initialPageId, checkNotice: checkNotice)),
     );
   }
 }
 
 class _ViewerView extends StatefulWidget {
-  const _ViewerView();
+  const _ViewerView({this.initialPageId, this.checkNotice = false});
+
+  final String? initialPageId;
+  final bool checkNotice;
 
   @override
   State<_ViewerView> createState() => _ViewerViewState();
@@ -55,6 +65,31 @@ class _ViewerView extends StatefulWidget {
 
 class _ViewerViewState extends State<_ViewerView> {
   final _pageCtrl = PageController();
+
+  /// v1.4 B2-2: a page to show once it is in the list (the first page to
+  /// check, or the first page "+" added), and the notice over it until the
+  /// next swipe or Edit.
+  late String? _openId = widget.initialPageId;
+  late bool _notice = widget.checkNotice;
+
+  void _openWhenListed(ViewerState s) {
+    final id = _openId;
+    if (id == null) return;
+    final i = s.pages.indexWhere((p) => p.id == id);
+    if (i < 0) return;
+    _openId = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<ViewerCubit>().select(i);
+      if (!_pageCtrl.hasClients) return;
+      // Not a swipe: the notice stays.
+      _opening = true;
+      _pageCtrl.jumpToPage(i);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _opening = false);
+    });
+  }
+
+  bool _opening = false;
 
   @override
   void dispose() {
@@ -286,22 +321,41 @@ class _ViewerViewState extends State<_ViewerView> {
         final cur = s.current;
         final multi = pages.length > 1;
         final photo = doc.mode == ScanMode.photo;
+        _openWhenListed(s);
         // A passport photo is re-framed on its own crop screen.
-        void edit() => photo
-            ? context.push(
-                Routes.photoCrop,
-                extra: PhotoCropArgs(photoPath: cur!.originalPath, page: cur),
-              )
-            : context.push(
-                Routes.adjust,
-                extra: EditorArgs(
-                  pages: pages,
-                  mode: doc.mode,
-                  documentId: doc.id,
-                  initialIndex: s.index,
-                ),
-              );
+        void edit() {
+          if (_notice) setState(() => _notice = false);
+          if (photo) {
+            unawaited(context.push(Routes.photoCrop, extra: PhotoCropArgs(photoPath: cur!.originalPath, page: cur)));
+            return;
+          }
+          unawaited(
+            context.push(
+              Routes.adjust,
+              extra: EditorArgs(
+                pages: pages,
+                mode: doc.mode,
+                documentId: doc.id,
+                initialIndex: s.index,
+                // v1.4 B2-2: Adjust edges → Next → back here, on this page.
+                magic: doc.magic,
+              ),
+            ),
+          );
+        }
+
         Future<void> addPages() async {
+          // v1.4 B2-2: "+" on a Magic document: the camera with Flash Magic
+          // still on; the new pages go through the magic screen into this
+          // document, and the viewer opens on the first of them.
+          if (doc.magic && getIt<EdgeModelsService>().magicAvailable) {
+            final first = await context.push<String>(
+              Routes.camera,
+              extra: CameraArgs(mode: doc.mode, addToDocumentId: doc.id, magic: true),
+            );
+            if (first != null && first.isNotEmpty && mounted) setState(() => _openId = first);
+            return;
+          }
           // Round 10, P1-8: "+ Add" on a passport photo puts another
           // person's photo on the same sheet.
           if (photo) {
@@ -353,8 +407,11 @@ class _ViewerViewState extends State<_ViewerView> {
             centerTitle: false,
             titleWidget: _TitleButton(
               title: doc.title,
-              subtitle:
-                  '${l.pagesCount(pages.length)} · ${_stamp(context, doc.updatedAt)}',
+              // v1.4 B2-2: "✦ Flash Magic · 10 pages" until it's edited.
+              magic: doc.magic,
+              subtitle: doc.magic
+                  ? l.magicSubtitle(pages.length)
+                  : '${l.pagesCount(pages.length)} · ${_stamp(context, doc.updatedAt)}',
               onTap: () => renameDocumentFlow(context, doc, cubit.rename),
             ),
             actions: [
@@ -385,6 +442,13 @@ class _ViewerViewState extends State<_ViewerView> {
                           onDismiss: cubit.dismissSuggestion,
                           child: Column(
                             children: [
+                              // v1.4 B2-2: over the page Flash Magic wasn't
+                              // sure about, until the next swipe or Edit.
+                              if (_notice && cur != null && cur.needsCheck)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(Space.x4, Space.x3, Space.x4, 0),
+                                  child: CheckNotice(text: l.magicCheckNotice(s.index + 1)),
+                                ),
                               Expanded(
                                 // P0-5: pinch / double-tap zoom that never fights
                                 // the page swipe; zoomed content clips only at
@@ -393,6 +457,7 @@ class _ViewerViewState extends State<_ViewerView> {
                                   controller: _pageCtrl,
                                   itemCount: pages.length,
                                   onPageChanged: (i) {
+                                    if (_notice && !_opening) setState(() => _notice = false);
                                     cubit.select(i);
                                     _precacheAround(context, s, i);
                                   },
@@ -520,6 +585,8 @@ class _ViewerViewState extends State<_ViewerView> {
                         // Round 11, P0-13: hold a page to select pages.
                         onHold: (i) => cubit.startPageSelection(pages[i].id),
                         checkedOf: selecting ? (p) => s.selectedPages!.contains(p.id) : null,
+                        dotOf: (p) => p.needsCheck,
+                        busyOf: doc.magic ? (p) => p.thumbPath == null || s.preparing(p) : null,
                         pathOf: (p) => p.listImagePath ?? s.quick[p.id],
                         cacheKeyOf: (p) => p.thumbPath,
                         // Round 11b (G1, H2): only documents add pages.
@@ -683,11 +750,15 @@ class _TitleButton extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.magic = false,
   });
 
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+
+  /// v1.4 B2-2: a small sparkle before the subtitle.
+  final bool magic;
 
   @override
   Widget build(BuildContext context) {
@@ -723,10 +794,19 @@ class _TitleButton extends StatelessWidget {
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
-                        child: Text(
-                          subtitle,
-                          maxLines: 1,
-                          style: context.text.bodySmall?.copyWith(color: c.muted),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (magic) ...[
+                              AppIcon(AppIcons.sparkle, size: 12, color: c.accent),
+                              const SizedBox(width: 4),
+                            ],
+                            Text(
+                              subtitle,
+                              maxLines: 1,
+                              style: context.text.bodySmall?.copyWith(color: c.muted),
+                            ),
+                          ],
                         ),
                       ),
                     ],

@@ -44,6 +44,8 @@ import 'package:flash_dox/features/documents/presentation/cubit/viewer_cubit.dar
     as _i411;
 import 'package:flash_dox/features/editor/data/services/clean_base_service.dart'
     as _i32;
+import 'package:flash_dox/features/editor/data/services/edge_models_service.dart'
+    as _i695;
 import 'package:flash_dox/features/editor/data/services/opencv_image_processor.dart'
     as _i421;
 import 'package:flash_dox/features/editor/data/services/page_finisher.dart'
@@ -281,17 +283,6 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i132.DocumentRepository>(),
       ),
     );
-    gh.factory<_i922.PreparePages>(
-      () => _i922.PreparePages(
-        gh<_i618.ImageProcessor>(),
-        gh<_i626.FileStore>(),
-        gh<_i567.PrefsService>(),
-        gh<_i855.ImageFormatService>(),
-        gh<_i625.DetectTestFiles>(),
-        gh<_i977.FaceLocator>(),
-        gh<_i448.IsolateRunner>(),
-      ),
-    );
     gh.lazySingleton<_i108.SmartNamer>(
       () => _i108.SmartNamer(
         gh<_i132.DocumentRepository>(),
@@ -304,6 +295,12 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i626.FileStore>(),
         gh<_i32.CleanBaseService>(),
         gh<_i567.PrefsService>(),
+      ),
+    );
+    gh.lazySingleton<_i695.EdgeModelsService>(
+      () => _i695.EdgeModelsService(
+        gh<_i567.PrefsService>(),
+        gh<_i743.DeviceProfile>(),
       ),
     );
     gh.factory<_i60.BuildPrintLayout>(
@@ -358,6 +355,18 @@ extension GetItInjectableX on _i174.GetIt {
       () => _i748.DocumentFixups(
         gh<_i132.DocumentRepository>(),
         gh<_i567.PrefsService>(),
+      ),
+    );
+    gh.factory<_i922.PreparePages>(
+      () => _i922.PreparePages(
+        gh<_i618.ImageProcessor>(),
+        gh<_i626.FileStore>(),
+        gh<_i567.PrefsService>(),
+        gh<_i855.ImageFormatService>(),
+        gh<_i625.DetectTestFiles>(),
+        gh<_i977.FaceLocator>(),
+        gh<_i448.IsolateRunner>(),
+        gh<_i695.EdgeModelsService>(),
       ),
     );
     gh.lazySingleton<_i625.DetectTestFiles>(

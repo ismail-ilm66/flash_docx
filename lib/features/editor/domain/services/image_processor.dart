@@ -2,10 +2,13 @@ import 'dart:typed_data';
 
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
+import 'package:flash_dox/features/editor/domain/edge_models_spec.dart';
 import 'package:flash_dox/features/editor/domain/entities/render_size.dart';
 import 'package:flash_dox/features/editor/domain/snap_guide.dart';
 import 'package:flash_dox/features/export/domain/shrink_to_fit.dart';
 import 'package:flash_dox/features/scanner/domain/entities/capture_meta.dart';
+
+export 'package:flash_dox/features/editor/domain/edge_models_spec.dart';
 
 /// Implemented with OpenCV in `data/`. All methods run off the UI isolate.
 abstract interface class ImageProcessor {
@@ -38,6 +41,7 @@ abstract interface class ImageProcessor {
     Object? perfPage,
     JobPriority priority = JobPriority.interactive,
     bool detectV2 = false,
+    EdgeModelsSpec? models,
   });
 
   /// Enhance preview (filter only; sliders are applied live in the UI).
@@ -362,10 +366,22 @@ class AutoEditsResult {
     this.orientation,
     this.blurry = false,
     this.detectLine = '',
+    this.modelSrc,
+    this.modelMs,
   });
 
   /// R2-08: the `[FD-DETECT]` line of this page's detection.
   final String detectLine;
+
+  /// v1.4 B2-1: `models` / `fallback` / `slow` when the corner models ran
+  /// for this page, else null (classic detection only).
+  final String? modelSrc;
+
+  /// v1.4 B2-1: A + B together (ms), for the time limit.
+  final double? modelMs;
+
+  /// The models found the page by themselves (no yellow dot in Magic).
+  bool get byModels => modelSrc == 'models';
 
   final PageEdits edits;
 

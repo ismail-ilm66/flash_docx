@@ -386,7 +386,7 @@ class _NoWarm implements ScanWarmer {
   final warmed = <String>[];
 
   @override
-  Future<void> warm(ScanPage page, ScanMode mode) async => warmed.add(page.id);
+  Future<void> warm(ScanPage page, ScanMode mode, {bool ahead = false}) async => warmed.add(page.id);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

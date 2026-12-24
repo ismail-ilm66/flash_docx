@@ -16,6 +16,8 @@ import 'package:flash_dox/core/utils/exif_orientation.dart';
 import 'package:flash_dox/core/utils/jpeg_size.dart';
 import 'package:flash_dox/core/utils/step_timer.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
+import 'package:flash_dox/features/editor/data/models/edge_models.dart';
+import 'package:flash_dox/features/editor/domain/edge_models_spec.dart';
 import 'package:flash_dox/features/editor/domain/quad_shape.dart';
 import 'package:flash_dox/features/export/domain/entities/page_footer.dart';
 import 'package:flash_dox/features/photo/domain/person_masker.dart' show personMaxCover, personMinCover;
@@ -5776,9 +5778,13 @@ class IngestReport {
     this.cardSharpness,
     this.blurryCells = const [],
     this.detectLine = '',
+    this.models,
   });
 
   final DetectionReport detection;
+
+  /// v1.4 B2-1: the corner models' decision, when they ran.
+  final ModelDecision? models;
 
   /// R2-08: the `[FD-DETECT]` line of this detection.
   final String detectLine;
@@ -5983,6 +5989,7 @@ IngestReport ingest({
   Object? perfPage,
   Quad? live,
   bool v2 = false,
+  EdgeModelsSpec? models,
 }) {
   // P0-1: make the original upright once (EXIF, sensor, how it was held),
   // and no larger than 3000 px (round 6, P0-3).
@@ -6030,7 +6037,39 @@ IngestReport ingest({
     final DetectionReport detection;
     final Map<String, Object?> detectFields;
     Quad? refined;
-    if (aspectHint == null) {
+    // v1.4 B2-1: the two corner models first (Flash Magic), on the photo at
+    // full size as fd_edge2.py reads it: the 1000 px work copy moved
+    // uncertain quads by up to 7 %, and a 1/2 or 1/4 decode by up to 1.4 or
+    // 6.6 % (golden photos). A reduced decode is decoded again in full for
+    // them (`models_decode`). The classic detection runs only when they
+    // don't agree, unchanged; no mixing of the two.
+    ModelDecision? decision;
+    if (models != null && aspectHint == null) {
+      cv.Mat? full;
+      try {
+        if (scale > 1) {
+          full = readUpright(src);
+          lap('models_decode');
+        }
+        decision = _runModels(full ?? img, models);
+      } on Object catch (e) {
+        PerfLog.tagged('DETECT', {'models_error': e.runtimeType}, isolate: 'worker');
+      } finally {
+        full?.dispose();
+      }
+      lap('models');
+    }
+    if (decision != null && decision.src == ModelSrc.models) {
+      detection = DetectionReport(
+        quad: decision.quad,
+        score: 1,
+        elapsed: Duration(microseconds: ((decision.a.ms + (decision.b?.ms ?? 0)) * 1000).round()),
+        strategy: 'models',
+        candidates: 1,
+        ranked: [decision.quad!],
+      );
+      detectFields = {...decision.fields};
+    } else if (aspectHint == null) {
       final (full, fields) = detectPage(preview, imported: capture == null, v2Input: v2 ? img : null);
       detectFields = fields;
       refined = live != null ? refineQuad(preview, live) : null;
@@ -6062,6 +6101,14 @@ IngestReport ingest({
       };
     }
     lap('detect');
+    if (decision != null && decision.src != ModelSrc.models) {
+      // The models' line first, then what the classic detection found.
+      final classic = Map<String, Object?>.of(detectFields);
+      detectFields
+        ..clear()
+        ..addAll(decision.fields)
+        ..addAll({for (final e in classic.entries) e.key == 'det' ? 'fb_det' : e.key: e.value});
+    }
     detectFields['branch'] = detection.strategy.replaceAll(' ', '_');
     PerfLog.tagged('DETECT', detectFields, isolate: 'worker');
     final detectLine = '[FD-DETECT] ${[for (final e in detectFields.entries) '${e.key}=${e.value}'].join(' ')}';
@@ -6128,12 +6175,29 @@ IngestReport ingest({
       cardSharpness: cardSharpness,
       blurryCells: blurryCells,
       detectLine: detectLine,
+      models: decision,
     );
   } finally {
     disposeUnless(preview, img);
     img.dispose();
   }
 }
+
+/// v1.4 B2-1: [EdgeModels.detect] on the decoded photo; null (the classic
+/// detection, logged) when the models can't run on this phone.
+ModelDecision? _runModels(cv.Mat img, EdgeModelsSpec spec) {
+  try {
+    EdgeModels.load(pathA: spec.pathA, pathB: spec.pathB, library: EdgeModels.libraryOverride);
+    return EdgeModels.detect(img, fallback: () => null, onlyA: spec.onlyA);
+  } on Object catch (e) {
+    PerfLog.tagged('DETECT', {'models_error': e.runtimeType}, isolate: 'worker');
+    return null;
+  }
+}
+
+/// v1.4 B2-1: the photo as the corner models read it in ingest: upright,
+/// at full size (the golden test feeds them the same image).
+cv.Mat decodeForModels(String src) => readUpright(src);
 
 (cv.Mat, int) _decodeForPreview(
   String src,

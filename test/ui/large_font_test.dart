@@ -10,6 +10,7 @@ import 'package:flash_dox/app/router/routes.dart';
 import 'package:flash_dox/app/theme/app_theme.dart';
 import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/firebase_services.dart';
+import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/services/share_service.dart';
 import 'package:flash_dox/features/documents/data/db/app_database.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -23,6 +24,8 @@ import 'package:flash_dox/features/editor/data/services/preview_cache.dart';
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/editor/presentation/bloc/page_editor_bloc.dart';
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
+import 'package:flash_dox/features/magic/presentation/magic_args.dart';
+import 'package:flash_dox/features/magic/presentation/magic_page.dart';
 import 'package:flash_dox/features/ocr/presentation/pages/extracted_text_page.dart';
 import 'package:flash_dox/features/pdf/domain/pdf_input.dart';
 import 'package:flash_dox/features/photo/domain/background_segmenter.dart';
@@ -1240,5 +1243,95 @@ void main() {
     expect(find.text(l.keepPagesTitle(5)), findsOneWidget);
     expect(find.text(l.keepPagesSave), findsOneWidget);
     expectNothingCutOff(tester, 'Keep pages dialog');
+  });
+
+  // v1.4 B2-2: Flash Magic on Home (light and dark), in Recent, in the
+  // viewer, and the working screen; all at 2× text.
+  group('Flash Magic', () {
+    Future<ScanDocument> magicDoc() async {
+      final files = getIt<FileStore>();
+      final jpeg = File('test/fixtures/edges/box_colors_photo.jpg').readAsBytesSync();
+      ScanPage page(String id, int order, {bool check = false}) {
+        final path = files.newCapturePath(id);
+        File(path).writeAsBytesSync(jpeg);
+        return ScanPage(id: id, documentId: '', originalPath: path, edits: const PageEdits(), order: order, detectSrc: check ? 'fallback' : 'models', needsCheck: check);
+      }
+
+      return (await getIt<CreateDocument>()(mode: ScanMode.document, pages: [page('m1', 0), page('m2', 1, check: true), page('m3', 2)], title: 'FD Scanner – 21 Dec', magic: true))
+          .getOrElse((f) => throw StateError('$f'));
+    }
+
+    for (final theme in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets('Home card under "Scan a document" (${theme.name}); a sparkle in Recent', (tester) async {
+        await tester.runAsync(() async {
+          await getIt<PrefsService>().setFlashMagicTest(true);
+          await magicDoc();
+        });
+        final router = await pumpApp(tester, mode: theme);
+        router.go(Routes.home);
+        await settle(tester);
+        final card = find.byKey(const ValueKey('home-magic-card'));
+        expect(card, findsOneWidget);
+        expect(find.text(l.magicCardLine), findsOneWidget);
+        expect(find.text(l.badgeNew), findsWidgets);
+        expect(tester.getSize(card).height, greaterThanOrEqualTo(60));
+        final scan = tester.getRect(find.ancestor(of: find.text(l.homeScanTitle), matching: find.byType(InkWell)).first);
+        expect(tester.getRect(card).top - scan.bottom, 10, reason: 'right under the Scan a document card');
+        expect(find.byKey(const ValueKey('magic-badge')), findsOneWidget);
+        expect(find.textContaining('${l.magicToggle} · ${l.pagesCount(3)}'), findsOneWidget);
+        expectNothingCutOff(tester, 'Home with Flash Magic (${theme.name})');
+        await close(tester);
+      });
+    }
+
+    testWidgets('hidden where Flash Magic is hidden: Home as before', (tester) async {
+      final router = await pumpApp(tester);
+      router.go(Routes.home);
+      await settle(tester);
+      expect(find.byKey(const ValueKey('home-magic-card')), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('viewer: opens on the page to check, with the notice, its dot and the subtitle', (tester) async {
+      final d = (await tester.runAsync(magicDoc))!;
+      final check = d.sortedPages[1];
+      final router = await pumpApp(tester);
+      router.go('${Routes.viewer(d.id)}?page=${check.id}&check=1');
+      await settle(tester);
+      expect(find.text(l.magicCheckNotice(2)), findsOneWidget);
+      expect(find.byKey(ValueKey('check-dot-${check.id}')), findsOneWidget);
+      expect(find.byKey(ValueKey('check-dot-${d.sortedPages.first.id}')), findsNothing);
+      expect(find.text(l.magicSubtitle(3)), findsOneWidget);
+      expect(find.text(l.viewerCounter(2, 3)), findsOneWidget);
+      expectNothingCutOff(tester, 'Viewer · Flash Magic');
+      await close(tester);
+    });
+
+    testWidgets('working screen: real steps, "Show pages now" after 8 s, Cancel back', (tester) async {
+      final d = (await tester.runAsync(magicDoc))!;
+      final router = await pumpApp(tester);
+      router.go(Routes.home);
+      await settle(tester);
+      unawaited(router.push(Routes.magic, extra: MagicArgs(pages: [for (final pg in d.sortedPages) pg.copyWith(documentId: '')], pending: const [], mode: ScanMode.document)));
+      await settle(tester);
+      // The warp never finishes here (renders are stubbed): page 1 stays on
+      // its second step.
+      expect(find.text(l.magicStepStraighten), findsOneWidget);
+      expect(find.text(l.magicTickEdges), findsOneWidget);
+      expect(find.text(l.magicPageOf(1, 3)), findsOneWidget);
+      expect(find.text(l.magicShowNow), findsNothing);
+      expectNothingCutOff(tester, 'Flash Magic working');
+      await tester.pump(const Duration(seconds: 8));
+      await settle(tester);
+      expect(find.text(l.magicShowNow), findsOneWidget);
+      expect(find.text(l.magicSlow), findsOneWidget, reason: 'over 4 s on one page');
+      expectNothingCutOff(tester, 'Flash Magic working, 8 s');
+      await tester.tap(find.text(l.commonCancel));
+      await settle(tester);
+      expect(find.byType(MagicPage), findsNothing);
+      // The page's 20 s limit runs out with nothing left to do.
+      await tester.pump(const Duration(seconds: 21));
+      await close(tester);
+    });
   });
 }

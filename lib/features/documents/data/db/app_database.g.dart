@@ -90,6 +90,19 @@ class $DocumentsTable extends Documents
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _magicMeta = const VerificationMeta('magic');
+  @override
+  late final GeneratedColumn<bool> magic = GeneratedColumn<bool>(
+    'magic',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("magic" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -100,6 +113,7 @@ class $DocumentsTable extends Documents
     folder,
     suggestion,
     pdfJson,
+    magic,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -154,6 +168,12 @@ class $DocumentsTable extends Documents
         pdfJson.isAcceptableOrUnknown(data['pdf_json']!, _pdfJsonMeta),
       );
     }
+    if (data.containsKey('magic')) {
+      context.handle(
+        _magicMeta,
+        magic.isAcceptableOrUnknown(data['magic']!, _magicMeta),
+      );
+    }
     return context;
   }
 
@@ -199,6 +219,10 @@ class $DocumentsTable extends Documents
         DriftSqlType.string,
         data['${effectivePrefix}pdf_json'],
       ),
+      magic: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}magic'],
+      )!,
     );
   }
 
@@ -226,6 +250,9 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
 
   /// Update 2, U2-02: a PDF file in the library (PdfFileInfo as JSON).
   final String? pdfJson;
+
+  /// v7 (v1.4 B2-2): made with Flash Magic, not edited since.
+  final bool magic;
   const DocumentRow({
     required this.id,
     required this.title,
@@ -235,6 +262,7 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
     required this.folder,
     this.suggestion,
     this.pdfJson,
+    required this.magic,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -257,6 +285,7 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
     if (!nullToAbsent || pdfJson != null) {
       map['pdf_json'] = Variable<String>(pdfJson);
     }
+    map['magic'] = Variable<bool>(magic);
     return map;
   }
 
@@ -274,6 +303,7 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
       pdfJson: pdfJson == null && nullToAbsent
           ? const Value.absent()
           : Value(pdfJson),
+      magic: Value(magic),
     );
   }
 
@@ -295,6 +325,7 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
       ),
       suggestion: serializer.fromJson<String?>(json['suggestion']),
       pdfJson: serializer.fromJson<String?>(json['pdfJson']),
+      magic: serializer.fromJson<bool>(json['magic']),
     );
   }
   @override
@@ -313,6 +344,7 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
       ),
       'suggestion': serializer.toJson<String?>(suggestion),
       'pdfJson': serializer.toJson<String?>(pdfJson),
+      'magic': serializer.toJson<bool>(magic),
     };
   }
 
@@ -325,6 +357,7 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
     DocFolder? folder,
     Value<String?> suggestion = const Value.absent(),
     Value<String?> pdfJson = const Value.absent(),
+    bool? magic,
   }) => DocumentRow(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -334,6 +367,7 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
     folder: folder ?? this.folder,
     suggestion: suggestion.present ? suggestion.value : this.suggestion,
     pdfJson: pdfJson.present ? pdfJson.value : this.pdfJson,
+    magic: magic ?? this.magic,
   );
   DocumentRow copyWithCompanion(DocumentsCompanion data) {
     return DocumentRow(
@@ -347,6 +381,7 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
           ? data.suggestion.value
           : this.suggestion,
       pdfJson: data.pdfJson.present ? data.pdfJson.value : this.pdfJson,
+      magic: data.magic.present ? data.magic.value : this.magic,
     );
   }
 
@@ -360,7 +395,8 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
           ..write('updatedAt: $updatedAt, ')
           ..write('folder: $folder, ')
           ..write('suggestion: $suggestion, ')
-          ..write('pdfJson: $pdfJson')
+          ..write('pdfJson: $pdfJson, ')
+          ..write('magic: $magic')
           ..write(')'))
         .toString();
   }
@@ -375,6 +411,7 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
     folder,
     suggestion,
     pdfJson,
+    magic,
   );
   @override
   bool operator ==(Object other) =>
@@ -387,7 +424,8 @@ class DocumentRow extends DataClass implements Insertable<DocumentRow> {
           other.updatedAt == this.updatedAt &&
           other.folder == this.folder &&
           other.suggestion == this.suggestion &&
-          other.pdfJson == this.pdfJson);
+          other.pdfJson == this.pdfJson &&
+          other.magic == this.magic);
 }
 
 class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
@@ -399,6 +437,7 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
   final Value<DocFolder> folder;
   final Value<String?> suggestion;
   final Value<String?> pdfJson;
+  final Value<bool> magic;
   final Value<int> rowid;
   const DocumentsCompanion({
     this.id = const Value.absent(),
@@ -409,6 +448,7 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
     this.folder = const Value.absent(),
     this.suggestion = const Value.absent(),
     this.pdfJson = const Value.absent(),
+    this.magic = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   DocumentsCompanion.insert({
@@ -420,6 +460,7 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
     this.folder = const Value.absent(),
     this.suggestion = const Value.absent(),
     this.pdfJson = const Value.absent(),
+    this.magic = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -435,6 +476,7 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
     Expression<int>? folder,
     Expression<String>? suggestion,
     Expression<String>? pdfJson,
+    Expression<bool>? magic,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -446,6 +488,7 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
       if (folder != null) 'folder': folder,
       if (suggestion != null) 'suggestion': suggestion,
       if (pdfJson != null) 'pdf_json': pdfJson,
+      if (magic != null) 'magic': magic,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -459,6 +502,7 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
     Value<DocFolder>? folder,
     Value<String?>? suggestion,
     Value<String?>? pdfJson,
+    Value<bool>? magic,
     Value<int>? rowid,
   }) {
     return DocumentsCompanion(
@@ -470,6 +514,7 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
       folder: folder ?? this.folder,
       suggestion: suggestion ?? this.suggestion,
       pdfJson: pdfJson ?? this.pdfJson,
+      magic: magic ?? this.magic,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -505,6 +550,9 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
     if (pdfJson.present) {
       map['pdf_json'] = Variable<String>(pdfJson.value);
     }
+    if (magic.present) {
+      map['magic'] = Variable<bool>(magic.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -522,6 +570,7 @@ class DocumentsCompanion extends UpdateCompanion<DocumentRow> {
           ..write('folder: $folder, ')
           ..write('suggestion: $suggestion, ')
           ..write('pdfJson: $pdfJson, ')
+          ..write('magic: $magic, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -631,6 +680,32 @@ class $PagesTable extends Pages with TableInfo<$PagesTable, PageRow> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _detectSrcMeta = const VerificationMeta(
+    'detectSrc',
+  );
+  @override
+  late final GeneratedColumn<String> detectSrc = GeneratedColumn<String>(
+    'detect_src',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _needsCheckMeta = const VerificationMeta(
+    'needsCheck',
+  );
+  @override
+  late final GeneratedColumn<bool> needsCheck = GeneratedColumn<bool>(
+    'needs_check',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("needs_check" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -642,6 +717,8 @@ class $PagesTable extends Pages with TableInfo<$PagesTable, PageRow> {
     processedPath,
     thumbPath,
     ocrText,
+    detectSrc,
+    needsCheck,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -716,6 +793,18 @@ class $PagesTable extends Pages with TableInfo<$PagesTable, PageRow> {
         ocrText.isAcceptableOrUnknown(data['ocr_text']!, _ocrTextMeta),
       );
     }
+    if (data.containsKey('detect_src')) {
+      context.handle(
+        _detectSrcMeta,
+        detectSrc.isAcceptableOrUnknown(data['detect_src']!, _detectSrcMeta),
+      );
+    }
+    if (data.containsKey('needs_check')) {
+      context.handle(
+        _needsCheckMeta,
+        needsCheck.isAcceptableOrUnknown(data['needs_check']!, _needsCheckMeta),
+      );
+    }
     return context;
   }
 
@@ -763,6 +852,14 @@ class $PagesTable extends Pages with TableInfo<$PagesTable, PageRow> {
         DriftSqlType.string,
         data['${effectivePrefix}ocr_text'],
       ),
+      detectSrc: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}detect_src'],
+      ),
+      needsCheck: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}needs_check'],
+      )!,
     );
   }
 
@@ -787,6 +884,11 @@ class PageRow extends DataClass implements Insertable<PageRow> {
   final String? processedPath;
   final String? thumbPath;
   final String? ocrText;
+
+  /// v7 (v1.4 B2-1 / B2-2): how the corner models decided, and Flash
+  /// Magic's "check this page" dot.
+  final String? detectSrc;
+  final bool needsCheck;
   const PageRow({
     required this.id,
     required this.documentId,
@@ -797,6 +899,8 @@ class PageRow extends DataClass implements Insertable<PageRow> {
     this.processedPath,
     this.thumbPath,
     this.ocrText,
+    this.detectSrc,
+    required this.needsCheck,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -818,6 +922,10 @@ class PageRow extends DataClass implements Insertable<PageRow> {
     if (!nullToAbsent || ocrText != null) {
       map['ocr_text'] = Variable<String>(ocrText);
     }
+    if (!nullToAbsent || detectSrc != null) {
+      map['detect_src'] = Variable<String>(detectSrc);
+    }
+    map['needs_check'] = Variable<bool>(needsCheck);
     return map;
   }
 
@@ -838,6 +946,10 @@ class PageRow extends DataClass implements Insertable<PageRow> {
       ocrText: ocrText == null && nullToAbsent
           ? const Value.absent()
           : Value(ocrText),
+      detectSrc: detectSrc == null && nullToAbsent
+          ? const Value.absent()
+          : Value(detectSrc),
+      needsCheck: Value(needsCheck),
     );
   }
 
@@ -858,6 +970,8 @@ class PageRow extends DataClass implements Insertable<PageRow> {
       processedPath: serializer.fromJson<String?>(json['processedPath']),
       thumbPath: serializer.fromJson<String?>(json['thumbPath']),
       ocrText: serializer.fromJson<String?>(json['ocrText']),
+      detectSrc: serializer.fromJson<String?>(json['detectSrc']),
+      needsCheck: serializer.fromJson<bool>(json['needsCheck']),
     );
   }
   @override
@@ -873,6 +987,8 @@ class PageRow extends DataClass implements Insertable<PageRow> {
       'processedPath': serializer.toJson<String?>(processedPath),
       'thumbPath': serializer.toJson<String?>(thumbPath),
       'ocrText': serializer.toJson<String?>(ocrText),
+      'detectSrc': serializer.toJson<String?>(detectSrc),
+      'needsCheck': serializer.toJson<bool>(needsCheck),
     };
   }
 
@@ -886,6 +1002,8 @@ class PageRow extends DataClass implements Insertable<PageRow> {
     Value<String?> processedPath = const Value.absent(),
     Value<String?> thumbPath = const Value.absent(),
     Value<String?> ocrText = const Value.absent(),
+    Value<String?> detectSrc = const Value.absent(),
+    bool? needsCheck,
   }) => PageRow(
     id: id ?? this.id,
     documentId: documentId ?? this.documentId,
@@ -898,6 +1016,8 @@ class PageRow extends DataClass implements Insertable<PageRow> {
         : this.processedPath,
     thumbPath: thumbPath.present ? thumbPath.value : this.thumbPath,
     ocrText: ocrText.present ? ocrText.value : this.ocrText,
+    detectSrc: detectSrc.present ? detectSrc.value : this.detectSrc,
+    needsCheck: needsCheck ?? this.needsCheck,
   );
   PageRow copyWithCompanion(PagesCompanion data) {
     return PageRow(
@@ -916,6 +1036,10 @@ class PageRow extends DataClass implements Insertable<PageRow> {
           : this.processedPath,
       thumbPath: data.thumbPath.present ? data.thumbPath.value : this.thumbPath,
       ocrText: data.ocrText.present ? data.ocrText.value : this.ocrText,
+      detectSrc: data.detectSrc.present ? data.detectSrc.value : this.detectSrc,
+      needsCheck: data.needsCheck.present
+          ? data.needsCheck.value
+          : this.needsCheck,
     );
   }
 
@@ -930,7 +1054,9 @@ class PageRow extends DataClass implements Insertable<PageRow> {
           ..write('side: $side, ')
           ..write('processedPath: $processedPath, ')
           ..write('thumbPath: $thumbPath, ')
-          ..write('ocrText: $ocrText')
+          ..write('ocrText: $ocrText, ')
+          ..write('detectSrc: $detectSrc, ')
+          ..write('needsCheck: $needsCheck')
           ..write(')'))
         .toString();
   }
@@ -946,6 +1072,8 @@ class PageRow extends DataClass implements Insertable<PageRow> {
     processedPath,
     thumbPath,
     ocrText,
+    detectSrc,
+    needsCheck,
   );
   @override
   bool operator ==(Object other) =>
@@ -959,7 +1087,9 @@ class PageRow extends DataClass implements Insertable<PageRow> {
           other.side == this.side &&
           other.processedPath == this.processedPath &&
           other.thumbPath == this.thumbPath &&
-          other.ocrText == this.ocrText);
+          other.ocrText == this.ocrText &&
+          other.detectSrc == this.detectSrc &&
+          other.needsCheck == this.needsCheck);
 }
 
 class PagesCompanion extends UpdateCompanion<PageRow> {
@@ -972,6 +1102,8 @@ class PagesCompanion extends UpdateCompanion<PageRow> {
   final Value<String?> processedPath;
   final Value<String?> thumbPath;
   final Value<String?> ocrText;
+  final Value<String?> detectSrc;
+  final Value<bool> needsCheck;
   final Value<int> rowid;
   const PagesCompanion({
     this.id = const Value.absent(),
@@ -983,6 +1115,8 @@ class PagesCompanion extends UpdateCompanion<PageRow> {
     this.processedPath = const Value.absent(),
     this.thumbPath = const Value.absent(),
     this.ocrText = const Value.absent(),
+    this.detectSrc = const Value.absent(),
+    this.needsCheck = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   PagesCompanion.insert({
@@ -995,6 +1129,8 @@ class PagesCompanion extends UpdateCompanion<PageRow> {
     this.processedPath = const Value.absent(),
     this.thumbPath = const Value.absent(),
     this.ocrText = const Value.absent(),
+    this.detectSrc = const Value.absent(),
+    this.needsCheck = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        documentId = Value(documentId),
@@ -1011,6 +1147,8 @@ class PagesCompanion extends UpdateCompanion<PageRow> {
     Expression<String>? processedPath,
     Expression<String>? thumbPath,
     Expression<String>? ocrText,
+    Expression<String>? detectSrc,
+    Expression<bool>? needsCheck,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1023,6 +1161,8 @@ class PagesCompanion extends UpdateCompanion<PageRow> {
       if (processedPath != null) 'processed_path': processedPath,
       if (thumbPath != null) 'thumb_path': thumbPath,
       if (ocrText != null) 'ocr_text': ocrText,
+      if (detectSrc != null) 'detect_src': detectSrc,
+      if (needsCheck != null) 'needs_check': needsCheck,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1037,6 +1177,8 @@ class PagesCompanion extends UpdateCompanion<PageRow> {
     Value<String?>? processedPath,
     Value<String?>? thumbPath,
     Value<String?>? ocrText,
+    Value<String?>? detectSrc,
+    Value<bool>? needsCheck,
     Value<int>? rowid,
   }) {
     return PagesCompanion(
@@ -1049,6 +1191,8 @@ class PagesCompanion extends UpdateCompanion<PageRow> {
       processedPath: processedPath ?? this.processedPath,
       thumbPath: thumbPath ?? this.thumbPath,
       ocrText: ocrText ?? this.ocrText,
+      detectSrc: detectSrc ?? this.detectSrc,
+      needsCheck: needsCheck ?? this.needsCheck,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1085,6 +1229,12 @@ class PagesCompanion extends UpdateCompanion<PageRow> {
     if (ocrText.present) {
       map['ocr_text'] = Variable<String>(ocrText.value);
     }
+    if (detectSrc.present) {
+      map['detect_src'] = Variable<String>(detectSrc.value);
+    }
+    if (needsCheck.present) {
+      map['needs_check'] = Variable<bool>(needsCheck.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1103,6 +1253,8 @@ class PagesCompanion extends UpdateCompanion<PageRow> {
           ..write('processedPath: $processedPath, ')
           ..write('thumbPath: $thumbPath, ')
           ..write('ocrText: $ocrText, ')
+          ..write('detectSrc: $detectSrc, ')
+          ..write('needsCheck: $needsCheck, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2000,6 +2152,7 @@ typedef $$DocumentsTableCreateCompanionBuilder =
       Value<DocFolder> folder,
       Value<String?> suggestion,
       Value<String?> pdfJson,
+      Value<bool> magic,
       Value<int> rowid,
     });
 typedef $$DocumentsTableUpdateCompanionBuilder =
@@ -2012,6 +2165,7 @@ typedef $$DocumentsTableUpdateCompanionBuilder =
       Value<DocFolder> folder,
       Value<String?> suggestion,
       Value<String?> pdfJson,
+      Value<bool> magic,
       Value<int> rowid,
     });
 
@@ -2105,6 +2259,11 @@ class $$DocumentsTableFilterComposer
 
   ColumnFilters<String> get pdfJson => $composableBuilder(
     column: $table.pdfJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get magic => $composableBuilder(
+    column: $table.magic,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2207,6 +2366,11 @@ class $$DocumentsTableOrderingComposer
     column: $table.pdfJson,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get magic => $composableBuilder(
+    column: $table.magic,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$DocumentsTableAnnotationComposer
@@ -2243,6 +2407,9 @@ class $$DocumentsTableAnnotationComposer
 
   GeneratedColumn<String> get pdfJson =>
       $composableBuilder(column: $table.pdfJson, builder: (column) => column);
+
+  GeneratedColumn<bool> get magic =>
+      $composableBuilder(column: $table.magic, builder: (column) => column);
 
   Expression<T> pagesRefs<T extends Object>(
     Expression<T> Function($$PagesTableAnnotationComposer a) f,
@@ -2331,6 +2498,7 @@ class $$DocumentsTableTableManager
                 Value<DocFolder> folder = const Value.absent(),
                 Value<String?> suggestion = const Value.absent(),
                 Value<String?> pdfJson = const Value.absent(),
+                Value<bool> magic = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => DocumentsCompanion(
                 id: id,
@@ -2341,6 +2509,7 @@ class $$DocumentsTableTableManager
                 folder: folder,
                 suggestion: suggestion,
                 pdfJson: pdfJson,
+                magic: magic,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2353,6 +2522,7 @@ class $$DocumentsTableTableManager
                 Value<DocFolder> folder = const Value.absent(),
                 Value<String?> suggestion = const Value.absent(),
                 Value<String?> pdfJson = const Value.absent(),
+                Value<bool> magic = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => DocumentsCompanion.insert(
                 id: id,
@@ -2363,6 +2533,7 @@ class $$DocumentsTableTableManager
                 folder: folder,
                 suggestion: suggestion,
                 pdfJson: pdfJson,
+                magic: magic,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -2450,6 +2621,8 @@ typedef $$PagesTableCreateCompanionBuilder =
       Value<String?> processedPath,
       Value<String?> thumbPath,
       Value<String?> ocrText,
+      Value<String?> detectSrc,
+      Value<bool> needsCheck,
       Value<int> rowid,
     });
 typedef $$PagesTableUpdateCompanionBuilder =
@@ -2463,6 +2636,8 @@ typedef $$PagesTableUpdateCompanionBuilder =
       Value<String?> processedPath,
       Value<String?> thumbPath,
       Value<String?> ocrText,
+      Value<String?> detectSrc,
+      Value<bool> needsCheck,
       Value<int> rowid,
     });
 
@@ -2534,6 +2709,16 @@ class $$PagesTableFilterComposer extends Composer<_$AppDatabase, $PagesTable> {
 
   ColumnFilters<String> get ocrText => $composableBuilder(
     column: $table.ocrText,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get detectSrc => $composableBuilder(
+    column: $table.detectSrc,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get needsCheck => $composableBuilder(
+    column: $table.needsCheck,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2610,6 +2795,16 @@ class $$PagesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get detectSrc => $composableBuilder(
+    column: $table.detectSrc,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get needsCheck => $composableBuilder(
+    column: $table.needsCheck,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$DocumentsTableOrderingComposer get documentId {
     final $$DocumentsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -2670,6 +2865,14 @@ class $$PagesTableAnnotationComposer
 
   GeneratedColumn<String> get ocrText =>
       $composableBuilder(column: $table.ocrText, builder: (column) => column);
+
+  GeneratedColumn<String> get detectSrc =>
+      $composableBuilder(column: $table.detectSrc, builder: (column) => column);
+
+  GeneratedColumn<bool> get needsCheck => $composableBuilder(
+    column: $table.needsCheck,
+    builder: (column) => column,
+  );
 
   $$DocumentsTableAnnotationComposer get documentId {
     final $$DocumentsTableAnnotationComposer composer = $composerBuilder(
@@ -2732,6 +2935,8 @@ class $$PagesTableTableManager
                 Value<String?> processedPath = const Value.absent(),
                 Value<String?> thumbPath = const Value.absent(),
                 Value<String?> ocrText = const Value.absent(),
+                Value<String?> detectSrc = const Value.absent(),
+                Value<bool> needsCheck = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PagesCompanion(
                 id: id,
@@ -2743,6 +2948,8 @@ class $$PagesTableTableManager
                 processedPath: processedPath,
                 thumbPath: thumbPath,
                 ocrText: ocrText,
+                detectSrc: detectSrc,
+                needsCheck: needsCheck,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2756,6 +2963,8 @@ class $$PagesTableTableManager
                 Value<String?> processedPath = const Value.absent(),
                 Value<String?> thumbPath = const Value.absent(),
                 Value<String?> ocrText = const Value.absent(),
+                Value<String?> detectSrc = const Value.absent(),
+                Value<bool> needsCheck = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PagesCompanion.insert(
                 id: id,
@@ -2767,6 +2976,8 @@ class $$PagesTableTableManager
                 processedPath: processedPath,
                 thumbPath: thumbPath,
                 ocrText: ocrText,
+                detectSrc: detectSrc,
+                needsCheck: needsCheck,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

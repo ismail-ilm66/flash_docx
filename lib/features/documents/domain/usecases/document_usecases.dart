@@ -26,8 +26,9 @@ class CreateDocument {
     required ScanMode mode,
     required List<ScanPage> pages,
     String? title,
+    bool magic = false,
   }) =>
-      _repo.create(mode: mode, pages: pages, title: title);
+      _repo.create(mode: mode, pages: pages, title: title, magic: magic);
 }
 
 /// Update 2, U2-02: a PDF file into the library.
@@ -96,8 +97,15 @@ class DeletePage {
 class UpdatePages {
   UpdatePages(this._repo);
   final DocumentRepository _repo;
-  Future<Either<Failure, Unit>> call(List<ScanPage> pages) =>
-      _repo.updatePages(pages);
+
+  /// The editor's save: the pages, and v1.4 B2-2's Flash Magic mark goes
+  /// (the document has been edited), unless it's Magic's own "fix the
+  /// corners" edit ([keepMagic]).
+  Future<Either<Failure, Unit>> call(List<ScanPage> pages, {bool keepMagic = false}) async {
+    final r = await _repo.updatePages(pages);
+    if (r.isRight() && pages.isNotEmpty && !keepMagic) await _repo.setMagic(pages.first.documentId, magic: false);
+    return r;
+  }
 }
 
 @injectable

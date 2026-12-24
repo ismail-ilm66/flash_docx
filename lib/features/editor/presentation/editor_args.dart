@@ -26,7 +26,13 @@ class EditorArgs {
     this.blurryPages = const {},
     this.pending = const [],
     this.pendingPhotos = const {},
+    this.magic = false,
   });
+
+  /// v1.4 B2-2: editing a Flash Magic document from its viewer: Next on
+  /// Adjust edges saves (only pages whose corners changed are finished
+  /// again, with the same look) and goes straight back to the viewer.
+  final bool magic;
 
   /// Pages that join while Adjust edges is open (round 11b, P0-18).
   final List<PendingPage> pending;
@@ -68,5 +74,6 @@ class EditorArgs {
         blurryPages: blurryPages,
         pending: pending,
         pendingPhotos: pendingPhotos,
+        magic: magic,
       );
 }

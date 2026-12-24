@@ -2594,4 +2594,77 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get testReviewPrompt => 'Show the rating prompt now';
+
+  @override
+  String get magicToggle => 'Flash Magic';
+
+  @override
+  String get magicDone => 'Magic';
+
+  @override
+  String get magicTip => 'Magic on · we crop and clean every page for you';
+
+  @override
+  String get magicCardLine => 'Let AI scan it for you';
+
+  @override
+  String get magicStepEdges => 'Finding edges…';
+
+  @override
+  String get magicStepStraighten => 'Straightening…';
+
+  @override
+  String magicStepClean(int n) {
+    return 'Cleaning page $n';
+  }
+
+  @override
+  String get magicStepPdf => 'Making your PDF…';
+
+  @override
+  String get magicTickEdges => 'Edges found';
+
+  @override
+  String get magicTickStraight => 'Straightened';
+
+  @override
+  String get magicSlow => 'Large photo, almost done…';
+
+  @override
+  String get magicShowNow => 'Show pages now';
+
+  @override
+  String magicPageOf(int i, int n) {
+    return '$i of $n pages';
+  }
+
+  @override
+  String magicCheckNotice(int n) {
+    return 'Page $n may need a quick look · tap Edit';
+  }
+
+  @override
+  String magicSubtitle(int n) {
+    String _temp0 = intl.Intl.pluralLogic(
+      n,
+      locale: localeName,
+      other: '$n pages',
+      one: '1 page',
+    );
+    return 'Flash Magic · $_temp0';
+  }
+
+  @override
+  String get detectTestMagic => 'Flash Magic on this phone';
+
+  @override
+  String get detectTestMagicSub =>
+      'Skips Remote Config and the rollout (not on low-RAM phones)';
+
+  @override
+  String get detectTestLabels => 'Save photos for labelling';
+
+  @override
+  String get detectTestLabelsSub =>
+      'At Next on Adjust edges: the photo and its final corners to Pictures/Flash Dox/Labels';
 }

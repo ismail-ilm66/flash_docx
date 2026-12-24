@@ -22,6 +22,9 @@ class Documents extends Table {
   /// Update 2, U2-02: a PDF file in the library (PdfFileInfo as JSON).
   TextColumn get pdfJson => text().nullable()();
 
+  /// v7 (v1.4 B2-2): made with Flash Magic, not edited since.
+  BoolColumn get magic => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -38,6 +41,11 @@ class Pages extends Table {
   TextColumn get processedPath => text().nullable()();
   TextColumn get thumbPath => text().nullable()();
   TextColumn get ocrText => text().nullable()();
+
+  /// v7 (v1.4 B2-1 / B2-2): how the corner models decided, and Flash
+  /// Magic's "check this page" dot.
+  TextColumn get detectSrc => text().nullable()();
+  BoolColumn get needsCheck => boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -89,7 +97,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.test(super.e);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -121,6 +129,11 @@ class AppDatabase extends _$AppDatabase {
           }
           // Update 2, U2-02: PDF files in the library.
           if (from < 6) await m.addColumn(documents, documents.pdfJson);
+          if (from < 7) {
+            await m.addColumn(documents, documents.magic);
+            await m.addColumn(pages, pages.detectSrc);
+            await m.addColumn(pages, pages.needsCheck);
+          }
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
@@ -142,6 +155,8 @@ class AppDatabase extends _$AppDatabase {
         processedPath: r.processedPath,
         thumbPath: r.thumbPath,
         ocrText: r.ocrText,
+        detectSrc: r.detectSrc,
+        needsCheck: r.needsCheck,
       );
 
   static PagesCompanion pageToCompanion(ScanPage p) => PagesCompanion.insert(
@@ -154,6 +169,8 @@ class AppDatabase extends _$AppDatabase {
         processedPath: Value(p.processedPath),
         thumbPath: Value(p.thumbPath),
         ocrText: Value(p.ocrText),
+        detectSrc: Value(p.detectSrc),
+        needsCheck: Value(p.needsCheck),
       );
 
   static NameSuggestion? suggestionFromJson(String? json) {

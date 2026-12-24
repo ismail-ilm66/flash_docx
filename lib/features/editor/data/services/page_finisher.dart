@@ -78,6 +78,11 @@ class PageFinisher {
 
   final _jobs = <String, _FinishJob>{};
 
+  /// v1.4 B2-2: [page]'s cleaned base (the warp), made now if needed: the
+  /// magic screen ticks "Straightened" when it is there.
+  Future<String> base(ScanPage page, {required bool card}) =>
+      _bases.ensure(page, card: card, longEdge: _baseEdge, priority: JobPriority.interactive);
+
   /// [page]'s finished result at the default size, made if needed (its
   /// cleaned base first). Throws [JobCancelled] when a newer look of the
   /// page replaced it before it started, or the page was deleted.

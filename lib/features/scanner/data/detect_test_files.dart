@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flash_dox/core/services/file_store.dart';
@@ -40,6 +41,37 @@ class DetectTestFiles {
       }
     } on Object catch (e) {
       debugPrint('[detect-test] $e');
+    }
+  }
+
+  /// v1.4 B2-1 (debug sample export, from R1): behind the hidden "Save
+  /// photos for labelling" switch, at Next on Adjust edges: the photo
+  /// (Pictures/Flash Dox/Labels) and its final corners as JSON
+  /// (Download/Flash Dox/Labels), for labelling more photos (fd_train).
+  /// The photo is the page's original; its corners are fractions of the
+  /// upright photo (EXIF orientation applied, as OpenCV reads it).
+  Future<void> saveLabel({required String original, required Quad crop, String? src}) async {
+    try {
+      final now = DateTime.now();
+      final stamp = '${DateFmt.forFile(now)}_${now.millisecond.toString().padLeft(3, '0')}';
+      final dir = Directory(p.join(_files.captureTemp.path, 'labels'))..createSync(recursive: true);
+      final photo = await File(original).copy(p.join(dir.path, '$stamp.jpg'));
+      final json = File(p.join(dir.path, '$stamp.json'))
+        ..writeAsStringSync(
+          jsonEncode({
+            'file': '$stamp.jpg',
+            'corners': [for (final pt in crop.points) [double.parse(pt.x.toStringAsFixed(5)), double.parse(pt.y.toStringAsFixed(5))]],
+            'order': 'TL TR BR BL',
+            'src': ?src,
+          }),
+        );
+      await _save.saveTestFiles([photo], sub: 'Labels');
+      await _save.saveTestFiles([json], sub: 'Labels');
+      for (final f in [photo, json]) {
+        f.deleteSync();
+      }
+    } on Object catch (e) {
+      debugPrint('[labels] $e');
     }
   }
 }

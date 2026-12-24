@@ -144,6 +144,7 @@ class DocumentRepositoryImpl implements DocumentRepository {
             suggestion: AppDatabase.suggestionFromJson(d.suggestion),
             sizeBytes: d.pdfJson == null ? docPages.fold(0, (sum, p) => sum + _bytesOf(p)) : _pdfOf(d.pdfJson)?.fileSize ?? 0,
             pdf: _pdfOf(d.pdfJson),
+            magic: d.magic,
           );
         }(),
     ];
@@ -156,6 +157,7 @@ class DocumentRepositoryImpl implements DocumentRepository {
     required ScanMode mode,
     required List<ScanPage> pages,
     String? title,
+    bool magic = false,
   }) async {
     final docId = newId();
     final now = DateTime.now();
@@ -181,6 +183,7 @@ class DocumentRepositoryImpl implements DocumentRepository {
                 createdAt: now,
                 updatedAt: now,
                 folder: Value(folderForMode(mode)),
+                magic: Value(magic),
               ),
             );
         await _db.batch((b) {
@@ -197,6 +200,7 @@ class DocumentRepositoryImpl implements DocumentRepository {
           createdAt: now,
           updatedAt: now,
           folder: folderForMode(mode),
+          magic: magic,
           lastActivity: Activity(
             id: '',
             documentId: docId,
@@ -331,6 +335,16 @@ class DocumentRepositoryImpl implements DocumentRepository {
         () async {
           await (_db.update(_db.documents)..where((d) => d.id.equals(id)))
               .write(DocumentsCompanion(folder: Value(folder)));
+          return unit;
+        },
+        onError: _dbFail,
+      );
+
+  @override
+  Future<Either<Failure, Unit>> setMagic(String id, {required bool magic}) => guard(
+        () async {
+          await (_db.update(_db.documents)..where((d) => d.id.equals(id)))
+              .write(DocumentsCompanion(magic: Value(magic)));
           return unit;
         },
         onError: _dbFail,

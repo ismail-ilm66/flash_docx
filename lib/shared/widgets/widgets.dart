@@ -8,6 +8,7 @@ export 'app_top_bar.dart';
 export 'back_guards.dart';
 export 'brand_mark.dart';
 export 'buttons.dart';
+export 'check_notice.dart';
 export 'dashed_border.dart';
 export 'document_tile.dart';
 export 'fit_text.dart';

@@ -6,6 +6,8 @@ import 'package:flash_dox/features/editor/presentation/bloc/page_editor_bloc.dar
 import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/editor/presentation/pages/adjust_edges_page.dart';
 import 'package:flash_dox/features/editor/presentation/pages/enhance_page.dart';
+import 'package:flash_dox/features/magic/presentation/magic_args.dart';
+import 'package:flash_dox/features/magic/presentation/magic_page.dart';
 import 'package:flash_dox/features/ocr/presentation/pages/extracted_text_page.dart';
 import 'package:flash_dox/features/pdf/domain/pdf_input.dart';
 import 'package:flash_dox/features/pdf/presentation/merge_page.dart';
@@ -89,6 +91,11 @@ GoRouter buildRouter({String initialLocation = Routes.splash}) {
       ),
       GoRoute(
         parentNavigatorKey: rootNavigatorKey,
+        path: Routes.magic,
+        builder: (_, state) => MagicPage(args: state.extra! as MagicArgs),
+      ),
+      GoRoute(
+        parentNavigatorKey: rootNavigatorKey,
         path: Routes.reduce,
         builder: (_, state) => ReduceSizePage(source: state.extra! as ReduceSource),
       ),
@@ -141,8 +148,11 @@ GoRouter buildRouter({String initialLocation = Routes.splash}) {
       GoRoute(
         parentNavigatorKey: rootNavigatorKey,
         path: Routes.viewerPattern,
-        builder: (_, state) =>
-            ViewerPage(documentId: state.pathParameters['docId']!),
+        builder: (_, state) => ViewerPage(
+          documentId: state.pathParameters['docId']!,
+          initialPageId: state.uri.queryParameters['page'],
+          checkNotice: state.uri.queryParameters['check'] == '1',
+        ),
         routes: [
           GoRoute(
             path: 'text',

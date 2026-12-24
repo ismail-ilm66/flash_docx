@@ -61,6 +61,9 @@ dependencies:
   in_app_update: ^4.2.5
   # v1.4 R3, V14-J: Google Play's own rating dialog.
   in_app_review: ^2.0.12
+  # v1.4 B2-1: the TFLite runtime for the corner models (Flash Magic).
+  tflite_flutter: ^0.12.1
+  ffi: ^2.2.0
 
 dev_dependencies:
   drift_dev: ^2.34.0
@@ -88,6 +91,8 @@ flutter:
     - assets/splash/
     - assets/sounds/
     - assets/smart_rules.json
+    # v1.4 B2-1: the two corner models (float32) and their MIT licences.
+    - assets/models/
 
   fonts:
     - family: Manrope

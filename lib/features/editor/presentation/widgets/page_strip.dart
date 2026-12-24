@@ -19,6 +19,8 @@ class PageStrip extends StatelessWidget {
     this.onHold,
     this.checkedOf,
     this.trailing,
+    this.dotOf,
+    this.busyOf,
     this.size = 52,
   });
 
@@ -39,6 +41,11 @@ class PageStrip extends StatelessWidget {
   /// Selecting: each page shows a check box, ticked when this is true; taps
   /// go to [onSelect] and nothing can be dragged.
   final bool Function(ScanPage)? checkedOf;
+
+  /// v1.4 B2-2: a small yellow dot on a page Flash Magic wasn't sure about,
+  /// and a small spinner on a page being finished again.
+  final bool Function(ScanPage)? dotOf;
+  final bool Function(ScanPage)? busyOf;
   final Widget? trailing;
   final double size;
 
@@ -58,8 +65,43 @@ class PageStrip extends StatelessWidget {
         onLongPress: onLongPress,
       );
       final checked = checkedOf?.call(pages[i]);
-      if (checked == null) return t;
       final c = context.colors;
+      if (checked == null) {
+        final dot = dotOf?.call(pages[i]) ?? false;
+        final busy = busyOf?.call(pages[i]) ?? false;
+        if (!dot && !busy) return t;
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            t,
+            if (busy)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Center(
+                    child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent)),
+                  ),
+                ),
+              ),
+            if (dot)
+              Positioned(
+                top: -3,
+                right: -3,
+                child: IgnorePointer(
+                  child: Container(
+                    key: ValueKey('check-dot-${pages[i].id}'),
+                    width: 12,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: c.accent,
+                      border: Border.all(color: c.bg, width: 2),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      }
       return Stack(
         clipBehavior: Clip.none,
         children: [

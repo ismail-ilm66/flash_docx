@@ -21,6 +21,15 @@ abstract class ScanPage with _$ScanPage {
     String? thumbPath,
     /// Cache, cleared when edits change.
     String? ocrText,
+
+    /// v1.4 B2-1: how the corner models decided for this page (`models`,
+    /// `fallback`, `slow`), or null when they didn't run.
+    String? detectSrc,
+
+    /// v1.4 B2-2: Flash Magic wasn't sure about this page (the models didn't
+    /// agree, or it failed): a yellow dot in the viewer until the user has
+    /// opened it on Adjust edges.
+    @Default(false) bool needsCheck,
     /// Transient: false when auto edge detection fell back to a default crop
     /// and the user should be nudged to drag the corners. Not persisted.
     @JsonKey(includeFromJson: false, includeToJson: false)

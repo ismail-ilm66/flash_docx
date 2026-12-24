@@ -15,6 +15,8 @@ enum AppIcons {
   files(Icons.folder_rounded, asset: '$_dir/files.svg'),
   single(Icons.crop_portrait_rounded),
   batch(Icons.auto_awesome_motion_rounded),
+  /// v1.4 B2-2: Flash Magic.
+  sparkle(Icons.auto_awesome_rounded, asset: '$_dir/sparkle.svg'),
   document(Icons.description_rounded, asset: '$_dir/document.svg'),
   idCard(Icons.badge_rounded, asset: '$_dir/id_card.svg'),
   passport(Icons.menu_book_rounded, asset: '$_dir/passport.svg'),

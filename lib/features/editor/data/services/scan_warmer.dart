@@ -33,10 +33,13 @@ class ScanWarmer {
 
   static bool cardMode(ScanMode m) => m != ScanMode.document && m != ScanMode.photo;
 
-  Future<void> warm(ScanPage page, ScanMode mode) async {
+  /// [ahead] (v1.4 B2-2, Flash Magic): made even when RAM is short with the
+  /// camera on, because the magic screen shows finished pages ("start
+  /// early"); still one page at a time, on the background lane.
+  Future<void> warm(ScanPage page, ScanMode mode, {bool ahead = false}) async {
     if (!PageFinisher.covers(page.edits)) return;
     final device = _device;
-    if (cameraOpen && device != null && device.atMost4GB) {
+    if (!ahead && cameraOpen && device != null && device.atMost4GB) {
       final free = await device.freeBytes();
       if (free != null && free < minFreeWithCamera) {
         PerfLog.page(page.id, '-', 'skipped', detail: 'free RAM ${free >> 20} MB with the camera on; made on Enhance');
