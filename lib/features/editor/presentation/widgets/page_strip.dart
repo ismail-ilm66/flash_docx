@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -43,7 +45,8 @@ class PageStrip extends StatelessWidget {
   final bool Function(ScanPage)? checkedOf;
 
   /// v1.4 B2-2: a small yellow dot on a page Flash Magic wasn't sure about,
-  /// and a small spinner on a page being finished again.
+  /// and, on a page still being finished, a thin moving line along its
+  /// bottom and a soft shimmer (v1.4 B21-2: no spinner).
   final bool Function(ScanPage)? dotOf;
   final bool Function(ScanPage)? busyOf;
   final Widget? trailing;
@@ -76,11 +79,7 @@ class PageStrip extends StatelessWidget {
             t,
             if (busy)
               Positioned.fill(
-                child: IgnorePointer(
-                  child: Center(
-                    child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.accent)),
-                  ),
-                ),
+                child: IgnorePointer(child: _Finishing(key: ValueKey('finishing-${pages[i].id}'), color: c.accent)),
               ),
             if (dot)
               Positioned(
@@ -177,6 +176,90 @@ class PageStrip extends StatelessWidget {
           return Align(
             alignment: Alignment.topCenter,
             child: thumb(i, onLongPress: onHold != null && checkedOf == null ? () => onHold!(i) : onLongPress),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// v1.4 B21-2: a page still being finished: its cropped photo shows
+/// through a soft moving shimmer, with a thin progress line at the bottom.
+/// Reduce Motion: the line only, still.
+class _Finishing extends StatefulWidget {
+  const _Finishing({required this.color, super.key});
+
+  final Color color;
+
+  @override
+  State<_Finishing> createState() => _FinishingState();
+}
+
+class _FinishingState extends State<_Finishing> with SingleTickerProviderStateMixin {
+  late final _t = AnimationController(vsync: this, duration: const Duration(milliseconds: 1300));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _t.stop();
+    } else if (!_t.isAnimating) {
+      unawaited(_t.repeat());
+    }
+  }
+
+  @override
+  void dispose() {
+    _t.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(Radii.sm),
+      child: AnimatedBuilder(
+        animation: _t,
+        builder: (context, _) {
+          final x = _t.value;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              if (!still)
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment(-2 + 4 * x, -1),
+                      end: Alignment(-1 + 4 * x, 1),
+                      colors: const [Color(0x00FFFFFF), Color(0x59FFFFFF), Color(0x00FFFFFF)],
+                    ),
+                  ),
+                ),
+              Align(
+                alignment: Alignment.bottomLeft,
+                child: SizedBox(
+                  height: 3,
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final w = box.maxWidth * 0.4;
+                      return Stack(
+                        children: [
+                          Container(color: widget.color.withAlpha(50)),
+                          Positioned(
+                            left: still ? 0 : -w + (box.maxWidth + w) * x,
+                            width: still ? box.maxWidth * 0.5 : w,
+                            top: 0,
+                            bottom: 0,
+                            child: ColoredBox(color: widget.color),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
           );
         },
       ),

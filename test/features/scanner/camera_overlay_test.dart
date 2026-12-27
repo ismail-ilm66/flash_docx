@@ -123,4 +123,65 @@ void main() {
     // Auto capture's ring on the shutter.
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
   });
+
+  testWidgets('v1.4 B21-3: ✦ Magic is a mode after Document; picked: gold shutter ring, the tip only when asked', (tester) async {
+    tester.view
+      ..physicalSize = const Size(360, 780)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var magicPicks = 0;
+    final picked = <ScanMode>[];
+    Future<void> show({required bool magic, bool tip = false}) => tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: CameraOverlay(
+            preview: const ColoredBox(color: Colors.black),
+            rules: ScanModeRules.of(ScanMode.document),
+            title: 'Document',
+            guide: null,
+            flashOn: false,
+            captureCount: 0,
+            canFinish: false,
+            showModes: true,
+            capturing: false,
+            ready: true,
+            onClose: () {},
+            onFlash: () {},
+            onMode: picked.add,
+            onShutter: () {},
+            onFinish: () {},
+            magic: magic,
+            magicTip: tip,
+            onMagic: () => magicPicks++,
+          ),
+        ),
+      ),
+    );
+    await show(magic: false);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mode-magic')), findsOneWidget);
+    expect(find.byKey(const ValueKey('shutter-gold')), findsNothing);
+    expect(find.text('Flash Magic'), findsNothing, reason: 'no top-bar pill any more');
+
+    await tester.tap(find.byKey(const ValueKey('mode-magic')));
+    await tester.pumpAndSettle();
+    expect(magicPicks, 1);
+    expect(picked, isEmpty, reason: 'Magic is not a separate scan mode');
+
+    await show(magic: true, tip: true);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('shutter-gold')), findsOneWidget);
+    expect(find.text('Flash Magic: crop, straighten and clean every page for you'), findsOneWidget);
+    await show(magic: true);
+    await tester.pumpAndSettle();
+    expect(find.text('Flash Magic: crop, straighten and clean every page for you'), findsNothing);
+
+    // Document from Magic: the Document entry.
+    await tester.tap(find.text('Document').last);
+    await tester.pumpAndSettle();
+    expect(picked, [ScanMode.document]);
+  });
 }

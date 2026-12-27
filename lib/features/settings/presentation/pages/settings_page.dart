@@ -127,6 +127,11 @@ class _SettingsView extends StatelessWidget {
                         },
                       ),
                       _Row(
+                        label: l.settingsAutoRotate,
+                        trailing: Switch.adaptive(value: s.autoRotate, onChanged: cubit.setAutoRotate),
+                        onTap: () => cubit.setAutoRotate(!s.autoRotate),
+                      ),
+                      _Row(
                         label: l.settingsMagneticEdges,
                         trailing: Switch.adaptive(value: s.magneticEdges, onChanged: cubit.setMagneticEdges),
                         onTap: () => cubit.setMagneticEdges(!s.magneticEdges),

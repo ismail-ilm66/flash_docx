@@ -34,25 +34,37 @@ class PrefsService {
   static const _tiltGuide = 'camera_tilt_guide';
   static const _grid = 'camera_grid';
   static const _autoCrop = 'camera_auto_crop';
+  static const _autoRotate = 'auto_rotate_pages';
   static const _hdWarned = 'camera_hd_warned';
   static const _lastCardFilter = 'last_card_filter';
+  static const _defaultFilterChosen = 'default_filter_chosen';
+  static const _filterResetV21 = 'filter_reset_b21';
 
   String? get themeMode => _prefs.getString(_themeMode);
   Future<void> setThemeMode(String v) => _prefs.setString(_themeMode, v);
 
+  /// The Document scans' filter (Settings → Default filter; Auto when
+  /// unset). v1.4 B21-5: changed only from Settings, which also marks it as
+  /// the user's choice ([defaultFilterChosen]); Enhance never writes it.
   String? get defaultFilter => _prefs.getString(_defaultFilter);
-  Future<void> setDefaultFilter(String v) => _prefs.setString(_defaultFilter, v);
+  Future<void> setDefaultFilter(String v) async {
+    await _prefs.setString(_defaultFilter, v);
+    await _prefs.setBool(_defaultFilterChosen, true);
+  }
 
-  /// Update 2, U2-22: the filter last tapped on an ID card / passport page
-  /// (documents remember theirs as [defaultFilter], which Settings shows).
-  String? get lastCardFilter => _prefs.getString(_lastCardFilter);
-  Future<void> setLastCardFilter(String v) => _prefs.setString(_lastCardFilter, v);
+  bool get defaultFilterChosen => _prefs.getBool(_defaultFilterChosen) ?? false;
 
-  /// Update 2, U2-22: new scans of this kind open with [filter], the one the
-  /// user tapped last (any tap on Enhance; Apply to all spreading it to
-  /// other pages isn't a new choice).
-  Future<void> rememberFilter({required bool card, required String filter}) =>
-      card ? setLastCardFilter(filter) : setDefaultFilter(filter);
+  /// v1.4 B21-5, once on the first start of this version: Update 2's U2-22
+  /// saved the last filter tapped on Enhance as the default (often
+  /// "Original", so new scans came out grey and unprocessed). A default
+  /// the user didn't pick in Settings goes back to Auto, and the ID card /
+  /// passport one (no longer used) is dropped.
+  Future<void> resetRememberedFilters() async {
+    if (_prefs.getBool(_filterResetV21) ?? false) return;
+    if (!defaultFilterChosen) await _prefs.remove(_defaultFilter);
+    await _prefs.remove(_lastCardFilter);
+    await _prefs.setBool(_filterResetV21, true);
+  }
 
   String? get defaultExportFormat => _prefs.getString(_defaultFormat);
   Future<void> setDefaultExportFormat(String v) =>
@@ -109,6 +121,10 @@ class PrefsService {
   Future<void> setGrid(bool v) => _prefs.setBool(_grid, v);
   bool get autoCrop => _prefs.getBool(_autoCrop) ?? true;
 
+  /// v1.4 B21-1: Settings → Scanning → "Auto-rotate pages" (text decides
+  /// which way up a page is). On by default.
+  bool get autoRotatePages => _prefs.getBool(_autoRotate) ?? true;
+
   /// One-time jobs that have run (round 11b).
   bool flag(String key) => _prefs.getBool(key) ?? false;
   Future<void> setFlag(String key) => _prefs.setBool(key, true);
@@ -129,6 +145,7 @@ class PrefsService {
   bool get hdWarned => _prefs.getBool(_hdWarned) ?? false;
   Future<void> setHdWarned() => _prefs.setBool(_hdWarned, true);
   Future<void> setAutoCrop(bool v) => _prefs.setBool(_autoCrop, v);
+  Future<void> setAutoRotatePages(bool v) => _prefs.setBool(_autoRotate, v);
 
   String? get defaultQuality => _prefs.getString(_defaultQuality);
   Future<void> setDefaultQuality(String v) => _prefs.setString(_defaultQuality, v);

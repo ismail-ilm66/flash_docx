@@ -6,7 +6,6 @@ import 'package:flash_dox/app/router/app_router.dart';
 import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
-import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/services/storage_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
@@ -122,6 +121,42 @@ class _EnhanceViewState extends State<_EnhanceView> {
     );
     if (report != true || !context.mounted) return;
     await sendFeedback(context, page: page, mode: mode);
+  }
+
+  final GlobalKey _stripKey = GlobalKey();
+
+  /// v1.4 B21-6: a floating snackbar just above the filter strip, 4 s.
+  void _snackAboveStrip(BuildContext context, String text, String action, VoidCallback onAction) {
+    final strip = _stripKey.currentContext?.findRenderObject() as RenderBox?;
+    final screen = MediaQuery.sizeOf(context).height;
+    final above = strip != null && strip.hasSize ? screen - strip.localToGlobal(Offset.zero).dy + 8 : 200.0;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text),
+          behavior: SnackBarBehavior.floating,
+          margin: EdgeInsets.only(left: 12, right: 12, bottom: above),
+          duration: const Duration(seconds: 4),
+          // Stays 4 s even with an action (TalkBack keeps it longer).
+          persist: false,
+          action: SnackBarAction(label: action, onPressed: onAction),
+        ),
+      );
+  }
+
+  /// After a filter is picked on one page of a scan with 2 or more pages.
+  void _offerApplyAll(BuildContext context, FilterType f, int pages) {
+    final l = context.l10n;
+    _snackAboveStrip(context, l.enhanceOnThisPage(filterLabel(context, f)), l.enhanceApplyAllN(pages), () => _applyAll(context, pages));
+  }
+
+  /// The current page's look on every page, then "Applied to all N pages"
+  /// with Undo.
+  void _applyAll(BuildContext context, int pages) {
+    final bloc = context.read<PageEditorBloc>()..add(const EditorLookAppliedToAll());
+    final l = context.l10n;
+    _snackAboveStrip(context, l.enhanceAppliedAll(pages), l.commonUndo, () => bloc.add(const EditorApplyAllUndone()));
   }
 
   Future<void> _save(PageEditorBloc bloc) async {
@@ -428,17 +463,34 @@ class _EnhanceViewState extends State<_EnhanceView> {
                                   child: _FacePickChip(label: l.enhanceFacePicked),
                                 ),
                               SizedBox(
+                                key: _stripKey,
                                 height: _FilterSwatch.heightFor(context),
                                 child: ListView.separated(
                                   scrollDirection: Axis.horizontal,
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 12,
                                   ),
-                                  itemCount: FilterType.values.length,
+                                  // B21-6: "Apply to all" at the start of
+                                  // the filter names (2 or more pages).
+                                  itemCount: FilterType.values.length + (multi ? 1 : 0),
                                   separatorBuilder: (_, __) =>
                                       const SizedBox(width: Space.x2),
                                   itemBuilder: (context, i) {
-                                    final f = FilterType.values[i];
+                                    if (multi && i == 0) {
+                                      return Center(
+                                        child: TextButton(
+                                          key: const ValueKey('apply-all'),
+                                          onPressed: saving ? null : () => _applyAll(context, s.pages.length),
+                                          style: TextButton.styleFrom(
+                                            foregroundColor: context.colors.accent,
+                                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                                            minimumSize: const Size(48, 48),
+                                          ),
+                                          child: Text(l.enhanceApplyAll, maxLines: 2, textAlign: TextAlign.center),
+                                        ),
+                                      );
+                                    }
+                                    final f = FilterType.values[i - (multi ? 1 : 0)];
                                     return _FilterSwatch(
                                       filter: f,
                                       label: filterLabel(context, f),
@@ -449,15 +501,13 @@ class _EnhanceViewState extends State<_EnhanceView> {
                                       onTap: () {
                                         // R2-10 B: the user's choice from now on.
                                         if (page != null) FacePicks.pages.remove(page.id);
+                                        final changed = edits.filter != f;
                                         bloc.add(EditorFilterChanged(f));
-                                        // Update 2, U2-22: new scans of
-                                        // this kind start with it.
-                                        unawaited(
-                                          getIt<PrefsService>().rememberFilter(
-                                            card: s.args.mode == ScanMode.idCard || s.args.mode == ScanMode.passport,
-                                            filter: f.name,
-                                          ),
-                                        );
+                                        // v1.4 B21-5: this scan only; the
+                                        // default changes in Settings.
+                                        // B21-6: this page only, Apply to
+                                        // all offered.
+                                        if (changed && multi) _offerApplyAll(context, f, s.pages.length);
                                       },
                                     );
                                   },
@@ -468,7 +518,8 @@ class _EnhanceViewState extends State<_EnhanceView> {
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
                                 ),
-                                // Round 11b: Crop · Adjust · Apply to all.
+                                // Round 11b: Crop · Adjust (v1.4 B21-6:
+                                // no Apply to all here; it read as Next).
                                 child: Row(
                                   children: [
                                     // Back to Adjust edges on this page (round
@@ -489,17 +540,6 @@ class _EnhanceViewState extends State<_EnhanceView> {
                                         onTap: () => setState(() => _adjustOpen = !_adjustOpen),
                                       ),
                                     ),
-                                    if (multi) ...[
-                                      const SizedBox(width: Space.x2),
-                                      Expanded(
-                                        child: _BarButton(
-                                          icon: AppIcons.pages,
-                                          label: l.enhanceApplyAll,
-                                          filled: s.applyAll,
-                                          onTap: () => bloc.add(EditorApplyAllToggled(!s.applyAll)),
-                                        ),
-                                      ),
-                                    ],
                                   ],
                                 ),
                               ),
@@ -556,15 +596,12 @@ class _BarButton extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.active = false,
-    this.filled = false,
   });
   final AppIcons icon;
   final String label;
   final VoidCallback? onTap;
   final bool active;
 
-  /// An on / off chip that is on: filled amber (Apply to all).
-  final bool filled;
 
   @override
   Widget build(BuildContext context) {
@@ -572,15 +609,12 @@ class _BarButton extends StatelessWidget {
     final enabled = onTap != null;
     final fg = !enabled
         ? c.muted.withValues(alpha: 0.5)
-        : filled
-        ? c.onAccent
         : (active ? c.accentText : c.text);
     return Semantics(
-      toggled: filled,
       child: Material(
-      color: filled ? c.accent : (active ? c.accentSoft : Colors.transparent),
+      color: active ? c.accentSoft : Colors.transparent,
       shape: StadiumBorder(
-        side: BorderSide(color: filled || active ? c.accent : _EnhanceViewState._outline),
+        side: BorderSide(color: active ? c.accent : _EnhanceViewState._outline),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(

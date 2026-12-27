@@ -35,9 +35,9 @@ class _Paths extends PathProviderPlatform with MockPlatformInterfaceMixin {
   Future<String?> getTemporaryPath() async => p.join(root.path, 'tmp');
 }
 
-/// Update 2, U2-22: new scans open with the filter tapped last, kept apart
-/// for documents and ID cards; Auto (documents) and ID colour (cards) the
-/// first time.
+/// v1.4 B21-5 (replaces U2-22): new scans open with their mode's look:
+/// Settings' default (Auto) for documents, ID colour for ID cards and
+/// passports; a filter tapped on Enhance is that scan's only.
 void main() {
   late Directory tmp;
   late PrefsService prefs;
@@ -97,13 +97,30 @@ void main() {
     expect(await newPage(ScanMode.idCard), FilterType.idColor);
   });
 
-  test('the last tapped filter, per kind of scan', () async {
-    await prefs.rememberFilter(card: false, filter: FilterType.bwPrint.name);
-    await prefs.rememberFilter(card: true, filter: FilterType.grayscale.name);
+  test('B21-5: Settings sets the document default; cards stay ID colour', () async {
+    await prefs.setDefaultFilter(FilterType.bwPrint.name);
+    expect(prefs.defaultFilterChosen, isTrue);
     expect(await newPage(ScanMode.document), FilterType.bwPrint);
-    expect(await newPage(ScanMode.idCard), FilterType.grayscale);
-    expect(await newPage(ScanMode.passport), FilterType.grayscale);
-    expect(prefs.defaultFilter, FilterType.bwPrint.name, reason: 'Settings shows the documents one');
+    expect(await newPage(ScanMode.idCard), FilterType.idColor);
+    expect(await newPage(ScanMode.passport), FilterType.idColor);
+  });
+
+  test('B21-5: a default Enhance saved goes back to Auto once; a Settings choice stays', () async {
+    SharedPreferences.setMockInitialValues({'default_filter': 'original', 'last_card_filter': 'grayscale'});
+    final raw = await SharedPreferences.getInstance();
+    final old = PrefsService(raw);
+    await old.resetRememberedFilters();
+    expect(old.defaultFilter, isNull);
+    expect(raw.getString('last_card_filter'), isNull);
+    // Once: a filter set in Settings afterwards is never reset.
+    await old.setDefaultFilter(FilterType.grayscale.name);
+    await old.resetRememberedFilters();
+    expect(old.defaultFilter, FilterType.grayscale.name);
+
+    SharedPreferences.setMockInitialValues({'default_filter': 'bwPrint', 'default_filter_chosen': true});
+    final chosen = PrefsService(await SharedPreferences.getInstance());
+    await chosen.resetRememberedFilters();
+    expect(chosen.defaultFilter, 'bwPrint');
   });
 
   test('R2-16 §2a: no face check before Adjust edges; faceOnPage finds one at 1 % or more', () async {

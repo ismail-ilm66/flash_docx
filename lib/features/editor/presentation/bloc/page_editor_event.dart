@@ -93,10 +93,14 @@ class EditorLookReset extends PageEditorEvent {
   const EditorLookReset();
 }
 
-/// The "All N pages" switch on Enhance (P1-1).
-class EditorApplyAllToggled extends PageEditorEvent {
-  const EditorApplyAllToggled(this.on);
-  final bool on;
+/// v1.4 B21-6: the current page's look (filter, sliders, pen marks) to
+/// every page; [EditorApplyAllUndone] puts each page's own look back.
+class EditorLookAppliedToAll extends PageEditorEvent {
+  const EditorLookAppliedToAll();
+}
+
+class EditorApplyAllUndone extends PageEditorEvent {
+  const EditorApplyAllUndone();
 }
 
 /// Render the six real filter thumbnails for the current page (P0-4 / P1-1).

@@ -1307,7 +1307,7 @@ void main() {
       await close(tester);
     });
 
-    testWidgets('working screen: real steps, "Show pages now" after 8 s, Cancel back', (tester) async {
+    testWidgets('working screen: real steps, "Show pages now" after 4 s, Cancel back', (tester) async {
       final d = (await tester.runAsync(magicDoc))!;
       final router = await pumpApp(tester);
       router.go(Routes.home);
@@ -1317,15 +1317,21 @@ void main() {
       // The warp never finishes here (renders are stubbed): page 1 stays on
       // its second step.
       expect(find.text(l.magicStepStraighten), findsOneWidget);
-      expect(find.text(l.magicTickEdges), findsOneWidget);
-      expect(find.text(l.magicPageOf(1, 3)), findsOneWidget);
+      expect(find.text(l.magicReady(0, 3)), findsOneWidget);
       expect(find.text(l.magicShowNow), findsNothing);
       expectNothingCutOff(tester, 'Flash Magic working');
-      await tester.pump(const Duration(seconds: 8));
+      // B21-2: a stage waits at its hold while the real step runs; the
+      // card never moves on to "Cleaning up…" or shrinks away early.
+      await tester.pump(const Duration(milliseconds: 1500));
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(find.text(l.magicStepStraighten), findsOneWidget);
+      expect(find.text(l.magicStepClean), findsNothing);
+      expect(find.byWidgetPredicate((w) => w is Transform && w.transform.getMaxScaleOnAxis() < 0.5), findsNothing, reason: 'not shrinking into the strip');
+      await tester.pump(const Duration(seconds: 5));
       await settle(tester);
       expect(find.text(l.magicShowNow), findsOneWidget);
       expect(find.text(l.magicSlow), findsOneWidget, reason: 'over 4 s on one page');
-      expectNothingCutOff(tester, 'Flash Magic working, 8 s');
+      expectNothingCutOff(tester, 'Flash Magic working, 4 s');
       await tester.tap(find.text(l.commonCancel));
       await settle(tester);
       expect(find.byType(MagicPage), findsNothing);

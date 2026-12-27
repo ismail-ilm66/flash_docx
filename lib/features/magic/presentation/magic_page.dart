@@ -27,13 +27,16 @@ const _bg = Color(0xFF0E0F11);
 const _ink = Color(0xFFF3F3F1);
 const _muted = Color(0xFF9A9CA1);
 const _slot = Color(0xFF2A2C30);
-const _tick = Color(0xFF34C47C);
 
-/// v1.4 B2-2: Flash Magic's working screen. Each page plays its real steps:
-/// the corner brackets glide onto the corners found, the photo straightens
-/// (the real quad to the page, on the GPU), a glowing line wipes the
-/// cleaned page in, and it flies down into the strip. At most 0.3 s per page
-/// once its work is done; Reduce Motion: pages simply switch.
+/// v1.4 B2-2 / B21-2: Flash Magic's working screen. The real work on the
+/// real first page: four yellow dots fly onto the page's corners and an
+/// outline joins them ("Finding the page…"), the photo warps from its
+/// tilted shape into the flat page while the table fades ("Straightening…"),
+/// a light wipe brings in the cleaned page ("Cleaning up…"), and it shrinks
+/// into the strip. Each stage is drawn only while its real step runs: it
+/// holds until the step ends and never loops; a page already finished plays
+/// fast (page 1 at most ~1 s) or, after page 1, simply pops into the strip.
+/// Reduce Motion: captions and a cross-fade only.
 class MagicPage extends StatelessWidget {
   const MagicPage({required this.args, super.key});
 
@@ -69,19 +72,28 @@ class _MagicViewState extends State<_MagicView> {
   final _revealed = <int, Completer<void>>{};
   bool _started = false;
 
+  /// The card's stage now (0 find, 1 straighten, 2 clean): the caption.
+  final _stage = ValueNotifier<int>(0);
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
     final cubit = context.read<MagicRunCubit>()
-      ..reveal = (i) {
-        // Never waits long: a card that isn't drawn (the app in the
-        // background) doesn't hold the run.
+      ..reveal = (i, {required limit}) {
+        // Never holds the run for long: a card that isn't drawn (the app
+        // in the background) gives up after [limit].
         final done = _revealed.putIfAbsent(i, Completer.new);
-        return done.future.timeout(const Duration(milliseconds: 450), onTimeout: () {});
+        return done.future.timeout(limit, onTimeout: () {});
       };
     unawaited(cubit.start());
+  }
+
+  @override
+  void dispose() {
+    _stage.dispose();
+    super.dispose();
   }
 
   void _cancel() {
@@ -112,6 +124,13 @@ class _MagicViewState extends State<_MagicView> {
     unawaited(router.push('${Routes.viewer(id)}${query.isEmpty ? '' : '?$query'}'));
   }
 
+  /// In the strip: finished, and not still on the card.
+  bool _joined(MagicState s, int i) {
+    final m = s.items[i];
+    if (m.dropped || m.step != MagicStep.done) return false;
+    return i != s.current || (_revealed[i]?.isCompleted ?? false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
@@ -129,16 +148,8 @@ class _MagicViewState extends State<_MagicView> {
           builder: (context, s) {
             final item = s.item;
             final saving = s.phase != MagicPhase.working;
-            final step = item?.step ?? MagicStep.edges;
-            final line = saving
-                ? l.magicStepPdf
-                : s.slow
-                ? l.magicSlow
-                : switch (step) {
-                    MagicStep.edges => l.magicStepEdges,
-                    MagicStep.straighten => l.magicStepStraighten,
-                    MagicStep.clean || MagicStep.done => l.magicStepClean(s.current + 1),
-                  };
+            final joined = [for (var i = 0; i < s.total; i++) _joined(s, i)];
+            final ready = joined.where((j) => j).length;
             return Scaffold(
               backgroundColor: _bg,
               body: Stack(
@@ -164,53 +175,62 @@ class _MagicViewState extends State<_MagicView> {
                         Expanded(
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: Space.x8, vertical: Space.x5),
-                            child: item == null
+                            child: item == null || item.dropped || joined[s.current]
                                 ? const SizedBox.expand()
                                 : _MagicCard(
                                     key: ValueKey(s.current),
                                     item: item,
+                                    first: s.current == 0,
                                     still: still,
-                                    onRevealed: () => _revealed.putIfAbsent(s.current, Completer.new).complete(),
+                                    onStage: (v) => _stage.value = v,
+                                    onRevealed: () {
+                                      _revealed.putIfAbsent(s.current, Completer.new).complete();
+                                      if (mounted) setState(() {});
+                                    },
                                   ),
                           ),
                         ),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: Space.x6),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              line,
-                              maxLines: 1,
-                              style: context.text.headlineSmall?.copyWith(fontSize: 26, fontWeight: FontWeight.w800, color: _ink),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        SizedBox(
-                          height: 20,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              if (!saving && step.index >= MagicStep.straighten.index) _Tick(l.magicTickEdges),
-                              if (!saving && step.index >= MagicStep.clean.index) ...[
-                                const SizedBox(width: Space.x4),
-                                _Tick(l.magicTickStraight),
-                              ],
-                            ],
+                          child: ValueListenableBuilder<int>(
+                            valueListenable: _stage,
+                            builder: (context, stage, _) {
+                              final line = saving
+                                  ? l.magicStepPdf
+                                  : s.slow
+                                  ? l.magicSlow
+                                  : switch (stage) {
+                                      0 => l.magicStepEdges,
+                                      1 => l.magicStepStraighten,
+                                      _ => l.magicStepClean,
+                                    };
+                              return AnimatedSwitcher(
+                                duration: still ? Motion.normal : Motion.fast,
+                                child: FittedBox(
+                                  key: ValueKey(line),
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    line,
+                                    maxLines: 1,
+                                    style: context.text.headlineSmall?.copyWith(fontSize: 26, fontWeight: FontWeight.w800, color: _ink),
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                         ),
                         const SizedBox(height: Space.x5),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: Space.x8),
-                          child: _SegmentBar(total: s.total, current: s.current, fill: saving ? 1 : _fillOf(step), still: still),
+                          child: _SegmentBar(joined: joined, still: still),
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          l.magicPageOf(math.min(s.current + 1, s.total), s.total),
+                          l.magicReady(ready, s.total),
                           style: context.text.bodySmall?.copyWith(fontWeight: FontWeight.w600, color: _muted),
                         ),
                         const SizedBox(height: Space.x5),
-                        _Strip(items: s.items, current: s.current),
+                        _Strip(items: s.items, joined: joined, current: s.current, still: still),
                         const SizedBox(height: Space.x4),
                         AnimatedSwitcher(
                           duration: Motion.normal,
@@ -238,13 +258,6 @@ class _MagicViewState extends State<_MagicView> {
       ),
     );
   }
-
-  static double _fillOf(MagicStep s) => switch (s) {
-    MagicStep.edges => 0.1,
-    MagicStep.straighten => 0.4,
-    MagicStep.clean => 0.7,
-    MagicStep.done => 1,
-  };
 }
 
 class _MagicBadge extends StatelessWidget {
@@ -274,75 +287,63 @@ class _MagicBadge extends StatelessWidget {
   }
 }
 
-class _Tick extends StatelessWidget {
-  const _Tick(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      const AppIcon(AppIcons.check, size: 14, color: _tick),
-      const SizedBox(width: 5),
-      Text(text, style: context.text.bodySmall?.copyWith(fontWeight: FontWeight.w600, color: _muted)),
-    ],
-  );
-}
-
-/// One segment per page (a plain bar past 24 pages); the current one fills
-/// from its step.
+/// One segment per page, full once the page is in the strip (a plain bar
+/// past 24 pages).
 class _SegmentBar extends StatelessWidget {
-  const _SegmentBar({required this.total, required this.current, required this.fill, required this.still});
+  const _SegmentBar({required this.joined, required this.still});
 
-  final int total;
-  final int current;
-  final double fill;
+  final List<bool> joined;
   final bool still;
 
   @override
   Widget build(BuildContext context) {
-    Widget seg(double f) => ClipRRect(
-      borderRadius: BorderRadius.circular(2),
-      child: SizedBox(
-        height: 4,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            const ColoredBox(color: _slot),
-            FractionallySizedBox(
-              alignment: Alignment.centerLeft,
-              widthFactor: f.clamp(0, 1),
-              child: const ColoredBox(color: AppColors.amber),
-            ),
-          ],
-        ),
-      ),
-    );
-    return TweenAnimationBuilder<double>(
-      tween: Tween(end: fill),
+    Widget seg(bool on) => AnimatedContainer(
       duration: still ? Duration.zero : Motion.fast,
-      builder: (context, f, _) {
-        if (total > 24) return seg((current + f) / total);
-        return Row(
-          children: [
-            for (var i = 0; i < total; i++) ...[
-              if (i > 0) const SizedBox(width: 4),
-              Expanded(child: seg(i < current ? 1 : i == current ? f : 0)),
+      height: 4,
+      decoration: BoxDecoration(color: on ? AppColors.amber : _slot, borderRadius: BorderRadius.circular(2)),
+    );
+    final total = joined.length;
+    if (total > 24) {
+      final f = total == 0 ? 0.0 : joined.where((j) => j).length / total;
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(2),
+        child: SizedBox(
+          height: 4,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const ColoredBox(color: _slot),
+              AnimatedFractionallySizedBox(
+                duration: still ? Duration.zero : Motion.fast,
+                alignment: Alignment.centerLeft,
+                widthFactor: f,
+                child: const ColoredBox(color: AppColors.amber),
+              ),
             ],
-          ],
-        );
-      },
+          ),
+        ),
+      );
+    }
+    return Row(
+      children: [
+        for (var i = 0; i < total; i++) ...[
+          if (i > 0) const SizedBox(width: 4),
+          Expanded(child: seg(joined[i])),
+        ],
+      ],
     );
   }
 }
 
-/// Done pages white (their thumbnails), the current one outlined in yellow,
-/// the rest dark.
+/// The finished pages (their thumbnails), each popping in as it joins; the
+/// page on the card outlined in yellow; the rest dark.
 class _Strip extends StatefulWidget {
-  const _Strip({required this.items, required this.current});
+  const _Strip({required this.items, required this.joined, required this.current, required this.still});
 
   final List<MagicItem> items;
+  final List<bool> joined;
   final int current;
+  final bool still;
 
   @override
   State<_Strip> createState() => _StripState();
@@ -383,11 +384,11 @@ class _StripState extends State<_Strip> {
           separatorBuilder: (_, _) => const SizedBox(width: _gap),
           itemBuilder: (context, i) {
             final m = items[i];
-            final current = i == widget.current;
-            final done = i < widget.current && !m.dropped;
-            final path = done ? (m.thumb ?? m.cleaned) : current ? m.photo : null;
-            return AnimatedContainer(
-              duration: Motion.fast,
+            final done = widget.joined[i];
+            final current = i == widget.current && !done;
+            final path = done ? (m.thumb ?? m.cleaned ?? m.photo) : null;
+            final tile = Container(
+              key: ValueKey('magic-strip-$i-${done ? 'done' : 'wait'}'),
               width: _w,
               height: 58,
               decoration: BoxDecoration(
@@ -398,6 +399,16 @@ class _StripState extends State<_Strip> {
               clipBehavior: Clip.antiAlias,
               child: path == null ? null : Image.file(File(path), fit: BoxFit.cover, cacheWidth: 120, gaplessPlayback: true, errorBuilder: (_, _, _) => const SizedBox()),
             );
+            if (!done || widget.still) return tile;
+            // A small pop as the page joins.
+            return TweenAnimationBuilder<double>(
+              key: ValueKey('magic-pop-$i'),
+              tween: Tween(begin: 0.55, end: 1),
+              duration: const Duration(milliseconds: 280),
+              curve: Curves.easeOutBack,
+              builder: (context, k, child) => Transform.scale(scale: k, child: child),
+              child: tile,
+            );
           },
         ),
       ),
@@ -405,13 +416,18 @@ class _StripState extends State<_Strip> {
   }
 }
 
-/// The large page card and its brackets for one page. Its four short
-/// animations follow the real steps; together at most 0.3 s.
+/// The large card for the page being worked on, playing its three real
+/// stages and then shrinking into the strip.
 class _MagicCard extends StatefulWidget {
-  const _MagicCard({required this.item, required this.still, required this.onRevealed, super.key});
+  const _MagicCard({required this.item, required this.first, required this.still, required this.onStage, required this.onRevealed, super.key});
 
   final MagicItem item;
+
+  /// The run's first page: its stages last ~0.6 s while the work runs
+  /// (~0.33 s once done); later pages ~0.3 s.
+  final bool first;
   final bool still;
+  final ValueChanged<int> onStage;
   final VoidCallback onRevealed;
 
   @override
@@ -419,25 +435,33 @@ class _MagicCard extends StatefulWidget {
 }
 
 class _MagicCardState extends State<_MagicCard> with TickerProviderStateMixin {
-  late final _glide = AnimationController(vsync: this, duration: _d(70));
-  late final _straighten = AnimationController(vsync: this, duration: _d(80));
-  late final _wipe = AnimationController(vsync: this, duration: _d(100));
-  late final _fly = AnimationController(vsync: this, duration: _d(50));
+  late final _find = AnimationController(vsync: this);
+  late final _straighten = AnimationController(vsync: this);
+  late final _clean = AnimationController(vsync: this);
+  late final _shrink = AnimationController(vsync: this);
 
-  /// The brackets breathe and the sparkles twinkle (not with Reduce
-  /// Motion).
+  /// The sparkles twinkle (not with Reduce Motion).
   late final _loop = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
 
+  late final List<AnimationController> _stages = [_find, _straighten, _clean];
   bool _busy = false;
   bool _revealed = false;
+  bool _appeared = false;
 
-  Duration _d(int ms) => widget.still ? Duration.zero : Duration(milliseconds: ms);
+  /// A stage whose step is still running stops here and waits.
+  static const _hold = 0.85;
 
   @override
   void initState() {
     super.initState();
     if (!widget.still) unawaited(_loop.repeat(reverse: true));
-    WidgetsBinding.instance.addPostFrameCallback((_) => _advance());
+    // A later page that was already finished is in the strip before this
+    // shows: no flash of its card.
+    Future<void>.delayed(widget.first ? Duration.zero : const Duration(milliseconds: 120), () {
+      if (!mounted) return;
+      setState(() => _appeared = true);
+      _advance();
+    });
   }
 
   @override
@@ -448,49 +472,62 @@ class _MagicCardState extends State<_MagicCard> with TickerProviderStateMixin {
 
   @override
   void dispose() {
-    for (final c in [_glide, _straighten, _wipe, _fly, _loop]) {
+    for (final c in [..._stages, _shrink, _loop]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  void _play(AnimationController c) {
+  /// The real step behind stage [k] has ended.
+  bool _reached(int k) {
+    final step = widget.item.step;
+    return switch (k) {
+      0 => step.index >= MagicStep.clean.index || (step == MagicStep.straighten && widget.item.photo != null),
+      1 => step.index >= MagicStep.clean.index,
+      _ => step == MagicStep.done,
+    };
+  }
+
+  Duration _stageTime(bool reached) {
+    if (widget.still) return Duration.zero;
+    if (!widget.first) return const Duration(milliseconds: 300);
+    return Duration(milliseconds: reached ? 330 : 600);
+  }
+
+  void _run(AnimationController c, double to, Duration d) {
     _busy = true;
-    c.forward().whenComplete(() {
+    c.animateTo(to, duration: d, curve: Curves.linear).whenComplete(() {
       _busy = false;
       if (mounted) _advance();
     });
   }
 
-  /// The next animation whose step has really ended.
+  /// The next stage that may play: forward to its end once its step has
+  /// ended, else up to [_hold] and wait there.
   void _advance() {
-    if (_busy || !mounted) return;
+    if (_busy || !mounted || !_appeared) return;
     final it = widget.item;
-    final step = it.step.index;
-    if (!_glide.isCompleted) {
-      if (step >= MagicStep.straighten.index && it.page != null) _play(_glide);
+    if (it.page == null || it.photo == null) return;
+    for (var k = 0; k < _stages.length; k++) {
+      final c = _stages[k];
+      // Its value, not `isCompleted`: a stage waiting at [_hold] has ended
+      // its animateTo, which Flutter also reports as completed.
+      if (c.value >= 1) continue;
+      widget.onStage(k);
+      final reached = _reached(k);
+      if (reached) {
+        // From a hold: the rest, briefly.
+        final from = c.value;
+        final d = from >= _hold ? Duration(milliseconds: widget.still ? 0 : 140) : _stageTime(true) * (1 - from);
+        _run(c, 1, d);
+      } else if (c.value < _hold) {
+        _run(c, _hold, _stageTime(false) * (_hold - c.value));
+      }
       return;
     }
-    if (!_straighten.isCompleted) {
-      if (step >= MagicStep.clean.index) _play(_straighten);
+    if (_shrink.value < 1) {
+      _run(_shrink, 1, widget.still ? Duration.zero : const Duration(milliseconds: 280));
       return;
-    }
-    if (!_wipe.isCompleted) {
-      if (it.step != MagicStep.done) return;
-      if (it.cleaned == null || widget.still) {
-        _wipe.value = 1;
-      } else {
-        _play(_wipe);
-        return;
-      }
-    }
-    if (!_fly.isCompleted) {
-      if (widget.still) {
-        _fly.value = 1;
-      } else {
-        _play(_fly);
-        return;
-      }
     }
     if (!_revealed) {
       _revealed = true;
@@ -500,118 +537,143 @@ class _MagicCardState extends State<_MagicCard> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    if (!_appeared) return const SizedBox.expand();
     return LayoutBuilder(
       builder: (context, box) => AnimatedBuilder(
-        animation: Listenable.merge([_glide, _straighten, _wipe, _fly, _loop]),
-        builder: (context, _) => _paint(Size(box.maxWidth, box.maxHeight)),
+        animation: Listenable.merge([..._stages, _shrink, _loop]),
+        builder: (context, _) => widget.still ? _paintStill(Size(box.maxWidth, box.maxHeight)) : _paint(Size(box.maxWidth, box.maxHeight)),
       ),
     );
   }
 
-  Widget _paint(Size area) {
+  /// The geometry shared by both drawings: the photo in the card, the
+  /// page's corners on it, and the straight page they become (turned as the
+  /// page is turned).
+  ({Rect photo, List<Offset> quad, Rect page, List<Offset> target}) _geometry(Size area) {
     final it = widget.item;
-    final page = it.page;
-    final quad = page?.edits.crop ?? Quad.full();
+    final quad = it.page?.edits.crop ?? Quad.full();
+    final turns = (it.page?.edits.quarterTurns ?? 0) % 4;
     final photoSize = it.photoSize ?? const Size(3, 4);
-    // Room for the brackets around the card.
-    const pad = 22.0;
+    const pad = 14.0;
     final inner = Rect.fromLTWH(pad, pad, area.width - 2 * pad, area.height - 2 * pad);
     final photoRect = _contain(photoSize, inner);
     final q = [for (final p in quad.points) Offset(photoRect.left + p.x * photoRect.width, photoRect.top + p.y * photoRect.height)];
     // The page's own shape, from its corners on the photo.
-    final pw = ((q[1] - q[0]).distance + (q[2] - q[3]).distance) / 2;
-    final ph = ((q[3] - q[0]).distance + (q[2] - q[1]).distance) / 2;
-    final pageRect = _contain(Size(math.max(pw, 1), math.max(ph, 1)), inner);
+    final pw = math.max(((q[1] - q[0]).distance + (q[2] - q[3]).distance) / 2, 1.0);
+    final ph = math.max(((q[3] - q[0]).distance + (q[2] - q[1]).distance) / 2, 1.0);
+    final pageRect = _contain(turns.isOdd ? Size(ph, pw) : Size(pw, ph), inner);
     final r = [pageRect.topLeft, pageRect.topRight, pageRect.bottomRight, pageRect.bottomLeft];
+    // A page turned clockwise once: its top-left corner ends top right.
+    return (photo: photoRect, quad: q, page: pageRect, target: [for (var i = 0; i < 4; i++) r[(i + turns) % 4]]);
+  }
 
-    final g = Curves.easeOutCubic.transform(_glide.value);
-    final s = Curves.easeInOutCubic.transform(_straighten.value);
-    final w = Curves.easeInOut.transform(_wipe.value);
-    final f = Curves.easeInCubic.transform(_fly.value);
-    final turned = (page?.edits.quarterTurns ?? 0) % 4 != 0;
-
-    // Where the page's corners are now: the photo's quad, moving to the
-    // page rectangle as it straightens.
-    final now = [for (var i = 0; i < 4; i++) Offset.lerp(q[i], r[i], turned ? 1 : s)!];
-    final transform = turned || s == 0 ? null : homography(q, now);
-    // The brackets: from the card's corners onto the corners found, then
-    // with the page.
-    final breathe = widget.still ? 0.0 : _loop.value * 3;
-    final out = 10 + breathe;
-    final cardCorners = [for (var i = 0; i < 4; i++) r[i] + _outward(i) * out];
-    final bracketAt = [for (var i = 0; i < 4; i++) Offset.lerp(cardCorners[i], _straighten.value > 0 ? now[i] + _outward(i) * (out * s) : q[i], _straighten.value > 0 ? 1 : g)!];
-
-    Widget photo(double opacity) => Positioned.fromRect(
-      rect: photoRect,
+  Widget _photo(Rect rect, {double opacity = 1}) {
+    final path = widget.item.photo;
+    return Positioned.fromRect(
+      rect: rect,
       child: Opacity(
-        opacity: opacity,
-        child: it.photo == null ? const ColoredBox(color: _slot) : Image.file(File(it.photo!), fit: BoxFit.fill, cacheWidth: 600, gaplessPlayback: true, errorBuilder: (_, _, _) => const ColoredBox(color: _slot)),
+        opacity: opacity.clamp(0.0, 1.0),
+        child: path == null
+            ? const ColoredBox(color: _slot)
+            : Image.file(File(path), fit: BoxFit.fill, cacheWidth: 700, gaplessPlayback: true, errorBuilder: (_, _, _) => const ColoredBox(color: _slot)),
       ),
     );
+  }
 
-    final straightened = s >= 1 || turned;
-    final card = Stack(
+  Widget _cleanedImage(Rect pageRect) => Image.file(
+    File(widget.item.cleaned!),
+    width: pageRect.width,
+    height: pageRect.height,
+    fit: BoxFit.fill,
+    cacheWidth: 700,
+    gaplessPlayback: true,
+    errorBuilder: (_, _, _) => const ColoredBox(color: Colors.white),
+  );
+
+  /// Reduce Motion: the photo, then the cleaned page, cross-faded.
+  Widget _paintStill(Size area) {
+    final g = _geometry(area);
+    final cleaned = widget.item.cleaned != null && _clean.value >= 1;
+    return AnimatedSwitcher(
+      duration: Motion.normal,
+      child: cleaned
+          ? Stack(key: const ValueKey('clean'), children: [Positioned.fromRect(rect: g.page, child: _cleanedImage(g.page))])
+          : Stack(key: const ValueKey('photo'), children: [_photo(g.photo)]),
+    );
+  }
+
+  Widget _paint(Size area) {
+    final g = _geometry(area);
+    final q = g.quad;
+    final f = Curves.easeOutCubic.transform(_find.value);
+    final s = Curves.easeInOutCubic.transform(_straighten.value);
+    final w = Curves.easeInOut.transform(_clean.value);
+    final k = Curves.easeInCubic.transform(_shrink.value);
+
+    // Where the page's corners are now: the photo's quad, moving to the
+    // straight page as it straightens.
+    final now = [for (var i = 0; i < 4; i++) Offset.lerp(q[i], g.target[i], s)!];
+    final transform = s == 0 ? null : homography(q, now);
+    // The dots fly in from the card's corners and snap onto the page's.
+    final card = Offset.zero & area;
+    final from = [card.topLeft + const Offset(6, 6), card.topRight + const Offset(-6, 6), card.bottomRight + const Offset(-6, -6), card.bottomLeft + const Offset(6, -6)];
+    final dots = _straighten.value > 0 ? now : [for (var i = 0; i < 4; i++) Offset.lerp(from[i], q[i], f)!];
+    // The outline draws itself between the snapped dots.
+    final outline = ((_find.value - 0.45) / 0.55).clamp(0.0, 1.0);
+    final marks = (1 - w).clamp(0.0, 1.0);
+
+    final content = Stack(
       children: [
-        // The photo around the page, fading as the page straightens.
-        if (!straightened && page != null)
+        // The whole photo (table, hand), fading out as the page straightens.
+        if (s < 1)
           Positioned.fill(
             child: Transform(
               transform: transform ?? Matrix4.identity(),
-              child: Stack(children: [photo(0.35 * (1 - s))]),
+              child: Stack(children: [_photo(g.photo, opacity: 1 - s)]),
             ),
           ),
-        // The page itself (clipped to its corners as they move).
-        if (page != null)
-          Positioned.fill(
-            child: ClipPath(
-              clipper: _QuadClip(now),
-              child: turned
-                  ? Stack(children: [Positioned.fromRect(rect: pageRect, child: const ColoredBox(color: Colors.white))])
-                  : Transform(
-                      transform: transform ?? Matrix4.identity(),
-                      child: Stack(children: [photo(1)]),
-                    ),
+        // The page itself, clipped to its corners as they move.
+        Positioned.fill(
+          child: ClipPath(
+            clipper: _QuadClip(now),
+            child: Transform(
+              transform: transform ?? Matrix4.identity(),
+              child: Stack(children: [_photo(g.photo)]),
             ),
-          )
-        else
-          Positioned.fromRect(rect: pageRect, child: DecoratedBox(decoration: BoxDecoration(color: _slot, borderRadius: BorderRadius.circular(4)))),
-        // The cleaned page, wiped in behind a glowing line.
-        if (it.cleaned != null && w > 0)
+          ),
+        ),
+        // The cleaned page, wiped in behind a soft light.
+        if (widget.item.cleaned != null && w > 0)
           Positioned.fromRect(
-            rect: pageRect,
+            rect: g.page,
             child: ClipRect(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                widthFactor: w,
-                child: Image.file(File(it.cleaned!), width: pageRect.width, height: pageRect.height, fit: BoxFit.fill, cacheWidth: 600, gaplessPlayback: true),
-              ),
+              child: Align(alignment: Alignment.centerLeft, widthFactor: w, child: _cleanedImage(g.page)),
             ),
           ),
-        if (it.cleaned != null && w > 0 && w < 1)
+        if (widget.item.cleaned != null && w > 0 && w < 1)
           Positioned(
-            left: pageRect.left + pageRect.width * w - 1.5,
-            top: pageRect.top - 6,
-            height: pageRect.height + 12,
-            width: 3,
+            left: g.page.left + g.page.width * w - 14,
+            top: g.page.top,
+            height: g.page.height,
+            width: 28,
             child: const DecoratedBox(
               decoration: BoxDecoration(
-                color: Color(0xFFFFE9A8),
-                boxShadow: [BoxShadow(color: Color(0xCCFFC233), blurRadius: 14, spreadRadius: 2)],
+                gradient: LinearGradient(colors: [Color(0x00FFF4D6), Color(0xE6FFF4D6), Color(0x00FFF4D6)]),
+                boxShadow: [BoxShadow(color: Color(0x66FFC233), blurRadius: 18)],
               ),
             ),
           ),
-        // The four yellow corner brackets of the FD logo.
-        Positioned.fill(child: CustomPaint(painter: _Brackets(bracketAt))),
-        if (!widget.still) ..._sparkles(area),
+        if (marks > 0) Positioned.fill(child: CustomPaint(painter: _Dots(dots, outline: outline, opacity: marks))),
+        ..._sparkles(area),
       ],
     );
-    if (f == 0) return card;
-    // The finished page flies down into the strip.
+    if (k == 0) return content;
+    // The finished page shrinks down into the strip.
     return Opacity(
-      opacity: 1 - f,
+      opacity: (1 - k * k).clamp(0.0, 1.0),
       child: Transform.translate(
-        offset: Offset(0, area.height * 0.55 * f),
-        child: Transform.scale(scale: 1 - 0.8 * f, child: card),
+        offset: Offset(0, area.height * 0.62 * k),
+        child: Transform.scale(scale: 1 - 0.86 * k, child: content),
       ),
     );
   }
@@ -629,13 +691,6 @@ class _MagicCardState extends State<_MagicCard> with TickerProviderStateMixin {
 
     return [star(0.93, 0.18, 14, 0), star(0.95, 0.52, 22, 0.35), star(0.1, 0.92, 12, 0.6), star(0.03, 0.3, 8, 0.15)];
   }
-
-  static Offset _outward(int corner) => switch (corner) {
-    0 => const Offset(-1, -1),
-    1 => const Offset(1, -1),
-    2 => const Offset(1, 1),
-    _ => const Offset(-1, 1),
-  };
 
   static Rect _contain(Size content, Rect box) {
     final scale = math.min(box.width / content.width, box.height / content.height);
@@ -656,36 +711,46 @@ class _QuadClip extends CustomClipper<Path> {
   bool shouldReclip(_QuadClip old) => old.points != points;
 }
 
-/// L-shaped brackets at the four corners, opening inward.
-class _Brackets extends CustomPainter {
-  _Brackets(this.at);
+/// The four yellow corner dots and the thin outline drawn between them
+/// ([outline]: how much of it, 0..1).
+class _Dots extends CustomPainter {
+  _Dots(this.at, {required this.outline, required this.opacity});
   final List<Offset> at;
+  final double outline;
+  final double opacity;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xC7FFC233)
+    final a = (opacity * 255).round();
+    if (outline > 0) {
+      final path = Path()..addPolygon(at, true);
+      final line = Paint()
+        ..color = AppColors.amber.withAlpha((a * 0.9).round())
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeJoin = StrokeJoin.round;
+      for (final m in path.computeMetrics()) {
+        canvas.drawPath(m.extractPath(0, m.length * outline), line);
+      }
+    }
+    final glow = Paint()
+      ..color = AppColors.amber.withAlpha((a * 0.35).round())
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
+    final dot = Paint()..color = AppColors.amber.withAlpha(a);
+    final rim = Paint()
+      ..color = Colors.white.withAlpha((a * 0.9).round())
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 6
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    const arm = 34.0;
-    const dirs = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)];
-    for (var i = 0; i < 4; i++) {
-      final p = at[i];
-      final (dx, dy) = dirs[i];
-      canvas.drawPath(
-        Path()
-          ..moveTo(p.dx + dx * arm, p.dy)
-          ..lineTo(p.dx, p.dy)
-          ..lineTo(p.dx, p.dy + dy * arm),
-        paint,
-      );
+      ..strokeWidth = 1.5;
+    for (final p in at) {
+      canvas
+        ..drawCircle(p, 11, glow)
+        ..drawCircle(p, 6.5, dot)
+        ..drawCircle(p, 6.5, rim);
     }
   }
 
   @override
-  bool shouldRepaint(_Brackets old) => old.at != at;
+  bool shouldRepaint(_Dots old) => old.at != at || old.outline != outline || old.opacity != opacity;
 }
 
 /// A small four-point sparkle.

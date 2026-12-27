@@ -189,25 +189,20 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   final GlobalKey _stackKey = GlobalKey();
   final AudioPlayer _shutterPlayer = AudioPlayer();
   Offset? _focusPoint; // fractions of the preview well
-  DateTime? _focusedAt;
   int _flashTick = 0;
   int _flyTick = 0;
   Timer? _focusRingTimer;
   StorageLevel _storage = StorageLevel.ok;
 
-  /// Round 7, P0-1: the gyroscope shows "Hold still" while the phone moves
-  /// and tells focus when to go back to the page. v1.4 B11-3: a tap while
-  /// it moves waits for a steady phone (at most 0.6 s).
+  /// Round 7, P0-1: the gyroscope shows "Hold still" while the phone moves.
+  /// v1.4 B11-3: a tap while it moves waits for a steady phone (at most
+  /// 0.6 s). B21-4: it never moves the focus.
   final MotionMonitor _motion = MotionMonitor();
   StreamSubscription<GyroscopeEvent>? _gyro;
-  Timer? _focusTimer;
   bool _moving = false;
 
-  /// B11-3: the shutter is waiting for a steady phone or for focus.
+  /// B11-3: the shutter is waiting for a steady phone.
   bool _steadying = false;
-
-  /// B11-3: the last focus on the page (a tap, a mode change, the refresh).
-  DateTime? _lastFocusAt;
 
   // ---- round 11 (section G) ----
   final PrefsService _prefs = getIt<PrefsService>();
@@ -331,12 +326,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
           onError: (Object _) {}, // no gyroscope: no hint
           cancelOnError: true,
         );
-    // Focus before the tap: continuous autofocus, and every ~1.5 s, if the
-    // phone moved, focus and exposure go back to the page.
-    _focusTimer = Timer.periodic(
-      const Duration(milliseconds: 1500),
-      (_) => _refocusOnPage(),
-    );
+    // v1.4 B21-4: no periodic refocus. Focus is set once and locked
+    // ([_focusOnce]) and moves only with a tap.
     // P1-5: the tilt guide (angle between the screen and the floor).
     _accel = accelerometerEventStream(samplingPeriod: SensorInterval.uiInterval)
         .listen(
@@ -355,11 +346,60 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
           onError: (Object _) {},
           cancelOnError: true,
         );
-    // v1.4 B2-2: Flash Magic's starting state.
+    // v1.4 B2-2: Flash Magic's starting state (B21-3: the Magic mode).
     if (_magicAllowed) {
       final on = widget.args.magic ?? getIt<PrefsService>().flashMagicOn;
-      if (on) context.read<ScanSessionBloc>().add(const SessionMagicSet(on: true));
+      if (on) {
+        context.read<ScanSessionBloc>().add(const SessionMagicSet(on: true));
+        _tipWhenReady = true;
+      }
     }
+  }
+
+  /// v1.4 B21-3: "Flash Magic: crop, straighten and clean every page for
+  /// you" under the mode row, once per camera session, for 3 s.
+  bool _magicTip = false;
+  bool _magicTipDone = false;
+  Timer? _magicTipTimer;
+
+  /// Opened in Magic: the tip waits for the preview (not behind the
+  /// permission dialog).
+  bool _tipWhenReady = false;
+
+  void _showMagicTip() {
+    if (_magicTipDone || !mounted) return;
+    _magicTipDone = true;
+    setState(() => _magicTip = true);
+    _magicTipTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _magicTip = false);
+    });
+  }
+
+  /// v1.4 B21-3: the ✦ Magic mode picked: a Document scan with Magic on
+  /// (from Document the pages simply stay).
+  Future<void> _onMagicMode() async {
+    final bloc = context.read<ScanSessionBloc>();
+    if (_capturing || _countdown != null) return;
+    if (bloc.state.magic && bloc.state.mode == ScanMode.document && !_photo) return;
+    if (_photo || bloc.state.mode != ScanMode.document) {
+      await _onMode(ScanMode.document);
+      if (!mounted || _photo || bloc.state.mode != ScanMode.document) return;
+    }
+    bloc.add(const SessionMagicSet(on: true, remember: true));
+    _showMagicTip();
+  }
+
+  /// A mode from the row: Document from Magic just turns Magic off.
+  Future<void> _onModeEntry(ScanMode m) async {
+    final bloc = context.read<ScanSessionBloc>();
+    if (m == ScanMode.document && bloc.state.magic) {
+      if (_capturing || _countdown != null) return;
+      if (_photo || bloc.state.mode != ScanMode.document) await _onMode(m);
+      if (!mounted || _photo || bloc.state.mode != ScanMode.document) return;
+      bloc.add(const SessionMagicSet(on: false, remember: true));
+      return;
+    }
+    await _onMode(m);
   }
 
   /// v1.4 B2-2: Flash Magic can be used here: offered on this phone, and a
@@ -594,33 +634,44 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   Future<void> _loadShutterSound() async {
     try {
       await _shutterPlayer.setReleaseMode(ReleaseMode.stop);
+      // B21-7: on iOS the silent switch mutes it (ambient, mixes with music).
+      if (Platform.isIOS) {
+        await _shutterPlayer.setAudioContext(AudioContext(iOS: AudioContextIOS(category: AVAudioSessionCategory.ambient)));
+      }
       await _shutterPlayer.setSource(AssetSource('sounds/shutter.wav'));
-      await _shutterPlayer.setVolume(0.9);
+      // v1.4 B21-7: a soft click, not loud.
+      await _shutterPlayer.setVolume(0.7);
     } catch (e) {
       debugPrint('[capture] shutter sound: $e');
     }
   }
 
-  /// The page centre: the ID / passport frame, else the middle of the
-  /// preview. Skipped right after a tap-to-focus, while shooting, and when
-  /// the phone hasn't moved (re-aiming a steady phone only makes the lens
-  /// hunt).
-  Future<void> _refocusOnPage() async {
-    if (_cam == null || _capturing) return;
-    final tapped =
-        _focusedAt != null &&
-        DateTime.now().difference(_focusedAt!) < const Duration(seconds: 5);
-    if (tapped || !_motion.takeFocusRefresh()) return;
+  /// v1.4 B21-4 (CamScanner style): when the camera opens (also back from
+  /// the background or on the other lens) and after a mode switch, wait
+  /// for a steady phone (~300 ms), then focus and meter once on the page
+  /// centre (the ID / passport frame) and lock there. A shaking hand never
+  /// starts the lens hunting again; only a tap moves the focus.
+  Future<void> _focusOnce() async {
+    final gen = ++_focusGen;
+    await _motion.untilSteady(need: MotionMonitor.settle, max: const Duration(milliseconds: 1500));
+    if (!mounted || gen != _focusGen || _cam == null) return;
+    _focusMode = 'locked';
     await _focusAt(_cardFocusPoint() ?? const Offset(0.5, 0.5));
   }
 
-  /// Focus and exposure on [photo] (fractions of the portrait photo);
-  /// camerawesome goes back to continuous focus after 5 s.
+  /// A newer focus (another open, a mode switch, a tap) wins.
+  int _focusGen = 0;
+
+  /// How the focus was last set, for `[FD-CAM]`: `locked` or `tap`.
+  String _focusMode = 'locked';
+
+  /// Focus, exposure and white balance on [photo] (fractions of the portrait
+  /// photo), then locked: no auto-cancel, so the camera never goes back to
+  /// continuous autofocus by itself (B21-4). The patched camerawesome also
+  /// locks exposure once focus has settled (FLASHDOX_PATCH.md).
   Future<void> _focusAt(Offset photo) async {
     final cam = _cam;
     if (cam == null) return;
-    _lastFocusAt = DateTime.now();
-    _motion.markFocused();
     const w = 1000.0;
     final h = w / _photoAspect;
     final size = awp.PreviewSize(width: w, height: h);
@@ -629,6 +680,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         flutterPosition: Offset(photo.dx * w, photo.dy * h),
         pixelPreviewSize: size,
         flutterPreviewSize: size,
+        androidFocusSettings: awp.AndroidFocusSettings(autoCancelDurationInMillis: 0),
       ),
     );
   }
@@ -764,6 +816,10 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         WidgetsBinding.instance.addPostFrameCallback((_) async {
           if (!mounted || !identical(_cam, photo)) return;
           setState(() => _initializing = false);
+          if (_tipWhenReady) {
+            _tipWhenReady = false;
+            _showMagicTip();
+          }
           // The preview's first frame on screen (it fades in from here).
           WidgetsBinding.instance.addPostFrameCallback(
             (_) => PerfLog.since('camera_tap', 'first_preview_frame'),
@@ -782,6 +838,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
           await _applyModeCamera(session.mode);
           await _startOutline();
           _armWatchdog();
+          unawaited(_focusOnce());
         });
       },
     );
@@ -860,7 +917,10 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       viewport: _layout.box.size,
     );
     setState(() => _focusPoint = screen);
-    _focusedAt = DateTime.now();
+    // B21-4: the tap wins over a focus still waiting for a steady phone,
+    // and stays until the next tap, camera opening or mode switch.
+    _focusGen++;
+    _focusMode = 'tap';
     _focusRingTimer?.cancel();
     _focusRingTimer = Timer(const Duration(milliseconds: 900), () {
       if (mounted) setState(() => _focusPoint = null);
@@ -872,17 +932,21 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// Sound, haptic and the white flash — before `takePicture()` (P0-C).
   void _captureFeedback() {
     unawaited(HapticFeedback.mediumImpact());
-    if (getIt<PrefsService>().shutterSound) {
-      unawaited(
-        _shutterPlayer
-            .seek(Duration.zero)
-            .then((_) => _shutterPlayer.resume())
-            .catchError((Object _) {}),
-      );
-    }
+    if (getIt<PrefsService>().shutterSound) unawaited(_playShutter());
     // Round 11b, P0-17: a short flash and the thumbnail are the only
     // feedback; no "Hold still…" box, the shutter stays white.
     setState(() => _flashTick++);
+  }
+
+  /// v1.4 B21-7: the same click in every mode and for the timer shot, and
+  /// only with the ringer on (silent / vibrate: none). On iOS the silent
+  /// switch mutes the player (ambient audio, [_loadShutterSound]).
+  Future<void> _playShutter() async {
+    try {
+      if (await DeviceProfile.ringerNormal() == false) return;
+      await _shutterPlayer.seek(Duration.zero);
+      await _shutterPlayer.resume();
+    } catch (_) {}
   }
 
   ScanMode? _cameraMode;
@@ -971,6 +1035,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _magicTipTimer?.cancel();
     _watchdog?.cancel();
     _staleOutline?.cancel();
     _routeIn?.removeStatusListener(_onRouteIn);
@@ -980,7 +1045,6 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     _orientation.stop();
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     _focusRingTimer?.cancel();
-    _focusTimer?.cancel();
     unawaited(_gyro?.cancel());
     unawaited(_accel?.cancel());
     unawaited(_liveSub?.cancel());
@@ -1055,6 +1119,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         liveLocked: _outline != null &&
             (_outlineSteady >= 0.25 || DateTime.now().difference(_lastPage) <= const Duration(milliseconds: 500)),
         waitMs: waited.inMilliseconds,
+        focus: _focusMode,
       );
       // Round 11c, B2: the live outline at the shutter, the page's corners
       // if detection finds none.
@@ -1110,48 +1175,20 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     }
   }
 
-  /// v1.4 B11-3: before the shot, a moving phone waits until it is steady
-  /// (150 ms, at most 0.6 s) under "Hold still…", and focus goes back to
-  /// the page when it was last set over 1.5 s ago and the phone has moved
-  /// since (a still phone keeps its focus: continuous autofocus, and no
-  /// 0.3 s added to every shot of a steady scan). Both run together, so
-  /// the wait is never over 0.6 s. camerawesome's `focusOnPoint` doesn't
-  /// say when focus has locked, so focus gets a fixed [_focusWait].
+  /// v1.4 B11-3 / B21-4: before the shot, a moving phone waits until it is
+  /// steady (150 ms, at most 0.6 s) under "Hold still…". Never a new focus
+  /// here: the photo is taken with the locked focus.
   Future<Duration> _steadyAndFocused() async {
-    final at = _lastFocusAt;
-    final refocus = at == null || (_motion.movedSinceFocus && DateTime.now().difference(at) > const Duration(milliseconds: 1500));
     final moving = (_motion.steadyFor(DateTime.now()) ?? MotionMonitor.steadyNeed) < MotionMonitor.steadyNeed;
-    if (!refocus && !moving) return Duration.zero;
+    if (!moving) return Duration.zero;
     final wait = Stopwatch()..start();
-    if (moving) setState(() => _steadying = true);
+    setState(() => _steadying = true);
     try {
-      await Future.wait([
-        if (moving) _motion.untilSteady(),
-        if (refocus) ...[
-          _focusAt(_pageFocusPoint()),
-          Future<void>.delayed(_focusWait),
-        ],
-      ]);
+      await _motion.untilSteady();
     } finally {
-      if (mounted && moving) setState(() => _steadying = false);
+      if (mounted) setState(() => _steadying = false);
     }
     return wait.elapsed;
-  }
-
-  static const _focusWait = Duration(milliseconds: 300);
-
-  /// The page's centre in photo coordinates: the live outline, else the
-  /// ID / passport frame, else the middle.
-  Offset _pageFocusPoint() {
-    final q = _outline;
-    if (q != null) {
-      final pts = q.points;
-      return Offset(
-        pts.map((p) => p.x).reduce((a, b) => a + b) / 4,
-        pts.map((p) => p.y).reduce((a, b) => a + b) / 4,
-      );
-    }
-    return _cardFocusPoint() ?? const Offset(0.5, 0.5);
   }
 
   /// One photo to a new file; a phone that can't take one while the
@@ -1397,6 +1434,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       await _applyModeCamera(ScanMode.document);
       await _startOutline();
       _armWatchdog();
+      unawaited(_focusOnce());
       return;
     }
     final front = _front;
@@ -1412,17 +1450,24 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     // The outline (and its detector) for Document.
     await _startOutline();
     _armWatchdog();
+    unawaited(_focusOnce());
   }
 
   void _onSwipe(int step) {
-    const modes = [
-      ScanMode.passport,
-      ScanMode.idCard,
-      ScanMode.document,
-      ScanMode.photo,
+    final s = context.read<ScanSessionBloc>().state;
+    // The mode row's order, ✦ Magic after Document when offered (B21-3).
+    final entries = [
+      (ScanMode.passport, false),
+      (ScanMode.idCard, false),
+      (ScanMode.document, false),
+      if (_magicAllowed) (ScanMode.document, true),
+      (ScanMode.photo, false),
     ];
-    final i = modes.indexOf(_photo ? ScanMode.photo : context.read<ScanSessionBloc>().state.mode) + step;
-    if (i >= 0 && i < modes.length) unawaited(_onMode(modes[i]));
+    final now = _photo ? (ScanMode.photo, false) : (s.mode, s.mode == ScanMode.document && s.magic && _magicAllowed);
+    final i = entries.indexOf(now) + step;
+    if (i < 0 || i >= entries.length) return;
+    final (m, magic) = entries[i];
+    unawaited(magic ? _onMagicMode() : _onModeEntry(m));
   }
 
   /// P1-6 (artboard *CameraSettings*): toggles, all saved.
@@ -1665,6 +1710,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       builder: (context, s) {
         // "Document · 3 pages"; ID cards name the side being taken.
         final side = widget.args.retake ? widget.args.retakeSide : s.nextSide;
+        // B21-3: the Magic mode is named on top too.
+        final modeName = s.magic && _magicShown(s) ? l.magicToggle : modeLabel(context, s.mode);
         final title = side != null
             ? '${modeLabel(context, s.mode)} · ${side == CardSide.back ? l.cameraGuideBack : l.cameraGuideFront}'
             : _photo && !widget.args.retake
@@ -1672,8 +1719,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
             : widget.args.retake
             ? l.adjustRetake
             : s.count == 0
-            ? modeLabel(context, s.mode)
-            : '${modeLabel(context, s.mode)} · ${l.pagesCount(s.count)}';
+            ? modeName
+            : '$modeName · ${l.pagesCount(s.count)}';
         final guard =
             !widget.args.retake &&
             s.count > 0 &&
@@ -1718,7 +1765,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                   onFlash: () => context.read<ScanSessionBloc>().add(
                     const SessionFlashToggled(),
                   ),
-                  onMode: (m) => unawaited(_onMode(m)),
+                  onMode: (m) => unawaited(_onModeEntry(m)),
                   onShutter: _shutter,
                   onFlip: _photo ? _flip : null,
                   onTimer: _photo
@@ -1756,7 +1803,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                   saving: _steadying,
                   onSwipe: _showModes ? _onSwipe : null,
                   magic: s.magic && _magicShown(s),
-                  onMagic: _magicShown(s) ? () => context.read<ScanSessionBloc>().add(SessionMagicSet(on: !s.magic, remember: true)) : null,
+                  onMagic: _magicAllowed ? () => unawaited(_onMagicMode()) : null,
+                  magicTip: _magicTip,
                   focusPoint: _focusPoint,
                   flashTick: _flashTick,
                   onPreviewTap: _onPreviewTap,

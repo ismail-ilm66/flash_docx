@@ -433,8 +433,8 @@ abstract class AppLocalizations {
   /// No description provided for @enhanceAppliedAll.
   ///
   /// In en, this message translates to:
-  /// **'Applied to all pages'**
-  String get enhanceAppliedAll;
+  /// **'Applied to all {n} pages'**
+  String enhanceAppliedAll(int n);
 
   /// No description provided for @enhanceHoldToCompare.
   ///
@@ -1708,6 +1708,12 @@ abstract class AppLocalizations {
   /// **'Shutter sound'**
   String get settingsShutterSound;
 
+  /// v1.4 B21-1: Settings → Scanning switch; the page text decides which way up a page is
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-rotate pages'**
+  String get settingsAutoRotate;
+
   /// No description provided for @settingsDefaultQuality.
   ///
   /// In en, this message translates to:
@@ -1881,6 +1887,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Apply to all'**
   String get enhanceApplyAll;
+
+  /// v1.4 B21-6: snackbar after a filter is picked on one page of a scan with 2 or more pages
+  ///
+  /// In en, this message translates to:
+  /// **'{filter} on this page'**
+  String enhanceOnThisPage(String filter);
+
+  /// No description provided for @enhanceApplyAllN.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply to all {n}'**
+  String enhanceApplyAllN(int n);
 
   /// No description provided for @enhanceZoomIn.
   ///
@@ -4468,10 +4486,10 @@ abstract class AppLocalizations {
   /// **'Magic'**
   String get magicDone;
 
-  /// No description provided for @magicTip.
+  /// v1.4 B21-3: under the camera's mode row when the Magic mode is picked (once per session, 3 s).
   ///
   /// In en, this message translates to:
-  /// **'Magic on · we crop and clean every page for you'**
+  /// **'Flash Magic: crop, straighten and clean every page for you'**
   String get magicTip;
 
   /// No description provided for @magicCardLine.
@@ -4483,7 +4501,7 @@ abstract class AppLocalizations {
   /// No description provided for @magicStepEdges.
   ///
   /// In en, this message translates to:
-  /// **'Finding edges…'**
+  /// **'Finding the page…'**
   String get magicStepEdges;
 
   /// No description provided for @magicStepStraighten.
@@ -4492,29 +4510,17 @@ abstract class AppLocalizations {
   /// **'Straightening…'**
   String get magicStepStraighten;
 
-  /// No description provided for @magicStepClean.
+  /// v1.4 B21-2: the magic screen's third stage.
   ///
   /// In en, this message translates to:
-  /// **'Cleaning page {n}'**
-  String magicStepClean(int n);
+  /// **'Cleaning up…'**
+  String get magicStepClean;
 
   /// No description provided for @magicStepPdf.
   ///
   /// In en, this message translates to:
   /// **'Making your PDF…'**
   String get magicStepPdf;
-
-  /// No description provided for @magicTickEdges.
-  ///
-  /// In en, this message translates to:
-  /// **'Edges found'**
-  String get magicTickEdges;
-
-  /// No description provided for @magicTickStraight.
-  ///
-  /// In en, this message translates to:
-  /// **'Straightened'**
-  String get magicTickStraight;
 
   /// No description provided for @magicSlow.
   ///
@@ -4528,11 +4534,11 @@ abstract class AppLocalizations {
   /// **'Show pages now'**
   String get magicShowNow;
 
-  /// v1.4 B2-2: under the magic screen's bar (design: '4 of 10 pages').
+  /// v1.4 B21-2: the magic screen's counter of finished pages.
   ///
   /// In en, this message translates to:
-  /// **'{i} of {n} pages'**
-  String magicPageOf(int i, int n);
+  /// **'{i} of {n} ready'**
+  String magicReady(int i, int n);
 
   /// No description provided for @magicCheckNotice.
   ///

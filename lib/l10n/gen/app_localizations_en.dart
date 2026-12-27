@@ -192,7 +192,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get enhanceContrast => 'Contrast';
 
   @override
-  String get enhanceAppliedAll => 'Applied to all pages';
+  String enhanceAppliedAll(int n) {
+    return 'Applied to all $n pages';
+  }
 
   @override
   String get enhanceHoldToCompare => 'Hold to compare';
@@ -931,6 +933,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsShutterSound => 'Shutter sound';
 
   @override
+  String get settingsAutoRotate => 'Auto-rotate pages';
+
+  @override
   String get settingsDefaultQuality => 'Default quality';
 
   @override
@@ -1028,6 +1033,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get enhanceApplyAll => 'Apply to all';
+
+  @override
+  String enhanceOnThisPage(String filter) {
+    return '$filter on this page';
+  }
+
+  @override
+  String enhanceApplyAllN(int n) {
+    return 'Apply to all $n';
+  }
 
   @override
   String get enhanceZoomIn => 'Zoom in';
@@ -2602,30 +2617,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get magicDone => 'Magic';
 
   @override
-  String get magicTip => 'Magic on · we crop and clean every page for you';
+  String get magicTip =>
+      'Flash Magic: crop, straighten and clean every page for you';
 
   @override
   String get magicCardLine => 'Let AI scan it for you';
 
   @override
-  String get magicStepEdges => 'Finding edges…';
+  String get magicStepEdges => 'Finding the page…';
 
   @override
   String get magicStepStraighten => 'Straightening…';
 
   @override
-  String magicStepClean(int n) {
-    return 'Cleaning page $n';
-  }
+  String get magicStepClean => 'Cleaning up…';
 
   @override
   String get magicStepPdf => 'Making your PDF…';
-
-  @override
-  String get magicTickEdges => 'Edges found';
-
-  @override
-  String get magicTickStraight => 'Straightened';
 
   @override
   String get magicSlow => 'Large photo, almost done…';
@@ -2634,8 +2642,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get magicShowNow => 'Show pages now';
 
   @override
-  String magicPageOf(int i, int n) {
-    return '$i of $n pages';
+  String magicReady(int i, int n) {
+    return '$i of $n ready';
   }
 
   @override

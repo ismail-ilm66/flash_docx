@@ -5754,6 +5754,18 @@ cv.Mat renderSized(
 /// Round 11b, K1: text is read from the enhanced page (Auto), at 1600 to
 /// 2400 px on the long side — never a preview or a thumbnail. Low
 /// resolution made ML Kit misread words ("eoonomies").
+/// v1.4 B21-1: the page as cropped and turned by [edits], gray, at most
+/// [longEdge] px long (plain 4-corner warp: its text direction is all that
+/// matters).
+cv.Mat renderOrientProbe(String path, PageEdits edits, int longEdge) {
+  final img = readUprightForCrop(path, edits.crop, longEdge);
+  final cropped = cropAndRotate(img, edits, maxLongEdge: longEdge, curved: false);
+  disposeUnless(img, cropped);
+  final gray = cropped.channels == 1 ? cropped : cv.cvtColor(cropped, cv.COLOR_BGR2GRAY);
+  disposeUnless(cropped, gray);
+  return gray;
+}
+
 cv.Mat renderForOcr(String path, PageEdits edits) {
   final img = readUprightForCrop(path, edits.crop, 2400);
   final cropped = cropAndRotate(img, edits, maxLongEdge: 2400);

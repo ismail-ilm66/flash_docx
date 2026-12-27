@@ -425,7 +425,14 @@
       }
       
       [_captureDevice setFocusPointOfInterest:position];
-      [_captureDevice setFocusMode:AVCaptureFocusModeContinuousAutoFocus];
+      // Flash Dox patch (v1.4 B21-4): one focus scan, then locked
+      // (AutoFocus ends in Locked), exposure metered once at the same
+      // point and locked too; the next call focuses again.
+      [_captureDevice setFocusMode:AVCaptureFocusModeAutoFocus];
+      if ([_captureDevice isExposurePointOfInterestSupported] && [_captureDevice isExposureModeSupported:AVCaptureExposureModeAutoExpose]) {
+        [_captureDevice setExposurePointOfInterest:position];
+        [_captureDevice setExposureMode:AVCaptureExposureModeAutoExpose];
+      }
       
       [_captureDevice unlockForConfiguration];
     }

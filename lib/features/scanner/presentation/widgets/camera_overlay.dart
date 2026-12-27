@@ -59,15 +59,20 @@ class CameraOverlay extends StatelessWidget {
     this.onSwipe,
     this.magic = false,
     this.onMagic,
+    this.magicTip = false,
   });
 
   /// Round 11, P1-3: ↶ removes the last photo (once there is one).
   final VoidCallback? onUndo;
 
-  /// v1.4 B2-2: the Flash Magic pill (null: hidden) and whether it's on
-  /// (Done reads "Magic ›", the tip line says so).
+  /// v1.4 B21-3: the ✦ Magic mode in the mode row (null: not offered),
+  /// picked with this; [magic]: it's the mode now (gold label and shutter
+  /// ring, Done reads "Magic ›").
   final VoidCallback? onMagic;
   final bool magic;
+
+  /// The Magic tip under the mode row (once per session, 3 s).
+  final bool magicTip;
 
   /// ⋮: camera settings (P1-6).
   final VoidCallback? onSettings;
@@ -174,10 +179,11 @@ class CameraOverlay extends StatelessWidget {
     final chip = SizedBox(
       height: CameraLayout.hintChip,
       child: Center(
-        child: guide != null
+        // B21-3: the Magic tip's 3 s win over the hint.
+        child: magic && magicTip
+            ? _Chip(text: l.magicTip, accent: true)
+            : guide != null
             ? _Chip(text: guide!, level: level)
-            : magic
-            ? _Chip(text: l.magicTip, accent: outline != null)
             : outline != null
             ? _Chip(text: l.cameraPageFound, accent: true)
             : null,
@@ -237,10 +243,6 @@ class CameraOverlay extends StatelessWidget {
                   children: [
                     _RoundButton(icon: AppIcons.close, label: l.commonClose, onTap: onClose, plain: true),
                     const Spacer(),
-                    if (onMagic != null) ...[
-                      Flexible(flex: 6, child: MagicPill(on: magic, onTap: onMagic!)),
-                      const Spacer(),
-                    ],
                     if (onTimer != null) ...[
                       _RoundButton(
                         icon: AppIcons.timer,
@@ -312,7 +314,7 @@ class CameraOverlay extends StatelessWidget {
                   chip,
                   if (showModes) ...[
                     const SizedBox(height: CameraLayout.gap),
-                    _ModeStrip(selected: shownMode ?? rules.mode, onMode: onMode),
+                    _ModeStrip(selected: shownMode ?? rules.mode, magic: magic, onMode: onMode, onMagic: onMagic),
                   ],
                 ],
               ),
@@ -335,7 +337,7 @@ class CameraOverlay extends StatelessWidget {
               children: [
                 const SizedBox(height: CameraLayout.chipGap),
                 chip,
-                if (showModes) Expanded(child: Center(child: _ModeStrip(selected: shownMode ?? rules.mode, onMode: onMode))),
+                if (showModes) Expanded(child: Center(child: _ModeStrip(selected: shownMode ?? rules.mode, magic: magic, onMode: onMode, onMagic: onMagic))),
               ],
             ),
           ),
@@ -365,7 +367,7 @@ class CameraOverlay extends StatelessWidget {
                 AnimatedOpacity(
                   opacity: ready ? 1 : 0.6,
                   duration: Motion.fast,
-                  child: _Shutter(onTap: capturing || !ready ? null : onShutter, busy: capturing && ready, progress: captureProgress),
+                  child: _Shutter(onTap: capturing || !ready ? null : onShutter, busy: capturing && ready, progress: captureProgress, gold: magic),
                 ),
                 // The pages with their count and a clear Done (P1-4).
                 SizedBox(
@@ -449,29 +451,47 @@ const Color _inkMuted = Color(0xFFA6AAB2);
 
 /// Round 11, P1-10: Passport · ID Card · Document · Passport photo,
 /// scrolling sideways; the selected mode always snaps to the centre
-/// (amber, bold, underlined). Tap a mode or swipe the strip.
+/// (amber, bold, underlined). Tap a mode or swipe the strip. v1.4 B21-3:
+/// ✦ Magic after Document when Flash Magic is offered (a Document scan
+/// with Magic on: switching between the two keeps the pages).
 class _ModeStrip extends StatefulWidget {
-  const _ModeStrip({required this.selected, required this.onMode});
+  const _ModeStrip({required this.selected, required this.magic, required this.onMode, this.onMagic});
 
   final ScanMode selected;
+  final bool magic;
   final ValueChanged<ScanMode> onMode;
+  final VoidCallback? onMagic;
 
-  static const List<ScanMode> modes = [ScanMode.passport, ScanMode.idCard, ScanMode.document, ScanMode.photo];
+  /// The entries: each mode, and Magic (Document with Magic on).
+  static List<(ScanMode, bool)> entries({required bool magic}) => [
+    (ScanMode.passport, false),
+    (ScanMode.idCard, false),
+    (ScanMode.document, false),
+    if (magic) (ScanMode.document, true),
+    (ScanMode.photo, false),
+  ];
 
   @override
   State<_ModeStrip> createState() => _ModeStripState();
 }
 
 class _ModeStripState extends State<_ModeStrip> {
+  late final List<(ScanMode, bool)> _entries = _ModeStrip.entries(magic: widget.onMagic != null);
+
+  int _indexOf(ScanMode m, bool magic) {
+    final i = _entries.indexOf((m, magic && m == ScanMode.document));
+    return i >= 0 ? i : _entries.indexOf((m, false));
+  }
+
   late final PageController _ctrl = PageController(
-    viewportFraction: 0.3,
-    initialPage: _ModeStrip.modes.indexOf(widget.selected).clamp(0, 3),
+    viewportFraction: 0.27,
+    initialPage: _indexOf(widget.selected, widget.magic).clamp(0, _entries.length - 1),
   );
 
   @override
   void didUpdateWidget(_ModeStrip old) {
     super.didUpdateWidget(old);
-    final i = _ModeStrip.modes.indexOf(widget.selected);
+    final i = _indexOf(widget.selected, widget.magic);
     if (i >= 0 && _ctrl.hasClients && (_ctrl.page ?? i).round() != i) {
       _ctrl.animateToPage(i, duration: Motion.normal, curve: Curves.easeOutCubic);
     }
@@ -487,6 +507,7 @@ class _ModeStripState extends State<_ModeStrip> {
   Widget build(BuildContext context) {
     final c = context.colors;
     final l = context.l10n;
+    final selected = _indexOf(widget.selected, widget.magic);
     // Capped like a nav bar label: the strip has a fixed height.
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.2,
@@ -494,15 +515,26 @@ class _ModeStripState extends State<_ModeStrip> {
       height: CameraLayout.modePills,
       child: PageView.builder(
         controller: _ctrl,
-        itemCount: _ModeStrip.modes.length,
-        onPageChanged: (i) => widget.onMode(_ModeStrip.modes[i]),
+        itemCount: _entries.length,
+        onPageChanged: (i) {
+          final (m, magic) = _entries[i];
+          if (magic) {
+            widget.onMagic?.call();
+          } else {
+            widget.onMode(m);
+          }
+        },
         itemBuilder: (context, i) {
-          final m = _ModeStrip.modes[i];
-          final on = m == widget.selected;
+          final (m, magic) = _entries[i];
+          final on = i == selected;
+          final color = on ? c.accent : _inkMuted;
+          final label = magic ? l.magicDone : m == ScanMode.photo ? l.toolPassportPhoto : modeLabel(context, m);
           return Semantics(
             button: true,
             selected: on,
+            label: magic ? l.magicToggle : null,
             child: GestureDetector(
+              key: magic ? const ValueKey('mode-magic') : null,
               behavior: HitTestBehavior.opaque,
               onTap: () => _ctrl.animateToPage(i, duration: Motion.normal, curve: Curves.easeOutCubic),
               child: Column(
@@ -510,14 +542,23 @@ class _ModeStripState extends State<_ModeStrip> {
                 children: [
                   FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text(
-                      m == ScanMode.photo ? l.toolPassportPhoto : modeLabel(context, m),
-                      maxLines: 1,
-                      style: context.text.labelLarge?.copyWith(
-                        fontSize: 14,
-                        color: on ? c.accent : _inkMuted,
-                        fontWeight: on ? FontWeight.w800 : FontWeight.w600,
-                      ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (magic) ...[
+                          AppIcon(AppIcons.sparkle, size: 14, color: color),
+                          const SizedBox(width: 4),
+                        ],
+                        Text(
+                          label,
+                          maxLines: 1,
+                          style: context.text.labelLarge?.copyWith(
+                            fontSize: 14,
+                            color: color,
+                            fontWeight: on ? FontWeight.w800 : FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 3),
@@ -573,11 +614,17 @@ class _Chip extends StatelessWidget {
               ),
               const SizedBox(width: 8),
             ],
+            // One line in the chip's fixed height: a long line (the Magic
+            // tip, large fonts) gets smaller instead of cut (B21-3).
             Flexible(
-              child: Text(
-                text,
-                textAlign: TextAlign.center,
-                style: context.text.labelLarge?.copyWith(fontSize: 13, fontWeight: FontWeight.w600, color: accent ? c.accent : _ink),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  textAlign: TextAlign.center,
+                  style: context.text.labelLarge?.copyWith(fontSize: 13, fontWeight: FontWeight.w600, color: accent ? c.accent : _ink),
+                ),
               ),
             ),
           ],
@@ -666,9 +713,12 @@ class _DoneButton extends StatelessWidget {
 }
 
 class _Shutter extends StatefulWidget {
-  const _Shutter({required this.onTap, required this.busy, this.progress = 0});
+  const _Shutter({required this.onTap, required this.busy, this.progress = 0, this.gold = false});
   final VoidCallback? onTap;
   final bool busy;
+
+  /// v1.4 B21-3: a thin gold ring in Magic mode.
+  final bool gold;
 
   /// Auto capture (P1-8): an amber ring that fills over 0.8 s.
   final double progress;
@@ -699,6 +749,13 @@ class _ShutterState extends State<_Shutter> {
           child: Stack(
             alignment: Alignment.center,
             children: [
+              if (widget.gold)
+                Container(
+                  key: const ValueKey('shutter-gold'),
+                  width: 90,
+                  height: 90,
+                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: context.colors.accent, width: 2)),
+                ),
               if (widget.progress > 0)
                 SizedBox(
                   width: 88,
@@ -882,56 +939,6 @@ class _RoundButton extends StatelessWidget {
                       ),
                     )
                   : AppIcon(icon!, size: 20, color: active ? c.accent : _ink),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// v1.4 B2-2: the camera's Flash Magic switch: a pill, yellow when on.
-class MagicPill extends StatelessWidget {
-  const MagicPill({required this.on, required this.onTap, super.key});
-
-  final bool on;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final l = context.l10n;
-    final fg = on ? c.onAccent : _ink;
-    return Semantics(
-      button: true,
-      toggled: on,
-      label: l.magicToggle,
-      excludeSemantics: true,
-      child: Material(
-        color: on ? c.accent : const Color(0x59000000),
-        shape: StadiumBorder(side: on ? BorderSide.none : const BorderSide(color: Color(0x66FFFFFF))),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 36),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AppIcon(AppIcons.sparkle, size: 16, color: fg),
-                    const SizedBox(width: 6),
-                    Text(
-                      l.magicToggle,
-                      maxLines: 1,
-                      style: context.text.labelLarge?.copyWith(fontSize: 14, fontWeight: FontWeight.w800, color: fg),
-                    ),
-                  ],
-                ),
-              ),
             ),
           ),
         ),

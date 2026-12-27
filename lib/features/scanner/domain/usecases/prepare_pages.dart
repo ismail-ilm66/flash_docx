@@ -13,6 +13,7 @@ import 'package:flash_dox/features/editor/data/services/edge_models_service.dart
 import 'package:flash_dox/features/editor/domain/services/image_processor.dart';
 import 'package:flash_dox/features/photo/domain/face_locator.dart';
 import 'package:flash_dox/features/scanner/data/detect_test_files.dart';
+import 'package:flash_dox/features/scanner/data/page_orienter.dart';
 import 'package:flash_dox/features/scanner/domain/capture_orientation_log.dart';
 import 'package:flash_dox/features/scanner/domain/entities/capture_meta.dart';
 import 'package:flash_dox/features/scanner/domain/entities/scan_mode_rules.dart';
@@ -24,7 +25,7 @@ import 'package:injectable/injectable.dart';
 /// filter from Settings → draft [ScanPage] ready for Adjust edges.
 @injectable
 class PreparePages {
-  PreparePages(this._processor, this._files, this._prefs, [ImageFormatService? formats, this._testFiles, this._faces, this._runner, this._models]) : _formats = formats ?? ImageFormatService();
+  PreparePages(this._processor, this._files, this._prefs, [ImageFormatService? formats, this._testFiles, this._faces, this._runner, this._models, this._orienter]) : _formats = formats ?? ImageFormatService();
 
   final ImageProcessor _processor;
   final FileStore _files;
@@ -34,9 +35,7 @@ class PreparePages {
   final FaceLocator? _faces;
   final IsolateRunner? _runner;
   final EdgeModelsService? _models;
-
-  FilterType get _cardFilter =>
-      FilterType.values.where((f) => f.name == _prefs.lastCardFilter).firstOrNull ?? FilterType.idColor;
+  final PageOrienter? _orienter;
 
   FilterType get _defaultFilter =>
       FilterType.values.where((f) => f.name == _prefs.defaultFilter).firstOrNull ??
@@ -46,6 +45,9 @@ class PreparePages {
   /// camera's on-screen guide frame in ID / passport modes).
   /// [magic] (v1.4 B2-2): a Flash Magic page: the two corner models decide
   /// first (B2-1), and a page they don't agree on is marked to be checked.
+  /// [orient] (v1.4 B21-1): a Document page is turned upright by its text
+  /// here; the camera passes false on low-RAM phones and orients later
+  /// ([orientLater]).
   Future<Either<Failure, List<ScanPage>>> call(
     List<String> sourcePaths, {
     required ScanMode mode,
@@ -59,6 +61,7 @@ class PreparePages {
     void Function(int index, AutoEditsResult result)? onPrepared,
     JobPriority priority = JobPriority.interactive,
     bool magic = false,
+    bool orient = true,
   }) async {
     final rules = ScanModeRules.of(mode);
     // B2-1: only document pages; cards keep their own frame and snap.
@@ -115,8 +118,10 @@ class PreparePages {
           guide: fallbacks != null && i < fallbacks.length ? fallbacks[i] : null,
           outputAspect: rules.aspectRatio,
           // ID colour is the default for cards; documents use the Settings default.
-          // Update 2, U2-22: the filter last tapped for this kind of scan.
-          filter: isCard ? _cardFilter : filter,
+          // v1.4 B21-5: every scan starts from its mode's look: ID colour
+          // for ID card / passport, Settings' default for documents (the
+          // last filter tapped is no longer remembered).
+          filter: isCard ? FilterType.idColor : filter,
           capture: captures != null && i < captures.length ? captures[i] : null,
           live: lives != null && i < lives.length ? lives[i] : null,
           perfPage: perfPage,
@@ -145,8 +150,7 @@ class PreparePages {
             quarterTurns: await _cardTurns(id, original, edits, auto),
           );
         }
-        pages.add(
-          ScanPage(
+        var page = ScanPage(
             id: id,
             documentId: '',
             originalPath: original,
@@ -158,8 +162,11 @@ class PreparePages {
             imported: !camera,
             detectSrc: auto.modelSrc,
             needsCheck: magic && !auto.byModels,
-          ),
-        );
+          );
+        if (orient && !isCard) {
+          page = await _orienter?.apply(page, perfPage: perfPage, exif: PageOrienter.exifFrom(auto.orientation), priority: priority) ?? page;
+        }
+        pages.add(page);
         onPrepared?.call(i, auto);
       }
       return Right(pages);
@@ -167,6 +174,15 @@ class PreparePages {
       return Left(ImageProcessingFailure(e.toString()));
     }
   }
+
+  /// v1.4 B21-1: low-RAM phones read a camera page's text once the
+  /// camera's crops are done.
+  bool get orientLater => _orienter?.deferWhileCamera ?? false;
+
+  /// v1.4 B21-1: [page] turned upright by its text (a page prepared with
+  /// `orient: false`).
+  Future<ScanPage> orientNow(ScanPage page, {Object? perfPage}) async =>
+      await _orienter?.apply(page, perfPage: perfPage, priority: JobPriority.background) ?? page;
 
   /// Round 11b, P0-18 / P0-19: the same pipeline, one image at a time, so
   /// Adjust edges can open at once and show each page as it's ready. A page

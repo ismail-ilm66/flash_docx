@@ -568,19 +568,17 @@ void main() {
       ..add(EditorStarted(args));
     await settle();
     final keyBefore = files.resultKey(page.originalPath, bloc.state.pages[0].edits);
-    // A new scan starts with Apply to all on: this page only, first.
-    bloc.add(const EditorApplyAllToggled(false));
-    await settle();
+    // B21-6: look changes stay on their page.
     bloc.add(const EditorPenMarksToggled(on: true));
     await settle();
     expect(bloc.state.pages.map((p) => p.edits.penMarks), [true, false], reason: 'off by default, per page');
     expect(files.resultKey(page.originalPath, bloc.state.pages[0].edits), isNot(keyBefore));
-    bloc.add(const EditorApplyAllToggled(true));
+    bloc.add(const EditorLookAppliedToAll());
     await settle();
     expect(bloc.state.pages.map((p) => p.edits.penMarks), [true, true]);
     bloc.add(const EditorLookReset());
     await settle();
-    expect(bloc.state.pages.map((p) => p.edits.penMarks), [false, false], reason: 'Reset turns it off');
+    expect(bloc.state.pages.map((p) => p.edits.penMarks), [false, true], reason: 'Reset turns it off on this page');
     await bloc.close();
   });
 
@@ -728,61 +726,36 @@ void main() {
     }
 
     test(
-      'a new scan starts with "All N pages" on: a filter goes to every page; Reset brings all back to Auto',
+      'B21-6: a filter changes only its page; Apply to all spreads the look; Undo puts each back; Reset is per page',
       () async {
         final bloc = buildTwo();
         await settle();
-        expect(bloc.state.applyAll, isTrue);
         expect(bloc.state.canReset, isFalse, reason: 'already at the default');
 
         bloc
           ..add(const EditorFilterChanged(FilterType.bwPrint))
           ..add(const EditorBrightnessChanged(20));
         await settle();
-        expect(bloc.state.pages.map((p) => p.edits.filter), [
-          FilterType.bwPrint,
-          FilterType.bwPrint,
-        ]);
-        expect(bloc.state.pages.map((p) => p.edits.brightness), [20, 20]);
+        expect(bloc.state.pages.map((p) => p.edits.filter), [FilterType.bwPrint, FilterType.auto]);
+        expect(bloc.state.pages.map((p) => p.edits.brightness), [20, 0]);
         expect(bloc.state.canReset, isTrue);
+
+        bloc.add(const EditorLookAppliedToAll());
+        await settle();
+        expect(bloc.state.pages.map((p) => p.edits.filter), [FilterType.bwPrint, FilterType.bwPrint]);
+        expect(bloc.state.pages.map((p) => p.edits.brightness), [20, 20]);
+
+        bloc.add(const EditorApplyAllUndone());
+        await settle();
+        expect(bloc.state.pages.map((p) => p.edits.filter), [FilterType.bwPrint, FilterType.auto]);
+        expect(bloc.state.pages.map((p) => p.edits.brightness), [20, 0]);
 
         bloc.add(const EditorLookReset());
         await settle();
-        expect(bloc.state.pages.map((p) => p.edits.filter), [
-          FilterType.auto,
-          FilterType.auto,
-        ]);
-        expect(bloc.state.pages.map((p) => p.edits.brightness), [0, 0]);
-        expect(
-          bloc.state.pages.first.edits.crop,
-          page.edits.crop,
-          reason: 'Reset never touches the crop',
-        );
+        expect(bloc.state.pages.first.edits.filter, FilterType.auto);
+        expect(bloc.state.pages.first.edits.brightness, 0);
+        expect(bloc.state.pages.first.edits.crop, page.edits.crop, reason: 'Reset never touches the crop');
         expect(bloc.state.canReset, isFalse);
-        await bloc.close();
-      },
-    );
-
-    test(
-      'editing a saved document starts with the switch off and changes only the current page',
-      () async {
-        final bloc = buildTwo(documentId: 'doc');
-        await settle();
-        expect(bloc.state.applyAll, isFalse);
-        bloc.add(const EditorFilterChanged(FilterType.grayscale));
-        await settle();
-        expect(bloc.state.pages.map((p) => p.edits.filter), [
-          FilterType.grayscale,
-          FilterType.auto,
-        ]);
-
-        // Turning the switch on spreads the current look.
-        bloc.add(const EditorApplyAllToggled(true));
-        await settle();
-        expect(bloc.state.pages.map((p) => p.edits.filter), [
-          FilterType.grayscale,
-          FilterType.grayscale,
-        ]);
         await bloc.close();
       },
     );

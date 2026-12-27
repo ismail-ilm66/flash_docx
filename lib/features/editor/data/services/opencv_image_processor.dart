@@ -500,6 +500,22 @@ class OpenCvImageProcessor implements ImageProcessor {
   }
 
   @override
+  Future<void> renderOrientProbe(
+    String originalPath,
+    PageEdits edits, {
+    required String outputPath,
+    required String turnedPath,
+    JobPriority priority = JobPriority.interactive,
+  }) {
+    return _runner.run(
+      orientProbeInIsolate,
+      (RenderMsg(originalPath, edits, 1000, outputPath, 85, previewDecode: true), turnedPath),
+      debugLabel: 'orient',
+      priority: priority,
+    );
+  }
+
+  @override
   Future<String> renderForOcr(
     String originalPath,
     PageEdits edits, {
@@ -1363,6 +1379,24 @@ String renderOcrInIsolate(RenderMsg m) {
     return m.out;
   } finally {
     out.dispose();
+  }
+}
+
+/// v1.4 B21-1: see [ImageProcessor.renderOrientProbe].
+void orientProbeInIsolate((RenderMsg, String) m) {
+  final (r, turned) = m;
+  final gray = pipe.renderOrientProbe(r.path, r.edits, r.longEdge ?? 1000);
+  try {
+    File(r.out).parent.createSync(recursive: true);
+    pipe.writeJpeg(gray, r.out, quality: r.quality);
+    final flipped = cv.rotate(gray, cv.ROTATE_180);
+    try {
+      pipe.writeJpeg(flipped, turned, quality: r.quality);
+    } finally {
+      flipped.dispose();
+    }
+  } finally {
+    gray.dispose();
   }
 }
 

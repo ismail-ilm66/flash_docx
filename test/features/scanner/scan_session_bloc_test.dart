@@ -43,6 +43,7 @@ void main() {
     gates.clear();
     sharpnessFor.clear();
     registerFallbackValue(ScanMode.document);
+    when(() => prepare.orientLater).thenReturn(false);
     when(
       () => prepare(
         any(),

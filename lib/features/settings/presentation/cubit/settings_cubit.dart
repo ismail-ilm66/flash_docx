@@ -17,6 +17,7 @@ class SettingsState extends Equatable {
     this.defaultPageSize = PdfPageSize.auto,
     this.defaultQuality = ExportQuality.standard,
     this.shutterSound = true,
+    this.autoRotate = true,
     this.magneticEdges = true,
     this.exportFooter = true,
     this.storageBytes,
@@ -29,6 +30,9 @@ class SettingsState extends Equatable {
   final PdfPageSize defaultPageSize;
   final ExportQuality defaultQuality;
   final bool shutterSound;
+
+  /// v1.4 B21-1: "Auto-rotate pages".
+  final bool autoRotate;
   final bool magneticEdges;
 
   /// "Add Flash Dox footer to pages" (round 10, P1-6).
@@ -43,6 +47,7 @@ class SettingsState extends Equatable {
     PdfPageSize? defaultPageSize,
     ExportQuality? defaultQuality,
     bool? shutterSound,
+    bool? autoRotate,
     bool? magneticEdges,
     bool? exportFooter,
     int? storageBytes,
@@ -55,6 +60,7 @@ class SettingsState extends Equatable {
         defaultPageSize: defaultPageSize ?? this.defaultPageSize,
         defaultQuality: defaultQuality ?? this.defaultQuality,
         shutterSound: shutterSound ?? this.shutterSound,
+        autoRotate: autoRotate ?? this.autoRotate,
         magneticEdges: magneticEdges ?? this.magneticEdges,
         exportFooter: exportFooter ?? this.exportFooter,
         storageBytes: storageBytes ?? this.storageBytes,
@@ -64,7 +70,7 @@ class SettingsState extends Equatable {
 
   @override
   List<Object?> get props =>
-      [defaultFilter, defaultFormat, defaultPageSize, defaultQuality, shutterSound, magneticEdges, exportFooter, storageBytes, version, clearing];
+      [defaultFilter, defaultFormat, defaultPageSize, defaultQuality, shutterSound, autoRotate, magneticEdges, exportFooter, storageBytes, version, clearing];
 }
 
 @injectable
@@ -87,6 +93,7 @@ class SettingsCubit extends Cubit<SettingsState> {
         defaultPageSize: _enum(PdfPageSize.values, p.defaultPageSize, PdfPageSize.auto),
         defaultQuality: _enum(ExportQuality.values, p.defaultQuality, ExportQuality.standard),
         shutterSound: p.shutterSound,
+        autoRotate: p.autoRotatePages,
         exportFooter: p.exportFooter,
         magneticEdges: p.magneticEdges,
       );
@@ -126,6 +133,11 @@ class SettingsCubit extends Cubit<SettingsState> {
   Future<void> setExportFooter(bool on) async {
     emit(state.copyWith(exportFooter: on));
     await _prefs.setExportFooter(on);
+  }
+
+  Future<void> setAutoRotate(bool on) async {
+    emit(state.copyWith(autoRotate: on));
+    await _prefs.setAutoRotatePages(on);
   }
 
   Future<void> setShutterSound(bool on) async {

@@ -31,6 +31,15 @@ class MlKitTextRecognizer implements domain.TextRecognizer {
   }
 
   @override
+  Future<List<domain.TextLineInfo>> lines(String imagePath) async {
+    final result = await _r.processImage(ml.InputImage.fromFilePath(imagePath));
+    return [
+      for (final block in result.blocks)
+        for (final line in block.lines) (text: line.text, angle: line.angle, confidence: line.confidence),
+    ];
+  }
+
+  @override
   @disposeMethod
   Future<void> dispose() async {
     await _recognizer?.close();

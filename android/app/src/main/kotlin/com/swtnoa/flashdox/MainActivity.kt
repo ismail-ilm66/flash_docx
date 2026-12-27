@@ -179,6 +179,14 @@ class MainActivity : FlutterActivity() {
                     // Java crash, for a phone that can't be connected to adb.
                     // Round 11n, P1-30: whether asking for the camera will
                     // show the system dialog (for the log).
+                    // v1.4 B21-7: the shutter click only with the ringer on
+                    // (not on silent or vibrate).
+                    "ringerNormal" -> try {
+                        val audio = getSystemService(android.media.AudioManager::class.java)
+                        result.success(audio.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL)
+                    } catch (e: Exception) {
+                        result.success(null)
+                    }
                     "cameraGranted" -> result.success(
                         checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                     )

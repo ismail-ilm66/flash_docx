@@ -10,10 +10,16 @@ class CaptureMeta {
     this.deviceInExif = false,
     this.liveLocked = false,
     this.waitMs = 0,
+    this.focus = 'locked',
   });
 
-  /// v1.4 B11-3: how long the shutter waited for a steady phone and focus.
+  /// v1.4 B11-3: how long the shutter waited for a steady phone (B21-4: no
+  /// focus at the shutter any more).
   final int waitMs;
+
+  /// v1.4 B21-4: how the focus was set for this shot: `locked` (once, on
+  /// the page, when the camera opened or the mode changed) or `tap`.
+  final String focus;
 
   /// Round 11h, P0-37: the live outline was steady on the page when the
   /// shutter fired: ingest starts from its corners and only refines them

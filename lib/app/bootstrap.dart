@@ -48,6 +48,8 @@ Future<void> bootstrap(Flavor flavor) async {
 
   await configureDependencies();
   PerfLog.on = getIt<PrefsService>().perfLog;
+  // v1.4 B21-5: a default filter Enhance saved by itself goes back to Auto.
+  await getIt<PrefsService>().resetRememberedFilters();
   await ReviewPrompt.init(getIt<PrefsService>());
   unawaited(_joinOtherCopies());
   _addModelLicences();

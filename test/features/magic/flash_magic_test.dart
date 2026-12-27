@@ -290,11 +290,13 @@ void main() {
         ),
       );
       final revealed = <int>[];
-      c.reveal = (i) async => revealed.add(i);
+      c.reveal = (i, {required limit}) async => revealed.add(i);
       await c.start();
       expect(c.state.phase, MagicPhase.saved);
       expect(savedMagic, isTrue, reason: 'the document is marked Flash Magic');
-      expect(revealed, [0, 1, 2, 3]);
+      // B21-2: page 1 plays on the card; later pages finished before
+      // their turn go straight into the strip.
+      expect(revealed, [0]);
       expect([for (final pg in saved) pg.id], ['a', 'b', 'c', 'd']);
       expect([for (final pg in saved) pg.order], [0, 1, 2, 3]);
       expect([for (final pg in saved) pg.needsCheck], [false, true, false, true]);
@@ -348,18 +350,18 @@ void main() {
       await c.close();
     });
 
-    testWidgets('a page over 20 s is finished in the background with a dot; over 4 s it says so; "Show pages now" after 8 s', (tester) async {
+    testWidgets('a page over 20 s is finished in the background with a dot; over 4 s it says so; "Show pages now" after 4 s', (tester) async {
       final hang = Completer<FinishedPage>();
       when(() => finisher.finish(any(that: isA<ScanPage>().having((pg) => pg.id, 'id', 'b')), card: any(named: 'card'), priority: any(named: 'priority'))).thenAnswer((_) => hang.future);
       final c = cubit(MagicArgs(pages: [_page('a', 0), _page('b', 1), _page('c', 2)], pending: const [], mode: ScanMode.document));
       unawaited(c.start());
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 3));
       expect(c.state.current, 1);
-      expect(c.state.slow, isTrue, reason: 'over 4 s: "Large photo, almost done…"');
       expect(c.state.showNow, isFalse);
-      await tester.pump(const Duration(seconds: 4));
-      expect(c.state.showNow, isTrue);
-      await tester.pump(const Duration(seconds: 12));
+      await tester.pump(const Duration(seconds: 2));
+      expect(c.state.slow, isTrue, reason: 'over 4 s: "Large photo, almost done…"');
+      expect(c.state.showNow, isTrue, reason: 'B21-2: after 4 s');
+      await tester.pump(const Duration(seconds: 16));
       for (var i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }

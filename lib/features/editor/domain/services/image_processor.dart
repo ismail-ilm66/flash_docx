@@ -319,6 +319,17 @@ abstract interface class ImageProcessor {
     CancelToken? cancel,
   });
 
+  /// v1.4 B21-1: the cropped page as [edits] turns it, gray, at most
+  /// 1000 px long, into [outputPath], and the same turned 180° into
+  /// [turnedPath]: text recognition reads its direction.
+  Future<void> renderOrientProbe(
+    String originalPath,
+    PageEdits edits, {
+    required String outputPath,
+    required String turnedPath,
+    JobPriority priority = JobPriority.interactive,
+  });
+
   /// Full-resolution crop + rotate → gray → mild contrast → denoise, for text
   /// recognition. Ignores the filter and sliders in [edits].
   Future<String> renderForOcr(

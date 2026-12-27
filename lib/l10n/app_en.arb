@@ -458,6 +458,8 @@
   "keepPagesSaved": "Saved as a document. Open it from Home.",
   "adjustEdgesNotFound": "Couldn't find the edges — drag the corners",
   "settingsShutterSound": "Shutter sound",
+  "settingsAutoRotate": "Auto-rotate pages",
+  "@settingsAutoRotate": {"description": "v1.4 B21-1: Settings → Scanning switch; the page text decides which way up a page is"},
   "settingsDefaultQuality": "Default quality",
   "printCutGuides": "Cut guides",
   "printSwapSides": "Swap front & back",
@@ -532,6 +534,31 @@
   "enhanceEdges": "Edges",
   "enhanceCrop": "Crop",
   "enhanceApplyAll": "Apply to all",
+  "enhanceOnThisPage": "{filter} on this page",
+  "@enhanceOnThisPage": {
+    "description": "v1.4 B21-6: snackbar after a filter is picked on one page of a scan with 2 or more pages",
+    "placeholders": {
+      "filter": {
+        "type": "String"
+      }
+    }
+  },
+  "enhanceApplyAllN": "Apply to all {n}",
+  "@enhanceApplyAllN": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "enhanceAppliedAll": "Applied to all {n} pages",
+  "@enhanceAppliedAll": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "enhanceZoomIn": "Zoom in",
   "enhanceZoomOut": "Zoom out",
   "sharePageFailed": "Page {page} couldn't be enhanced",
@@ -1314,19 +1341,18 @@
   "@magicToggle": {"description": "v1.4 B2-2: the feature's name (never 'AI Magic'). Camera pill, Home card, Recent meta line."},
   "magicDone": "Magic",
   "@magicDone": {"description": "v1.4 B2-2: the camera's Done button while Flash Magic is on (shown as 'Magic ›')."},
-  "magicTip": "Magic on · we crop and clean every page for you",
+  "magicTip": "Flash Magic: crop, straighten and clean every page for you",
+  "@magicTip": {"description": "v1.4 B21-3: under the camera's mode row when the Magic mode is picked (once per session, 3 s)."},
   "magicCardLine": "Let AI scan it for you",
-  "magicStepEdges": "Finding edges…",
+  "magicStepEdges": "Finding the page…",
   "magicStepStraighten": "Straightening…",
-  "magicStepClean": "Cleaning page {n}",
-  "@magicStepClean": {"placeholders": {"n": {"type": "int"}}},
+  "magicStepClean": "Cleaning up…",
+  "@magicStepClean": {"description": "v1.4 B21-2: the magic screen's third stage."},
   "magicStepPdf": "Making your PDF…",
-  "magicTickEdges": "Edges found",
-  "magicTickStraight": "Straightened",
   "magicSlow": "Large photo, almost done…",
   "magicShowNow": "Show pages now",
-  "magicPageOf": "{i} of {n} pages",
-  "@magicPageOf": {"description": "v1.4 B2-2: under the magic screen's bar (design: '4 of 10 pages').", "placeholders": {"i": {"type": "int"}, "n": {"type": "int"}}},
+  "magicReady": "{i} of {n} ready",
+  "@magicReady": {"description": "v1.4 B21-2: the magic screen's counter of finished pages.", "placeholders": {"i": {"type": "int"}, "n": {"type": "int"}}},
   "magicCheckNotice": "Page {n} may need a quick look · tap Edit",
   "@magicCheckNotice": {"placeholders": {"n": {"type": "int"}}},
   "magicSubtitle": "Flash Magic · {n, plural, =1{1 page} other{{n} pages}}",

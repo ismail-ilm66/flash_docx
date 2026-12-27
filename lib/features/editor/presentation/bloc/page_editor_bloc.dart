@@ -95,10 +95,8 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     );
     on<EditorSaveRequested>(_onSave);
     on<EditorCropChanged>(_onCropChanged);
-    on<EditorApplyAllToggled>((e, emit) {
-      emit(state.copyWith(applyAll: e.on));
-      if (e.on) _spreadLook(emit);
-    });
+    on<EditorLookAppliedToAll>(_onApplyAll);
+    on<EditorApplyAllUndone>(_onApplyAllUndo);
     on<EditorFilterThumbsRequested>(_onFilterThumbs);
     on<EditorSnapsRequested>(_onSnapsRequested);
     on<EditorStripThumbsRequested>(_onStripThumbs, transformer: droppable());
@@ -578,8 +576,8 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   void _onFilter(EditorFilterChanged e, Emitter<PageEditorState> emit) {
     final cur = state.current;
     if (cur != null) _lookChanged.add(cur.id);
+    _beforeApplyAll = null;
     _updateCurrent(emit, (ed) => ed.copyWith(filter: e.filter));
-    _spreadLook(emit);
   }
 
   /// Pages whose filter the user changed on Enhance: their next image is a
@@ -587,10 +585,16 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   /// page waits for its one finished run (round 11l, P0-45).
   final Set<String> _lookChanged = {};
 
-  /// With "All N pages" on, the current page's look goes to every page.
-  void _spreadLook(Emitter<PageEditorState> emit) {
+  /// Each page's look before the last Apply to all, for Undo (B21-6).
+  Map<String, PageEdits>? _beforeApplyAll;
+
+  /// v1.4 B21-6: Apply to all (the snackbar after a filter, or the button
+  /// at the start of the filter strip): the current page's look goes to
+  /// every page, once. Look changes otherwise stay on their page.
+  void _onApplyAll(EditorLookAppliedToAll e, Emitter<PageEditorState> emit) {
     final cur = state.current;
-    if (!state.applyAll || cur == null || state.pages.length < 2) return;
+    if (cur == null || state.pages.length < 2) return;
+    _beforeApplyAll = {for (final pg in state.pages) pg.id: pg.edits};
     final pages = [
       for (final pg in state.pages)
         pg.id == cur.id ||
@@ -603,6 +607,23 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     ];
     _lookChanged.addAll(pages.map((p) => p.id));
     emit(state.copyWith(pages: pages));
+    add(const EditorPreviewRequested());
+  }
+
+  void _onApplyAllUndo(EditorApplyAllUndone e, Emitter<PageEditorState> emit) {
+    final before = _beforeApplyAll;
+    if (before == null) return;
+    _beforeApplyAll = null;
+    final pages = [
+      for (final pg in state.pages)
+        switch (before[pg.id]) {
+          final ed? when ed != pg.edits => pg.withEdits(pg.edits.applyLook(ed)),
+          _ => pg,
+        },
+    ];
+    _lookChanged.addAll(pages.map((p) => p.id));
+    emit(state.copyWith(pages: pages));
+    add(const EditorPreviewRequested());
   }
 
   void _onBrightness(EditorBrightnessChanged e, Emitter<PageEditorState> emit) {
@@ -611,7 +632,6 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
       (ed) => ed.copyWith(brightness: e.value),
       preview: false,
     );
-    _spreadLook(emit);
   }
 
   void _onPenMarks(EditorPenMarksToggled e, Emitter<PageEditorState> emit) {
@@ -619,7 +639,6 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     if (cur == null) return;
     _lookChanged.add(cur.id);
     _updateCurrent(emit, (ed) => ed.copyWith(penMarks: e.on));
-    _spreadLook(emit);
   }
 
   void _onContrast(EditorContrastChanged e, Emitter<PageEditorState> emit) {
@@ -628,25 +647,16 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
       (ed) => ed.copyWith(contrast: e.value),
       preview: false,
     );
-    _spreadLook(emit);
   }
 
-  /// Reset (P1-1): filter and sliders back to the mode default; the crop is
-  /// left alone. With "All N pages" on, every page.
+  /// Reset (P1-1): filter and sliders back to the mode default on this
+  /// page; the crop is left alone.
   void _onLookReset(EditorLookReset e, Emitter<PageEditorState> emit) {
     PageEdits reset(PageEdits ed) =>
         ed.copyWith(filter: state.defaultFilter, brightness: 0, contrast: 0, penMarks: false);
-    _lookChanged.addAll(state.applyAll ? state.pages.map((p) => p.id) : [if (state.current != null) state.current!.id]);
-    if (state.applyAll) {
-      final pages = [
-        for (final pg in state.pages)
-          pg.edits == reset(pg.edits) ? pg : pg.withEdits(reset(pg.edits)),
-      ];
-      emit(state.copyWith(pages: pages));
-      add(const EditorPreviewRequested());
-    } else {
-      _updateCurrent(emit, reset);
-    }
+    if (state.current != null) _lookChanged.add(state.current!.id);
+    _beforeApplyAll = null;
+    _updateCurrent(emit, reset);
   }
 
   void _onPagesAdded(EditorPagesAdded e, Emitter<PageEditorState> emit) {

@@ -106,6 +106,7 @@ import 'package:flash_dox/features/scanner/data/device_orientation_tracker.dart'
 import 'package:flash_dox/features/scanner/data/draft_service.dart' as _i756;
 import 'package:flash_dox/features/scanner/data/import_pipeline.dart' as _i816;
 import 'package:flash_dox/features/scanner/data/import_service.dart' as _i959;
+import 'package:flash_dox/features/scanner/data/page_orienter.dart' as _i821;
 import 'package:flash_dox/features/scanner/domain/usecases/prepare_pages.dart'
     as _i922;
 import 'package:flash_dox/features/scanner/presentation/bloc/scan_session_bloc.dart'
@@ -357,6 +358,13 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i567.PrefsService>(),
       ),
     );
+    gh.lazySingleton<_i625.DetectTestFiles>(
+      () => _i625.DetectTestFiles(
+        gh<_i618.ImageProcessor>(),
+        gh<_i792.SaveService>(),
+        gh<_i626.FileStore>(),
+      ),
+    );
     gh.factory<_i922.PreparePages>(
       () => _i922.PreparePages(
         gh<_i618.ImageProcessor>(),
@@ -367,13 +375,7 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i977.FaceLocator>(),
         gh<_i448.IsolateRunner>(),
         gh<_i695.EdgeModelsService>(),
-      ),
-    );
-    gh.lazySingleton<_i625.DetectTestFiles>(
-      () => _i625.DetectTestFiles(
-        gh<_i618.ImageProcessor>(),
-        gh<_i792.SaveService>(),
-        gh<_i626.FileStore>(),
+        gh<_i821.PageOrienter>(),
       ),
     );
     gh.lazySingleton<_i841.ScanWarmer>(
@@ -383,6 +385,15 @@ extension GetItInjectableX on _i174.GetIt {
     gh.lazySingleton<_i769.PreviewCache>(
       () =>
           _i769.PreviewCache(gh<_i618.ImageProcessor>(), gh<_i626.FileStore>()),
+    );
+    gh.lazySingleton<_i821.PageOrienter>(
+      () => _i821.PageOrienter(
+        gh<_i618.ImageProcessor>(),
+        gh<_i917.TextRecognizer>(),
+        gh<_i626.FileStore>(),
+        gh<_i567.PrefsService>(),
+        gh<_i743.DeviceProfile>(),
+      ),
     );
     gh.lazySingleton<_i120.PageRenderService>(
       () => _i120.PageRenderService(

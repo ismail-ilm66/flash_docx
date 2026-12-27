@@ -69,7 +69,7 @@ class MagicState extends Equatable {
   /// The current page has taken over 4 s ("Large photo, almost done…").
   final bool slow;
 
-  /// 8 s on the screen: "Show pages now".
+  /// 4 s on the screen: "Show pages now" (B21-2; was 8 s).
   final bool showNow;
 
   /// Saved: the document, the page the viewer opens on, and whether it
@@ -125,10 +125,16 @@ class MagicRunCubit extends Cubit<MagicState> {
   /// marked to be checked (B2-2 rule 5).
   static const pageLimit = Duration(seconds: 20);
   static const slowAfter = Duration(seconds: 4);
-  static const showNowAfter = Duration(seconds: 8);
+  static const showNowAfter = Duration(seconds: 4);
 
-  /// The screen's reveal of page `i` (at most 0.3 s once its work is done).
-  Future<void> Function(int i)? reveal;
+  /// A later page finished within this was ready before its turn: it
+  /// joins the strip without playing on the card (B21-2: never waits on
+  /// purpose).
+  static const instant = Duration(milliseconds: 120);
+
+  /// The screen's reveal of page `i`: its card's stages and shrink, given
+  /// up after `limit`.
+  Future<void> Function(int i, {required Duration limit})? reveal;
 
   final _run = Stopwatch();
   Timer? _showNowTimer;
@@ -151,11 +157,20 @@ class MagicRunCubit extends Cubit<MagicState> {
     for (var i = 0; i < _sources.length; i++) {
       if (_stopped || isClosed) return;
       emit(state.copyWith(current: i, slow: false));
+      final sw = Stopwatch()..start();
       await _one(i);
       if (_stopped || isClosed) return;
       final item = state.items[i];
-      if (!item.dropped) await (reveal?.call(i) ?? Future<void>.value());
+      // B21-2: page 1 always plays (at most ~1 s once done); a later page
+      // only when it was really being worked on.
+      if (!item.dropped && (i == 0 || sw.elapsed >= instant)) {
+        await (reveal?.call(i, limit: i == 0 ? const Duration(milliseconds: 1600) : const Duration(milliseconds: 1000)) ?? Future<void>.value());
+      }
     }
+    if (_stopped || isClosed) return;
+    // Every page in the strip; a moment to see the last one join.
+    emit(state.copyWith(current: _sources.length));
+    await Future<void>.delayed(const Duration(milliseconds: 300));
     await _save();
   }
 

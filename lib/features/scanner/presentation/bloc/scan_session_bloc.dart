@@ -19,6 +19,7 @@ import 'package:flash_dox/features/scanner/domain/entities/scan_mode_rules.dart'
 import 'package:flash_dox/features/scanner/domain/usecases/prepare_pages.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 
 part 'scan_session_event.dart';
@@ -167,6 +168,8 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
   void _enqueue(Capture c) {
     final mode = state.mode;
     final magic = _magicOn;
+    // v1.4 B21-1: low-RAM phones read the page's text after the crops.
+    final orientLater = mode == ScanMode.document && _prepare.orientLater;
     final done = Completer<({ScanPage page, bool blurry})?>();
     _jobs[c.id] = done.future;
     _queue = _queue.then((_) async {
@@ -186,24 +189,59 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
         copySource: false,
         onPrepared: (_, result) => res = result,
         magic: magic,
+        orient: !orientLater,
       );
       debugPrint('[capture] processed in background in ${sw.elapsedMilliseconds} ms');
-      done.complete(r.fold((_) => null, (pages) => (page: pages.single, blurry: _blurry(res))));
-      // Round 11c, B2: its base and first look, in the background.
-      r.fold((_) {}, (pages) {
-        // Round 11h: worker lines say which page they are about.
-        final n = state.captures.indexWhere((x) => x.id == c.id) + 1;
-        PerfLog.notePage(pages.single.id, n, source: 'camera');
-        PerfLog.page(pages.single.id, '-', 'prepared');
-        PerfLog.memory(n, at: 'prepared');
-        unawaited(_warmer.warm(pages.single, mode, ahead: magic));
-      });
-      if (isClosed) return;
-      r.fold(
-        (f) => add(_CaptureProcessed(c.id, null, null, f)),
-        (pages) => add(_CaptureProcessed(c.id, pages.single, res, null)),
-      );
+      if (orientLater && r.isRight()) {
+        final page = r.getOrElse((_) => const []).single;
+        _orientQueue = _orientQueue.then((_) async {
+          await _cropsDone();
+          final n = state.captures.indexWhere((x) => x.id == c.id) + 1;
+          final turned = await _prepare.orientNow(page, perfPage: n);
+          _finishCapture(c, done, Right([turned]), res, mode, magic);
+        });
+        return;
+      }
+      _finishCapture(c, done, r, res, mode, magic);
     });
+  }
+
+  /// v1.4 B21-1: text orientation on low-RAM phones, one page at a time,
+  /// each after the crops queued before it.
+  Future<void> _orientQueue = Future.value();
+
+  /// Waits until no crop is queued.
+  Future<void> _cropsDone() async {
+    while (true) {
+      final q = _queue;
+      await q;
+      if (identical(q, _queue)) return;
+    }
+  }
+
+  void _finishCapture(
+    Capture c,
+    Completer<({ScanPage page, bool blurry})?> done,
+    Either<Failure, List<ScanPage>> r,
+    AutoEditsResult? res,
+    ScanMode mode,
+    bool magic,
+  ) {
+    done.complete(r.fold((_) => null, (pages) => (page: pages.single, blurry: _blurry(res))));
+    // Round 11c, B2: its base and first look, in the background.
+    r.fold((_) {}, (pages) {
+      // Round 11h: worker lines say which page they are about.
+      final n = state.captures.indexWhere((x) => x.id == c.id) + 1;
+      PerfLog.notePage(pages.single.id, n, source: 'camera');
+      PerfLog.page(pages.single.id, '-', 'prepared');
+      PerfLog.memory(n, at: 'prepared');
+      unawaited(_warmer.warm(pages.single, mode, ahead: magic));
+    });
+    if (isClosed) return;
+    r.fold(
+      (f) => add(_CaptureProcessed(c.id, null, null, f)),
+      (pages) => add(_CaptureProcessed(c.id, pages.single, res, null)),
+    );
   }
 
   void _onProcessed(_CaptureProcessed e, Emitter<ScanSessionState> emit) {
@@ -222,7 +260,9 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
       // Round 7, P0-4: blur is never raised here, on the camera, nor for
       // ID / passport. A document page that's partly smeared (2 of 9
       // cells) or clearly unreadable gets a short banner on Adjust edges.
+      // v1.4 B21-4: `[FD-CAM] focus=<locked|tap> sharp=<value> wait_ms=<n>`.
       PerfLog.tagged('CAM', {
+        'focus': list[i].capture?.focus ?? '-',
         'sharp': e.result?.sharpness?.round() ?? '-',
         'blurry': _blurry(e.result),
         'wait_ms': list[i].capture?.waitMs ?? 0,

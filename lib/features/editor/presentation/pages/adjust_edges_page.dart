@@ -203,19 +203,9 @@ class _AdjustView extends StatelessWidget {
                                   ),
                           ),
                         ),
-                        // Round 7, P0-4: a blurry page, once, for 4 s; never
-                        // a dialog.
-                        if (s.currentBlurry)
-                          Positioned(
-                            left: Space.x3,
-                            right: Space.x3,
-                            top: Space.x3,
-                            child: NoticeBanner(
-                              text: l.adjustBlurry,
-                              icon: AppIcons.warning,
-                              actions: [(l.cameraRetake, () => _retake(context))],
-                            ),
-                          ),
+                        // v1.4 B21-4: no "Photo looks blurry · Retake"
+                        // banner (owner's decision): the camera locks its
+                        // focus instead; sharpness is only logged ([FD-CAM]).
                         // P0-1: how the photo was turned. Round 8, P2: debug
                         // builds only, never in a build testers get.
                         if (kDebugMode && page != null && CaptureOrientationLog.lineFor(page.id) != null)

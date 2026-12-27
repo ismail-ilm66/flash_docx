@@ -41,5 +41,12 @@ example and tests. One change, Android only:
     limits CameraX to the first back and front camera
     (`setAvailableCamerasLimiter`); the front one stays for selfies.
 
+- v1.4 B21-4 (focus locked like CamScanner): `focusOnPoint` with
+  `autoCancelDurationInMillis <= 0` (the app always passes 0) also locks
+  auto-exposure (`CONTROL_AE_LOCK` through Camera2 interop) once focus has
+  settled, and every focus call unlocks it first (`flashDoxAeLock`).
+  iOS (`SingleCameraPreview.m`): `AVCaptureFocusModeAutoFocus` (one scan,
+  then locked) and `AVCaptureExposureModeAutoExpose` at the same point.
+
 To update: copy the new version the same way and re-apply the change (search
 for "Flash Dox patch").

@@ -99,6 +99,18 @@ class DeviceProfile {
 
   /// Round 11n, P1-30: the camera permission is already granted (Android;
   /// null where it can't say).
+  /// v1.4 B21-7: the ringer is on (Android `RINGER_MODE_NORMAL`); null
+  /// where the platform can't say.
+  static Future<bool?> ringerNormal() async {
+    try {
+      return await _channel.invokeMethod<bool>('ringerNormal');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   static Future<bool?> cameraGranted() async {
     try {
       return await _channel.invokeMethod<bool>('cameraGranted');

@@ -21,14 +21,12 @@ class PageEditorState extends Equatable {
     this.snaps = const {},
     this.quickPreviews = const {},
     this.quickShapes = const {},
-    bool? applyAll,
     this.filterThumbs = const {},
     Set<String>? blurryPages,
     this.fingers = const {},
     this.fingersUndoPage,
     int? pendingPages,
   }) : pendingPages = pendingPages ?? args.pending.length,
-       applyAll = applyAll ?? args.isNewDocument,
        blurryPages = blurryPages ?? args.blurryPages;
 
   final EditorArgs args;
@@ -50,10 +48,6 @@ class PageEditorState extends Equatable {
   /// The [shapeOf] each [quickPreviews] entry was made for: a placeholder
   /// of an older crop is not the page's shape any more.
   final Map<String, int> quickShapes;
-
-  /// "All N pages": look changes go to every page. On by default for a new
-  /// scan (P1-1); kept across page changes.
-  final bool applyAll;
 
   /// Real 160 px renders of each filter, per page id.
   final Map<String, Map<FilterType, String>> filterThumbs;
@@ -90,9 +84,8 @@ class PageEditorState extends Equatable {
       e.filter == defaultFilter && e.brightness == 0 && e.contrast == 0 && !e.penMarks;
 
   /// Reset is enabled only when something differs from the default.
-  bool get canReset => applyAll
-      ? pages.any((p) => !_isDefault(p.edits))
-      : (current != null && !_isDefault(current!.edits));
+  /// v1.4 B21-6: the current page only (no "All N pages" switch).
+  bool get canReset => current != null && !_isDefault(current!.edits);
 
   /// What page [p] shows on Enhance (never another crop): its look, else a
   /// look of the same crop in another filter. Null until one exists (round
@@ -153,7 +146,6 @@ class PageEditorState extends Equatable {
     Map<String, SnapCandidates>? snaps,
     Map<String, String>? quickPreviews,
     Map<String, int>? quickShapes,
-    bool? applyAll,
     Map<String, Map<FilterType, String>>? filterThumbs,
     Set<String>? blurryPages,
     Map<String, FingerFind?>? fingers,
@@ -174,7 +166,6 @@ class PageEditorState extends Equatable {
       snaps: snaps ?? this.snaps,
       quickPreviews: quickPreviews ?? this.quickPreviews,
       quickShapes: quickShapes ?? this.quickShapes,
-      applyAll: applyAll ?? this.applyAll,
       filterThumbs: filterThumbs ?? this.filterThumbs,
       blurryPages: blurryPages ?? this.blurryPages,
       fingers: fingers ?? this.fingers,
@@ -196,7 +187,6 @@ class PageEditorState extends Equatable {
     snaps,
     quickPreviews,
     quickShapes,
-    applyAll,
     filterThumbs,
     blurryPages,
     fingers,
