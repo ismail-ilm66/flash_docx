@@ -88,11 +88,29 @@ class CaptureNotice extends Equatable {
   List<Object?> get props => [kind, captureId];
 }
 
+/// v1.4 B22-5: the camera's flash. [torch] stays lit (until switched off
+/// or the camera closes) so the preview and every shot get the light.
+enum CameraFlash {
+  off,
+  auto,
+  on,
+  torch;
+
+  /// The flash button's order.
+  CameraFlash get next => CameraFlash.values[(index + 1) % CameraFlash.values.length];
+
+  static CameraFlash saved(String name) => switch (name) {
+    'auto' => CameraFlash.auto,
+    'on' => CameraFlash.on,
+    _ => CameraFlash.off,
+  };
+}
+
 class ScanSessionState extends Equatable {
   const ScanSessionState({
     required this.mode,
     this.captures = const [],
-    this.flashOn = false,
+    this.flash = CameraFlash.off,
     this.status = SessionStatus.capturing,
     this.failure,
     this.result,
@@ -112,7 +130,12 @@ class ScanSessionState extends Equatable {
 
   final ScanMode mode;
   final List<Capture> captures;
-  final bool flashOn;
+
+  /// v1.4 B22-5: Off · Auto · On · Stay on (torch).
+  final CameraFlash flash;
+
+  /// Any light at all (Auto counts: the camera fires it in the dark).
+  bool get flashOn => flash != CameraFlash.off;
   final SessionStatus status;
   final Failure? failure;
 
@@ -164,7 +187,7 @@ class ScanSessionState extends Equatable {
   ScanSessionState copyWith({
     ScanMode? mode,
     List<Capture>? captures,
-    bool? flashOn,
+    CameraFlash? flash,
     SessionStatus? status,
     Failure? failure,
     List<ScanPage>? result,
@@ -179,7 +202,7 @@ class ScanSessionState extends Equatable {
       ScanSessionState(
         mode: mode ?? this.mode,
         captures: captures ?? this.captures,
-        flashOn: flashOn ?? this.flashOn,
+        flash: flash ?? this.flash,
         status: status ?? this.status,
         failure: failure,
         result: result,
@@ -191,5 +214,5 @@ class ScanSessionState extends Equatable {
       );
 
   @override
-  List<Object?> get props => [mode, captures, flashOn, status, failure, result, notice, insertAt, waitingForQueue, pending, magic];
+  List<Object?> get props => [mode, captures, flash, status, failure, result, notice, insertAt, waitingForQueue, pending, magic];
 }

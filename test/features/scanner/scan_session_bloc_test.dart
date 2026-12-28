@@ -292,7 +292,9 @@ void main() {
       ..add(const SessionNoticeDismissed())
       ..add(const SessionFlashToggled());
     await pump();
-    expect(prefs.flashOn, isTrue, reason: 'flash choice persists');
+    // B22-5: Off → Auto (remembered).
+    expect(bloc.state.flash, CameraFlash.auto);
+    expect(prefs.cameraFlash, 'auto', reason: 'flash choice persists');
     bloc.add(SessionCaptured(shot('dark2')));
     await pump();
     expect(bloc.state.notice, isNull);
@@ -379,6 +381,26 @@ void main() {
     expect(card.state.flashOn, isTrue);
     await doc.close();
     await card.close();
+  });
+
+  test('v1.4 B22-5: the flash goes Off → Auto → On → Stay on; the torch is never remembered', () async {
+    final card = ScanSessionBloc(prepare, prefs, previews, FakeDrafts(), _NoWarm(), ScanMode.idCard, null);
+    expect(card.state.flash, CameraFlash.off);
+    final seen = <CameraFlash>[];
+    for (var i = 0; i < 4; i++) {
+      card.add(const SessionFlashToggled());
+      await pump();
+      seen.add(card.state.flash);
+    }
+    expect(seen, [CameraFlash.auto, CameraFlash.on, CameraFlash.torch, CameraFlash.off]);
+    card.add(const SessionFlashSet(CameraFlash.torch));
+    await pump();
+    expect(card.state.flash, CameraFlash.torch);
+    expect(prefs.cameraFlash, 'off', reason: 'the torch is not saved');
+    final next = ScanSessionBloc(prepare, prefs, previews, FakeDrafts(), _NoWarm(), ScanMode.idCard, null);
+    expect(next.state.flash, CameraFlash.off);
+    await card.close();
+    await next.close();
   });
 }
 

@@ -492,6 +492,16 @@ class _DetectTestSheetState extends State<_DetectTestSheet> {
               if (mounted) setState(() {});
             },
           ),
+          // v1.4 B22-4: the camera's originals, to tune Auto on.
+          SwitchListTile(
+            title: Text(l.saveOriginalsSwitch),
+            subtitle: Text(l.saveOriginalsSwitchBody),
+            value: _prefs.saveOriginals,
+            onChanged: (v) async {
+              await _prefs.setSaveOriginals(v);
+              if (mounted) setState(() {});
+            },
+          ),
           // v1.4 B2-2: Flash Magic before Remote Config turns it on.
           SwitchListTile(
             title: Text(l.detectTestMagic),

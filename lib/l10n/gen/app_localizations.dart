@@ -256,6 +256,24 @@ abstract class AppLocalizations {
   /// **'Flash off'**
   String get cameraFlashOff;
 
+  /// No description provided for @cameraFlashAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Flash auto'**
+  String get cameraFlashAuto;
+
+  /// No description provided for @cameraFlashTorch.
+  ///
+  /// In en, this message translates to:
+  /// **'Light stays on'**
+  String get cameraFlashTorch;
+
+  /// No description provided for @cameraTooDark.
+  ///
+  /// In en, this message translates to:
+  /// **'Too dark · tap ⚡ for light'**
+  String get cameraTooDark;
+
   /// No description provided for @cameraGuideFront.
   ///
   /// In en, this message translates to:
@@ -975,6 +993,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Save live frame'**
   String get liveFrameSwitch;
+
+  /// No description provided for @saveOriginalsSwitch.
+  ///
+  /// In en, this message translates to:
+  /// **'Save original photos'**
+  String get saveOriginalsSwitch;
+
+  /// No description provided for @saveOriginalsSwitchBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Every camera photo, exactly as taken, also goes to Pictures/Flash Dox/fd_originals.'**
+  String get saveOriginalsSwitchBody;
 
   /// No description provided for @liveFrameSwitchBody.
   ///
@@ -2589,6 +2619,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Undo'**
   String get cameraUndo;
+
+  /// v1.4 B22-3: a shot failed to be written
+  ///
+  /// In en, this message translates to:
+  /// **'Photo not saved — tap the shutter again'**
+  String get cameraPhotoNotSaved;
 
   /// No description provided for @cameraPageRemoved.
   ///

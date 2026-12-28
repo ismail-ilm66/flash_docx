@@ -114,6 +114,24 @@ data class CameraXState(
         enableAudioRecording,
     )
 
+    /// Flash Dox patch (v1.4 B22-3): CAPTURE_MODE_ZERO_SHUTTER_LAG where the
+    /// camera supports it and the flash is off (CameraX also falls back by
+    /// itself when the flash fires), else CAPTURE_MODE_MINIMIZE_LATENCY.
+    /// Replaces B11-3's CAPTURE_MODE_MAXIMIZE_QUALITY (the slowest mode).
+    @SuppressLint("UnsafeOptInUsageError", "RestrictedApi")
+    private fun flashDoxCaptureMode(selector: CameraSelector): Int {
+        return try {
+            val info = cameraProvider.getCameraInfo(selector)
+            if (info.isZslSupported && flashMode == FlashMode.NONE) {
+                ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG
+            } else {
+                ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
+            }
+        } catch (e: Exception) {
+            ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
+        }
+    }
+
     @SuppressLint("RestrictedApi", "UnsafeOptInUsageError")
     fun updateLifecycle(activity: Activity) {
         val key = sessionKey()
@@ -184,9 +202,9 @@ data class CameraXState(
                 if (currentCaptureMode == CaptureModes.PHOTO) {
                     val imageCapture = ImageCapture.Builder()
 //                .setJpegQuality(100)
-                        // Flash Dox v1.4 B11-3: the full-quality capture
-                        // (no zero-shutter-lag frame from the ring buffer).
-                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                        // Flash Dox v1.4 B22-3: the fastest capture (zero
+                        // shutter lag where the camera has it, flash off).
+                        .setCaptureMode(flashDoxCaptureMode(cameraSelector))
                         .apply {
                             // Flash Dox patch: the photo size set from Dart.
                             val photoSelector = photoResolutionSelector()
@@ -264,9 +282,9 @@ data class CameraXState(
             if (currentCaptureMode == CaptureModes.PHOTO) {
                 val imageCapture = ImageCapture.Builder()
 //                .setJpegQuality(100)
-                        // Flash Dox v1.4 B11-3: the full-quality capture
-                        // (no zero-shutter-lag frame from the ring buffer).
-                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                        // Flash Dox v1.4 B22-3: the fastest capture (zero
+                        // shutter lag where the camera has it, flash off).
+                        .setCaptureMode(flashDoxCaptureMode(cameraSelector))
                     .apply {
                         // Flash Dox patch: the photo size set from Dart (it was
                         // commented out, so photos were always the largest).

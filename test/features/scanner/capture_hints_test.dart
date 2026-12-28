@@ -11,7 +11,7 @@ void main() {
     const bright = Capture('b', 'b.jpg', brightness: 140);
     expect(const ScanSessionState(mode: ScanMode.document, captures: [dark]).lowLight, isTrue);
     expect(const ScanSessionState(mode: ScanMode.document, captures: [dark, bright]).lowLight, isFalse);
-    expect(const ScanSessionState(mode: ScanMode.document, captures: [dark], flashOn: true).lowLight, isFalse);
+    expect(const ScanSessionState(mode: ScanMode.document, captures: [dark], flash: CameraFlash.on).lowLight, isFalse);
     expect(const ScanSessionState(mode: ScanMode.document).lowLight, isFalse, reason: 'no shot yet');
   });
 

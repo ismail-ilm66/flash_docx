@@ -34,6 +34,9 @@
   "cameraTitle": "Scan",
   "cameraFlashOn": "Flash on",
   "cameraFlashOff": "Flash off",
+  "cameraFlashAuto": "Flash auto",
+  "cameraFlashTorch": "Light stays on",
+  "cameraTooDark": "Too dark · tap ⚡ for light",
   "cameraGuideFront": "Front side",
   "cameraGuideBack": "Back side",
   "cameraGuidePassport": "Passport data page",
@@ -190,6 +193,8 @@
   "detectTestBody": "Each import or scan saves the photo and the corners found to Pictures/Flash Dox/Test, and the detection line to Download/Flash Dox/Test. These are often private papers: turn it off when you are done.",
   "detectTestSwitch": "Save detection test files",
   "liveFrameSwitch": "Save live frame",
+  "saveOriginalsSwitch": "Save original photos",
+  "saveOriginalsSwitchBody": "Every camera photo, exactly as taken, also goes to Pictures/Flash Dox/fd_originals.",
   "liveFrameSwitchBody": "While the camera is open, saves what the page outline sees (one picture every 2 s, up to 5) to Pictures/Flash Dox/fd_train.",
   "shareWatchVideo": "Video",
   "printTitle": "Print layout",
@@ -776,6 +781,10 @@
   "cameraAutoCrop": "Auto crop",
   "cameraAutoCropHint": "Off: Adjust edges starts with the whole photo",
   "cameraUndo": "Undo",
+  "cameraPhotoNotSaved": "Photo not saved — tap the shutter again",
+  "@cameraPhotoNotSaved": {
+    "description": "v1.4 B22-3: a shot failed to be written"
+  },
   "cameraPageRemoved": "Page {number} removed",
   "@cameraPageRemoved": {
     "placeholders": {

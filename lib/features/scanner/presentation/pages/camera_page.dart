@@ -201,8 +201,6 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   StreamSubscription<GyroscopeEvent>? _gyro;
   bool _moving = false;
 
-  /// B11-3: the shutter is waiting for a steady phone.
-  bool _steadying = false;
 
   // ---- round 11 (section G) ----
   final PrefsService _prefs = getIt<PrefsService>();
@@ -326,14 +324,16 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
           onError: (Object _) {}, // no gyroscope: no hint
           cancelOnError: true,
         );
-    // v1.4 B21-4: no periodic refocus. Focus is set once and locked
-    // ([_focusOnce]) and moves only with a tap.
+    // v1.4 B21-4 / B22-2: no periodic refocus. Focus is set once and held
+    // ([_focusOnce]); a tap moves it, and a big move of the phone followed
+    // by a steady moment refocuses once ([_maybeRefocus]).
     // P1-5: the tilt guide (angle between the screen and the floor).
     _accel = accelerometerEventStream(samplingPeriod: SensorInterval.uiInterval)
         .listen(
           (e) {
             final g = math.sqrt(e.x * e.x + e.y * e.y + e.z * e.z);
             if (g < 1) return;
+            _onGravity(e.x / g, e.y / g, e.z / g);
             final tilt =
                 math.acos((e.z.abs() / g).clamp(0.0, 1.0)) * 180 / math.pi;
             // Redraw only when it matters (the 20° line, the 8° green dot).
@@ -379,7 +379,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// (from Document the pages simply stay).
   Future<void> _onMagicMode() async {
     final bloc = context.read<ScanSessionBloc>();
-    if (_capturing || _countdown != null) return;
+    if (_countdown != null) return;
+    await _shotsSettled();
+    if (!mounted) return;
     if (bloc.state.magic && bloc.state.mode == ScanMode.document && !_photo) return;
     if (_photo || bloc.state.mode != ScanMode.document) {
       await _onMode(ScanMode.document);
@@ -393,7 +395,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   Future<void> _onModeEntry(ScanMode m) async {
     final bloc = context.read<ScanSessionBloc>();
     if (m == ScanMode.document && bloc.state.magic) {
-      if (_capturing || _countdown != null) return;
+      if (_countdown != null) return;
+    await _shotsSettled();
+    if (!mounted) return;
       if (_photo || bloc.state.mode != ScanMode.document) await _onMode(m);
       if (!mounted || _photo || bloc.state.mode != ScanMode.document) return;
       bloc.add(const SessionMagicSet(on: false, remember: true));
@@ -494,11 +498,13 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       // yuv_420_888toNv21), so their stride is the width; the planes'
       // bytesPerRow is the camera's own (padded) luma plane.
       nv21: (f) {
+        _measureDark(f.bytes, f.width, f.height, f.width, nv21: true);
         _logFrame(img, f.bytes.length, f.width, f.planes.length, f.planes.isEmpty ? null : f.planes.first.bytesPerRow, rotation);
         live.offerFrame(f.bytes, w: f.width, h: f.height, stride: f.width, nv21: true, rotation: rotation, savePng: save);
       },
       bgra8888: (f) {
         final stride = f.planes.isEmpty ? f.width * 4 : f.planes.first.bytesPerRow;
+        _measureDark(f.bytes, f.width, f.height, stride, nv21: false);
         _logFrame(img, f.bytes.length, stride, f.planes.length, stride, rotation);
         live.offerFrame(f.bytes, w: f.width, h: f.height, stride: stride, nv21: false, rotation: rotation, savePng: save);
       },
@@ -624,6 +630,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       _autoProgress = auto ? s.progress : 0;
       _outlineSteady = s.progress;
     });
+    _onOutlineSize(_outline);
     if (auto && s.capture && !_capturing) {
       tracker.shot();
       unawaited(_capture(auto: true));
@@ -662,16 +669,106 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// A newer focus (another open, a mode switch, a tap) wins.
   int _focusGen = 0;
 
-  /// How the focus was last set, for `[FD-CAM]`: `locked` or `tap`.
+  /// How the focus was last set, for `[FD-CAM]`: `locked`, `tap` or
+  /// `refocus_move` (B22-2).
   String _focusMode = 'locked';
 
-  /// Focus, exposure and white balance on [photo] (fractions of the portrait
-  /// photo), then locked: no auto-cancel, so the camera never goes back to
-  /// continuous autofocus by itself (B21-4). The patched camerawesome also
-  /// locks exposure once focus has settled (FLASHDOX_PATCH.md).
+  // ---- v1.4 B22-2: a new page at another height gets focused ----
+
+  /// The phone's direction (unit gravity) now, and when focus was set.
+  (double, double, double)? _gravity;
+  (double, double, double)? _focusGravity;
+
+  /// The live outline's size (share of the photo) when focus was set; the
+  /// first outline after it when there was none.
+  double? _focusOutlineArea;
+
+  /// The phone moved a lot since the focus: refocus once it settles.
+  bool _bigMove = false;
+
+  /// Accelerometer steadiness (works without a gyroscope): the direction
+  /// stayed within 3° of [_settleRef] since [_settleSince].
+  (double, double, double)? _settleRef;
+  DateTime _settleSince = DateTime.now();
+
+  static const _bigMoveDeg = 25.0;
+  static const _outlineChange = 0.20;
+  static const _settle = Duration(milliseconds: 300);
+
+  static double _angleDeg((double, double, double) a, (double, double, double) b) {
+    final dot = (a.$1 * b.$1 + a.$2 * b.$2 + a.$3 * b.$3).clamp(-1.0, 1.0);
+    return math.acos(dot) * 180 / math.pi;
+  }
+
+  void _onGravity(double x, double y, double z) {
+    final now = (x, y, z);
+    _gravity = now;
+    final ref = _settleRef;
+    if (ref == null || _angleDeg(ref, now) > 3) {
+      _settleRef = now;
+      _settleSince = DateTime.now();
+    }
+    final at = _focusGravity;
+    if (at == null) {
+      if (_cam != null && _focusOutlineArea != null) _focusGravity = now;
+    } else if (!_bigMove && _angleDeg(at, now) > _bigMoveDeg) {
+      _bigMove = true;
+    }
+    _maybeRefocus();
+  }
+
+  void _onOutlineSize(Quad? q) {
+    if (q == null) return;
+    final area = q.area;
+    final at = _focusOutlineArea;
+    if (at == null || at <= 0) {
+      _focusOutlineArea = area;
+      return;
+    }
+    final change = (area - at).abs() / at;
+    if (!_bigMove && change > _outlineChange) _bigMove = true;
+    _maybeRefocus();
+  }
+
+  /// After a big move, once the phone has been steady ~300 ms: one focus on
+  /// the page centre, then held again. A shaking hand never gets here.
+  void _maybeRefocus() {
+    if (!_bigMove || _cam == null || _capturing || _photo) return;
+    final now = DateTime.now();
+    if (now.difference(_settleSince) < _settle) return;
+    final gyro = _motion.steadyFor(now);
+    if (gyro != null && gyro < _settle) return;
+    _bigMove = false;
+    _focusGen++;
+    _focusMode = 'refocus_move';
+    PerfLog.tagged('CAM', {'focus': 'refocus_move'});
+    unawaited(_focusAt(_pageFocusPoint()));
+  }
+
+  /// The page's centre in photo coordinates: the live outline, else the
+  /// ID / passport frame, else the middle.
+  Offset _pageFocusPoint() {
+    final q = _outline;
+    if (q != null) {
+      final pts = q.points;
+      return Offset(
+        pts.map((p) => p.x).reduce((a, b) => a + b) / 4,
+        pts.map((p) => p.y).reduce((a, b) => a + b) / 4,
+      );
+    }
+    return _cardFocusPoint() ?? const Offset(0.5, 0.5);
+  }
+
+  /// Focus on [photo] (fractions of the portrait photo), held there: no
+  /// auto-cancel, so the lens doesn't hunt by itself (B21-4). Exposure and
+  /// white balance are metered there but stay continuous (B22-1). The new
+  /// position and outline size are where the next big move counts from.
   Future<void> _focusAt(Offset photo) async {
     final cam = _cam;
     if (cam == null) return;
+    _focusGravity = _gravity;
+    _focusOutlineArea = _outline?.area;
+    _bigMove = false;
     const w = 1000.0;
     final h = w / _photoAspect;
     final size = awp.PreviewSize(width: w, height: h);
@@ -834,7 +931,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
           _cameraMode = null;
           if (!mounted) return;
           final session = context.read<ScanSessionBloc>().state;
-          await _applyFlash(session.flashOn);
+          await _applyFlash(session.flash);
           await _applyModeCamera(session.mode);
           await _startOutline();
           _armWatchdog();
@@ -876,7 +973,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
 
   /// P1-3.1: reopen the camera on the other lens.
   Future<void> _flip() async {
-    if (_capturing || _countdown != null) return;
+    if (_countdown != null) return;
+    await _shotsSettled();
+    if (!mounted) return;
     await _stopOutline();
     _front = !_front;
     if (mounted) await _openCamera();
@@ -996,14 +1095,61 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _applyFlash(bool on) async {
+  /// v1.4 B22-5: Off · Auto · On · Stay on (camerawesome's `always` is
+  /// the torch). Closing the camera turns the torch off with it.
+  Future<void> _applyFlash(CameraFlash f) async {
     final cam = _cam;
     if (cam == null) return;
     try {
-      await cam.sensorConfig.setFlashMode(
-        on ? aw.FlashMode.on : aw.FlashMode.none,
-      );
+      await cam.sensorConfig.setFlashMode(switch (f) {
+        CameraFlash.off => aw.FlashMode.none,
+        CameraFlash.auto => aw.FlashMode.auto,
+        CameraFlash.on => aw.FlashMode.on,
+        CameraFlash.torch => aw.FlashMode.always,
+      });
     } catch (_) {}
+  }
+
+  // ---- v1.4 B22-5: "Too dark · tap ⚡ for light" ----
+
+  /// When the page area's brightness first went under [_darkLuma] (null:
+  /// it's bright enough).
+  DateTime? _darkSince;
+  bool _tooDark = false;
+  static const _darkLuma = 70;
+
+  /// The live frame's brightness in the middle 60 % (where the page is),
+  /// every 4th pixel of the luma plane (NV21) or of the colours (BGRA).
+  void _measureDark(Uint8List bytes, int w, int h, int stride, {required bool nv21}) {
+    var sum = 0;
+    var n = 0;
+    for (var y = (h * 0.2).toInt(); y < h * 0.8; y += 4) {
+      for (var x = (w * 0.2).toInt(); x < w * 0.8; x += 4) {
+        if (nv21) {
+          final i = y * stride + x;
+          if (i >= bytes.length) continue;
+          sum += bytes[i];
+        } else {
+          final i = y * stride + x * 4;
+          if (i + 2 >= bytes.length) continue;
+          sum += (bytes[i] + bytes[i + 1] + bytes[i + 2]) ~/ 3;
+        }
+        n++;
+      }
+    }
+    if (n == 0) return;
+    final luma = sum / n;
+    final now = DateTime.now();
+    if (luma < _darkLuma) {
+      _darkSince ??= now;
+    } else {
+      _darkSince = null;
+    }
+    final dark = _darkSince != null && now.difference(_darkSince!) >= const Duration(seconds: 1);
+    if (dark != _tooDark && mounted) {
+      setState(() => _tooDark = dark);
+      if (dark) PerfLog.tagged('CAM', {'too_dark': luma.round()});
+    }
   }
 
   @override
@@ -1061,12 +1207,15 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// sound, vibration, then "Hold still…" until the file is saved, then the
   /// page flies to the stack. Everything else runs in the session's
   /// background queue (P0-C).
-  Future<void> _capture({bool auto = false}) async {
-    if (!auto) _tracker?.shot();
+  Future<void> _capture({bool auto = false, bool queued = false}) async {
+    if (!auto && !queued) _tracker?.shot();
     // P0-17: the shutter is never blocked: a tap during a shot is taken
-    // right after it.
+    // right after it. B22-3: its sound and haptic play on the tap.
     if (_capturing) {
-      if (!auto) _queuedShots++;
+      if (!auto) {
+        _queuedShots++;
+        _captureFeedback();
+      }
       return;
     }
     final cam = _cam;
@@ -1075,6 +1224,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         _capturing ||
         _storage == StorageLevel.critical ||
         !bloc.state.canCapture) {
+      _queuedShots = 0;
+      _completeShots();
       return;
     }
     final total = Stopwatch()..start();
@@ -1087,13 +1238,10 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       PerfLog.runStart('${bloc.state.mode.name} scan');
     }
     final shotPage = bloc.state.count + 1;
+    // v1.4 B22-3: tap = shot now; nothing is awaited before takePhoto().
     setState(() => _capturing = true);
-    final waited = await _steadyAndFocused();
-    if (!mounted || _leaving) {
-      if (mounted) setState(() => _capturing = false);
-      return;
-    }
-    _captureFeedback();
+    if (_shotsDone == null || _shotsDone!.isCompleted) _shotsDone = Completer<void>();
+    if (!queued) _captureFeedback();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       debugPrint(
         '[perf] shutter tap → flash on screen ${total.elapsedMilliseconds} ms',
@@ -1118,7 +1266,6 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         // the full detector.
         liveLocked: _outline != null &&
             (_outlineSteady >= 0.25 || DateTime.now().difference(_lastPage) <= const Duration(milliseconds: 500)),
-        waitMs: waited.inMilliseconds,
         focus: _focusMode,
       );
       // Round 11c, B2: the live outline at the shutter, the page's corners
@@ -1134,6 +1281,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         page: bloc.state.count + 1,
         output: '${(File(shot).lengthSync() / 1024).round()} KB',
       );
+      // B22-4 (internal): a copy of the untouched photo for tuning Auto.
+      if (_prefs.saveOriginals) await _keepOriginal(shot);
       if (!mounted) return;
       // The guide frame in photo coordinates: searched first, and the
       // fallback crop if detection finds nothing (ID / passport only).
@@ -1162,33 +1311,69 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       }
     } catch (e) {
       debugPrint('[capture] failed: $e');
-      if (mounted) context.showSnack(context.l10n.errorImage, error: true);
+      PerfLog.tagged('CAM', {'shot': 'failed', 'page': shotPage});
+      // B22-3: never silent.
+      if (mounted) context.showSnack(context.l10n.cameraPhotoNotSaved, error: true);
     } finally {
-      if (mounted) {
-        setState(() => _capturing = false);
-        // A tap that came while this photo was being taken.
-        if (_queuedShots > 0 && !_leaving) {
-          _queuedShots--;
-          unawaited(_capture());
-        }
+      if (mounted) setState(() => _capturing = false);
+      // A tap that came while this photo was being taken.
+      if (mounted && _queuedShots > 0 && !_leaving) {
+        _queuedShots--;
+        unawaited(_capture(queued: true));
+      } else {
+        _queuedShots = 0;
+        _completeShots();
       }
     }
   }
 
-  /// v1.4 B11-3 / B21-4: before the shot, a moving phone waits until it is
-  /// steady (150 ms, at most 0.6 s) under "Hold still…". Never a new focus
-  /// here: the photo is taken with the locked focus.
-  Future<Duration> _steadyAndFocused() async {
-    final moving = (_motion.steadyFor(DateTime.now()) ?? MotionMonitor.steadyNeed) < MotionMonitor.steadyNeed;
-    if (!moving) return Duration.zero;
-    final wait = Stopwatch()..start();
-    setState(() => _steadying = true);
+  /// "Save original photos": copied before ingest moves or turns the file,
+  /// then saved to Pictures/Flash Dox/fd_originals in the background.
+  Future<void> _keepOriginal(String shot) async {
     try {
-      await _motion.untilSteady();
-    } finally {
-      if (mounted) setState(() => _steadying = false);
+      final copy = await File(shot).copy('${getIt<FileStore>().captureTemp.path}/fd_original_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      unawaited(
+        getIt<SaveService>().saveTestFiles([copy], sub: 'fd_originals').whenComplete(() {
+          try {
+            copy.deleteSync();
+          } catch (_) {}
+        }),
+      );
+    } catch (e) {
+      debugPrint('[capture] original copy: $e');
     }
-    return wait.elapsed;
+  }
+
+  // ---- v1.4 B22-3c: no photo is ever lost ----
+
+  /// Completes when the shot being taken and every tap queued behind it
+  /// are done (saved or failed).
+  Completer<void>? _shotsDone;
+
+  /// Next is waiting for the shots: a small spinner on it.
+  bool _finishing = false;
+
+  void _completeShots() {
+    final c = _shotsDone;
+    if (c != null && !c.isCompleted) c.complete();
+  }
+
+  /// Before Next, Back, a mode switch, flip or HD: every shot in flight
+  /// and queued is saved first (at most 3 s).
+  /// B22-3: Next was tapped and is waiting for the shots in flight.
+  bool _nextTapped = false;
+
+  Future<void> _shotsSettled() async {
+    final c = _shotsDone;
+    if (c == null || c.isCompleted) return;
+    final sw = Stopwatch()..start();
+    if (mounted) setState(() => _finishing = true);
+    try {
+      await c.future.timeout(const Duration(seconds: 3), onTimeout: () {});
+    } finally {
+      if (mounted) setState(() => _finishing = false);
+      PerfLog.tagged('CAM', {'shots_wait_ms': sw.elapsedMilliseconds});
+    }
   }
 
   /// One photo to a new file; a phone that can't take one while the
@@ -1366,7 +1551,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
 
   /// P1-9: HD on / off reopens the camera at the other resolution.
   Future<void> _setHd(bool on) async {
-    if (on == _hd || _capturing) return;
+    if (on == _hd) return;
+    await _shotsSettled();
+    if (!mounted) return;
     // Round 11b, P0-20: once, on a phone with 4 GB or less.
     final ram = getIt<DeviceProfile>().totalBytes;
     if (on &&
@@ -1418,7 +1605,10 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// flashed and a second camera went black).
   Future<void> _onMode(ScanMode m) async {
     final bloc = context.read<ScanSessionBloc>();
-    if (_capturing || _countdown != null) return;
+    if (_countdown != null) return;
+    // B22-3: a shot being saved is kept in the mode it was taken in.
+    await _shotsSettled();
+    if (!mounted) return;
     if (m == (_photo ? ScanMode.photo : bloc.state.mode)) return;
     // Round 11d, P0-26: never lose the pages taken so far.
     if (!await _settlePages() || !mounted) return;
@@ -1698,13 +1888,13 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     final l = context.l10n;
     return BlocConsumer<ScanSessionBloc, ScanSessionState>(
       listenWhen: (a, b) =>
-          a.status != b.status || a.flashOn != b.flashOn || a.mode != b.mode,
+          a.status != b.status || a.flash != b.flash || a.mode != b.mode,
       listener: (context, s) {
         if (s.status == SessionStatus.ready) unawaited(_onReady(context, s));
         if (s.status == SessionStatus.failed) {
           context.showSnack(failureMessage(context, s.failure), error: true);
         }
-        unawaited(_applyFlash(s.flashOn));
+        unawaited(_applyFlash(s.flash));
         unawaited(_applyModeCamera(s.mode));
       },
       builder: (context, s) {
@@ -1721,9 +1911,11 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
             : s.count == 0
             ? modeName
             : '$modeName · ${l.pagesCount(s.count)}';
+        // B22-3: also while a shot is still being saved (it isn't counted
+        // until its file exists), so Back waits for it.
         final guard =
             !widget.args.retake &&
-            s.count > 0 &&
+            (s.count > 0 || _capturing || _queuedShots > 0) &&
             s.status != SessionStatus.ready;
         return DiscardScanGuard(
           guard: guard,
@@ -1734,7 +1926,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
           },
           onBack: () async {
             final router = GoRouter.of(context);
-            if (!await _settlePages() || !mounted) return;
+            await _shotsSettled();
+            if (!mounted || !await _settlePages() || !mounted) return;
             await _shutDown();
             router.pop();
           },
@@ -1748,7 +1941,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                   rules: s.rules,
                   title: title,
                   guide: _statusLine(l, s),
-                  flashOn: s.flashOn,
+                  flash: s.flash,
                   captureCount: s.count,
                   // The cropped page once processed (P0-3); a placeholder before.
                   lastCapturePath: s.captures.lastOrNull?.thumb,
@@ -1761,7 +1954,11 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                   capturing:
                       s.status == SessionStatus.preparing ||
                       _storage == StorageLevel.critical,
-                  onClose: () => Navigator.of(context).maybePop(),
+                  onClose: () async {
+                    final nav = Navigator.of(context);
+                    await _shotsSettled();
+                    if (mounted) await nav.maybePop();
+                  },
                   onFlash: () => context.read<ScanSessionBloc>().add(
                     const SessionFlashToggled(),
                   ),
@@ -1780,7 +1977,20 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                     // P0-15.6: the camera and the live outline stop at once;
                     // round 11i, P1-22: released before Adjust edges opens.
                     final bloc = context.read<ScanSessionBloc>();
+                    // B22-3: one Next at a time (a second tap in the same
+                    // frame would otherwise finish twice).
+                    if (_nextTapped) return;
+                    _nextTapped = true;
+                    // B22-3: the shots still being saved come along.
+                    await _shotsSettled();
+                    if (!mounted) return;
+                    // Every shot failed (its snackbar said so): stay.
+                    if (!bloc.state.canFinish) {
+                      _nextTapped = false;
+                      return;
+                    }
                     await _shutDown();
+                    _nextTapped = false;
                     bloc.add(SessionFinished(waitAll: widget.args.returnPages));
                   },
                   onRemoveLast: s.count == 0 ? null : _undo,
@@ -1800,11 +2010,16 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                       ? _autoProgress
                       : 0,
                   preparing: s.status == SessionStatus.preparing,
-                  saving: _steadying,
+                  shooting: _capturing && !_photo && !widget.args.retake,
+                  finishing: _finishing,
                   onSwipe: _showModes ? _onSwipe : null,
                   magic: s.magic && _magicShown(s),
                   onMagic: _magicAllowed ? () => unawaited(_onMagicMode()) : null,
                   magicTip: _magicTip,
+                  // B22-5: the torch gives the light; no extra wait.
+                  onTooDark: _tooDark && !_photo && s.flash != CameraFlash.torch
+                      ? () => context.read<ScanSessionBloc>().add(const SessionFlashSet(CameraFlash.torch))
+                      : null,
                   focusPoint: _focusPoint,
                   flashTick: _flashTick,
                   onPreviewTap: _onPreviewTap,

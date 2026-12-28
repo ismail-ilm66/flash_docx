@@ -1,6 +1,7 @@
 import 'package:flash_dox/app/theme/app_theme.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/scanner/domain/entities/scan_mode_rules.dart';
+import 'package:flash_dox/features/scanner/presentation/bloc/scan_session_bloc.dart' show CameraFlash;
 import 'package:flash_dox/features/scanner/presentation/widgets/camera_overlay.dart';
 import 'package:flash_dox/l10n/gen/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -27,7 +28,6 @@ void main() {
             rules: ScanModeRules.of(ScanMode.document),
             title: 'Document',
             guide: 'Hold the phone flat over the page',
-            flashOn: false,
             captureCount: 0,
             canFinish: false,
             showModes: true,
@@ -81,7 +81,6 @@ void main() {
             rules: ScanModeRules.of(ScanMode.document),
             title: 'Document · 3 pages',
             guide: null,
-            flashOn: false,
             captureCount: 3,
             canFinish: true,
             showModes: true,
@@ -142,7 +141,6 @@ void main() {
             rules: ScanModeRules.of(ScanMode.document),
             title: 'Document',
             guide: null,
-            flashOn: false,
             captureCount: 0,
             canFinish: false,
             showModes: true,
@@ -183,5 +181,70 @@ void main() {
     await tester.tap(find.text('Document').last);
     await tester.pumpAndSettle();
     expect(picked, [ScanMode.document]);
+  });
+
+  testWidgets('v1.4 B22-5: "Too dark · tap ⚡ for light" turns the light on; the flash shows each state; B22-3: Next works while a photo saves', (tester) async {
+    tester.view
+      ..physicalSize = const Size(360, 780)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var light = 0;
+    var finished = 0;
+    Future<void> show({required CameraFlash flash, VoidCallback? dark, bool shooting = false, bool finishing = false}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: CameraOverlay(
+              preview: const ColoredBox(color: Colors.black),
+              rules: ScanModeRules.of(ScanMode.document),
+              title: 'Document',
+              guide: 'Hold the phone flat over the page',
+              captureCount: 0,
+              canFinish: false,
+              showModes: true,
+              capturing: false,
+              ready: true,
+              flash: flash,
+              onTooDark: dark,
+              shooting: shooting,
+              finishing: finishing,
+              onClose: () {},
+              onFlash: () {},
+              onMode: (_) {},
+              onShutter: () {},
+              onFinish: () => finished++,
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    await show(flash: CameraFlash.off);
+    expect(find.byKey(const Key('too-dark')), findsNothing);
+    expect(find.bySemanticsLabel('Flash off'), findsOneWidget);
+
+    await show(flash: CameraFlash.off, dark: () => light++);
+    expect(find.text('Too dark · tap ⚡ for light'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('too-dark')));
+    expect(light, 1);
+
+    await show(flash: CameraFlash.auto);
+    expect(find.bySemanticsLabel('Flash auto'), findsOneWidget);
+    await show(flash: CameraFlash.torch);
+    expect(find.bySemanticsLabel('Light stays on'), findsOneWidget);
+
+    // The first photo is still being written: the ring shows, Next waits for it.
+    await show(flash: CameraFlash.off, shooting: true);
+    expect(find.byKey(const Key('shot-saving')), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    expect(finished, 1);
+    await show(flash: CameraFlash.off, shooting: true, finishing: true);
+    expect(find.text('Done'), findsNothing, reason: 'a small spinner while it waits');
+    await tester.tap(find.byKey(const Key('shot-saving')), warnIfMissed: false);
+    expect(finished, 1, reason: 'one Next only while it waits');
   });
 }

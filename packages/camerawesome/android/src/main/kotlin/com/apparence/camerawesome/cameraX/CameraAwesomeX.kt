@@ -700,52 +700,24 @@ class CameraAwesomeX : CameraInterface, FlutterPlugin, ActivityAware {
         try {
             val camera = cameraState.concurrentCamera?.cameras?.firstOrNull()
                 ?: cameraState.previewCamera!!
-            // Flash Dox patch (v1.4 B21-4): a locked focus (no auto-cancel)
-            // locks exposure too once it has settled, so the brightness
-            // doesn't pump while the user moves; the next focus call
-            // unlocks it first so it meters again.
-            val lock = autoCancelDurationInMillis <= 0
-            flashDoxAeLock(camera, false)
-            val result = camera.cameraControl.startFocusAndMetering(
+            // Flash Dox patch (v1.4 B22-1): focus may stay put (no
+            // auto-cancel), but exposure and white balance are only metered
+            // at the point and stay continuous; B21-4's AE lock is removed
+            // (pages after the first came out dark and yellow).
+            camera.cameraControl.startFocusAndMetering(
                 FocusMeteringAction.Builder(
                     autoFocusPoint,
                     FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB
                 ).apply {
-                    if (lock) {
+                    if (autoCancelDurationInMillis <= 0) {
                         disableAutoCancel()
                     } else {
                         setAutoCancelDuration(autoCancelDurationInMillis, TimeUnit.MILLISECONDS)
                     }
                 }.build()
             )
-            if (lock) {
-                val context = activity ?: return
-                result.addListener({
-                    try {
-                        result.get()
-                        flashDoxAeLock(camera, true)
-                    } catch (e: Exception) {
-                        // Cancelled by a newer focus, or the camera closed.
-                    }
-                }, ContextCompat.getMainExecutor(context))
-            }
         } catch (e: CameraInfoUnavailableException) {
             throw e
-        }
-    }
-
-    /// Flash Dox patch (v1.4 B21-4): auto-exposure lock through Camera2
-    /// interop; ignored where the camera doesn't support it.
-    @SuppressLint("UnsafeOptInUsageError")
-    private fun flashDoxAeLock(camera: androidx.camera.core.Camera, on: Boolean) {
-        try {
-            androidx.camera.camera2.interop.Camera2CameraControl.from(camera.cameraControl).addCaptureRequestOptions(
-                androidx.camera.camera2.interop.CaptureRequestOptions.Builder()
-                    .setCaptureRequestOption(android.hardware.camera2.CaptureRequest.CONTROL_AE_LOCK, on)
-                    .build()
-            )
-        } catch (e: Exception) {
-            Log.w("CameraAwesome", "AE lock: $e")
         }
     }
 

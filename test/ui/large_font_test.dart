@@ -1203,7 +1203,6 @@ void main() {
             onTimer: hint == CameraHint.passportPhoto ? () {} : null,
             timerOn: hint == CameraHint.passportPhoto,
             countdown: hint == CameraHint.passportPhoto ? 3 : null,
-            flashOn: false,
             captureCount: 2,
             canFinish: true,
             showModes: true,

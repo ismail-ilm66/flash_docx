@@ -195,7 +195,6 @@ void main() {
             rules: ScanModeRules.of(ScanMode.document),
             title: 'Document · 3 pages',
             guide: null,
-            flashOn: false,
             captureCount: 3,
             canFinish: true,
             showModes: true,

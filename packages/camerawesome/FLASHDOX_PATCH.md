@@ -41,12 +41,20 @@ example and tests. One change, Android only:
     limits CameraX to the first back and front camera
     (`setAvailableCamerasLimiter`); the front one stays for selfies.
 
-- v1.4 B21-4 (focus locked like CamScanner): `focusOnPoint` with
-  `autoCancelDurationInMillis <= 0` (the app always passes 0) also locks
-  auto-exposure (`CONTROL_AE_LOCK` through Camera2 interop) once focus has
-  settled, and every focus call unlocks it first (`flashDoxAeLock`).
+- v1.4 B21-4 / B22-1 (focus held like CamScanner): `focusOnPoint` with
+  `autoCancelDurationInMillis <= 0` (the app always passes 0) keeps the
+  focus where it was set; exposure and white balance are metered at the
+  point but stay continuous. B21-4 also locked auto-exposure
+  (`CONTROL_AE_LOCK`, `flashDoxAeLock`); B22-1 removed that (later pages
+  came out dark and yellow in a dim room). There is no AWB lock.
   iOS (`SingleCameraPreview.m`): `AVCaptureFocusModeAutoFocus` (one scan,
-  then locked) and `AVCaptureExposureModeAutoExpose` at the same point.
+  then held) and `AVCaptureExposureModeContinuousAutoExposure` at the point.
+
+- v1.4 B22-3 (instant shutter): both `ImageCapture.Builder()` places in
+  `CameraXState.kt` use `flashDoxCaptureMode()`:
+  `CAPTURE_MODE_ZERO_SHUTTER_LAG` where `isZslSupported` and the flash is
+  off, else `CAPTURE_MODE_MINIMIZE_LATENCY` (B11-3 had
+  `CAPTURE_MODE_MAXIMIZE_QUALITY`).
 
 To update: copy the new version the same way and re-apply the change (search
 for "Flash Dox patch").

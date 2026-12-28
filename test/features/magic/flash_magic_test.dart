@@ -308,6 +308,29 @@ void main() {
       await c.close();
     });
 
+    test('B22-6: a finger is removed by itself; a hand across the page gets the yellow dot instead', () async {
+      final dir = Directory.systemTemp.createTempSync('magic_fingers');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final mask = File('${dir.path}/mask.png')..writeAsBytesSync([1]);
+      List<Pt> box(double x, double y, double w, double h) => [Pt(x, y), Pt(x + w, y), Pt(x + w, y + h), Pt(x, y + h)];
+      when(() => finisher.fingersOf(any(that: isA<ScanPage>().having((pg) => pg.id, 'id', 'a')), card: any(named: 'card')))
+          .thenReturn((mask: mask.path, outline: [box(0, 0.8, 0.1, 0.2)]));
+      when(() => finisher.fingersOf(any(that: isA<ScanPage>().having((pg) => pg.id, 'id', 'b')), card: any(named: 'card')))
+          .thenReturn((mask: mask.path, outline: [box(0, 0.3, 0.5, 0.4)]));
+      when(() => finisher.fingersOf(any(that: isA<ScanPage>().having((pg) => pg.id, 'id', 'c')), card: any(named: 'card')))
+          .thenReturn((mask: mask.path, outline: const <List<Pt>>[]));
+      when(() => files.keepFingerMask(any(), any())).thenAnswer((inv) async => '/kept_${inv.positionalArguments.first}.png');
+      final c = cubit(MagicArgs(pages: [_page('a', 0), _page('b', 1), _page('c', 2)], pending: const [], mode: ScanMode.document));
+      await c.start();
+      expect([for (final pg in saved) pg.edits.fingersRemoved], [true, false, false]);
+      expect(saved.first.edits.fingerMaskPath, '/kept_a.png');
+      expect([for (final pg in saved) pg.needsCheck], [false, true, false]);
+      // The finished image is made without the finger.
+      verify(() => finisher.finish(any(that: isA<ScanPage>().having((pg) => pg.edits.fingersRemoved, 'removed', true)), card: false, priority: JobPriority.interactive)).called(1);
+      expect(MagicRunCubit.fingersConfident([box(0, 0, 0.1, 0.1), box(0.9, 0, 0.1, 0.1), box(0.4, 0.9, 0.1, 0.1)]), isFalse, reason: 'three fingers');
+      await c.close();
+    });
+
     test('no page to check: opens on page 1, no notice', () async {
       final c = cubit(MagicArgs(pages: [_page('a', 0), _page('b', 1)], pending: const [], mode: ScanMode.document));
       await c.start();

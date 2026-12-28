@@ -81,6 +81,12 @@ class PrefsService {
 
   /// R2-13: the hidden "Save live frame" switch (same sheet). Off by default.
   bool get saveLiveFrames => _prefs.getBool(_saveLiveFrames) ?? false;
+
+  /// v1.4 B22-4 (internal): every camera photo, untouched, also goes to
+  /// Pictures/Flash Dox/fd_originals, so the owner can send same-room
+  /// originals to tune Auto on.
+  bool get saveOriginals => _prefs.getBool('save_original_photos') ?? false;
+  Future<void> setSaveOriginals(bool on) => _prefs.setBool('save_original_photos', on);
   Future<void> setSaveLiveFrames(bool on) => _prefs.setBool(_saveLiveFrames, on);
 
   /// The test panel's "Write logs" switch (Settings → long-press the
@@ -103,6 +109,14 @@ class PrefsService {
 
   bool get flashOn => _prefs.getBool(_flashOn) ?? false;
   Future<void> setFlashOn(bool v) => _prefs.setBool(_flashOn, v);
+
+  /// v1.4 B22-5: the flash setting (`off`, `auto`, `on`; the torch is never
+  /// remembered). Older installs saved only on / off ([flashOn]).
+  String get cameraFlash => _prefs.getString('camera_flash_mode') ?? (flashOn ? 'on' : 'off');
+  Future<void> setCameraFlash(String v) async {
+    await _prefs.setString('camera_flash_mode', v);
+    await setFlashOn(v == 'on');
+  }
 
   bool get magneticEdges => _prefs.getBool(_magneticEdges) ?? true;
   Future<void> setMagneticEdges(bool v) => _prefs.setBool(_magneticEdges, v);

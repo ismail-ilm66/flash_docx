@@ -238,6 +238,14 @@ class PageFinisher {
     return _jobs[out] = job;
   }
 
+  /// v1.4 B22-6: the fingers found when [page]'s cleaned base was made:
+  /// their mask and outlines (empty: none), or null if not looked for.
+  ({String mask, List<List<Pt>> outline})? fingersOf(ScanPage page, {required bool card}) {
+    final preview = _bases.previewPath(page, card: card);
+    final outline = readOutline(FileStore.fingerOutlineFor(preview));
+    return outline == null ? null : (mask: FileStore.fingerMaskFor(preview), outline: outline);
+  }
+
   /// Reads a finger outline file (FileStore.fingerOutlinePath): null if not looked for yet, an
   /// empty list if none were found.
   static List<List<Pt>>? readOutline(String path) {

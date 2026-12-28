@@ -48,11 +48,13 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
             mode: initialMode ?? ScanMode.document,
             // Round 7, P0-1: Document always starts with the flash off (it
             // adds a metering delay and glare on paper); cards remember it.
-            flashOn: (initialMode ?? ScanMode.document) != ScanMode.document && _prefs.flashOn,
+            // B22-5: the torch is never remembered.
+            flash: (initialMode ?? ScanMode.document) != ScanMode.document ? CameraFlash.saved(_prefs.cameraFlash) : CameraFlash.off,
           ),
         ) {
     on<SessionModeChanged>(_onMode);
-    on<SessionFlashToggled>(_onFlash);
+    on<SessionFlashToggled>((e, emit) => _setFlash(state.flash.next, emit));
+    on<SessionFlashSet>((e, emit) => _setFlash(e.flash, emit));
     on<SessionMagicSet>((e, emit) async {
       emit(state.copyWith(magic: e.on, result: state.result, pending: state.pending));
       if (e.remember) await _prefs.setFlashMagicOn(e.on);
@@ -75,12 +77,12 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
     on<SessionFinished>(_onFinished);
     on<SessionCleared>((_, emit) {
       _jobs.clear();
-      emit(ScanSessionState(mode: state.mode, flashOn: state.flashOn, magic: state.magic));
+      emit(ScanSessionState(mode: state.mode, flash: state.flash, magic: state.magic));
     });
     on<SessionReset>((_, emit) {
       _discardAll(state.captures);
       if (_keepDraft) unawaited(_drafts.discard());
-      emit(ScanSessionState(mode: state.mode, flashOn: state.flashOn, magic: state.magic));
+      emit(ScanSessionState(mode: state.mode, flash: state.flash, magic: state.magic));
     });
   }
 
@@ -145,10 +147,9 @@ class ScanSessionBloc extends Bloc<ScanSessionEvent, ScanSessionState> {
     emit(state.copyWith(mode: e.mode, captures: const [], clearNotice: true, clearInsertAt: true));
   }
 
-  Future<void> _onFlash(SessionFlashToggled e, Emitter<ScanSessionState> emit) async {
-    final v = !state.flashOn;
-    emit(state.copyWith(flashOn: v));
-    await _prefs.setFlashOn(v);
+  Future<void> _setFlash(CameraFlash f, Emitter<ScanSessionState> emit) async {
+    emit(state.copyWith(flash: f));
+    if (f != CameraFlash.torch) await _prefs.setCameraFlash(f.name);
   }
 
   void _onCaptured(SessionCaptured e, Emitter<ScanSessionState> emit) {

@@ -9,8 +9,15 @@ class SessionModeChanged extends ScanSessionEvent {
   final ScanMode mode;
 }
 
+/// The flash button: Off → Auto → On → Stay on → Off (B22-5).
 class SessionFlashToggled extends ScanSessionEvent {
   const SessionFlashToggled();
+}
+
+/// v1.4 B22-5: a flash setting chosen directly ("Too dark" → torch).
+class SessionFlashSet extends ScanSessionEvent {
+  const SessionFlashSet(this.flash);
+  final CameraFlash flash;
 }
 
 /// v1.4 B2-2: Flash Magic on or off. [remember]: the camera's pill (saved

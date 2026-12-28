@@ -214,9 +214,49 @@ class MagicRunCubit extends Cubit<MagicState> {
       return;
     }
     await _finisher.base(page, card: false);
+    final cleanPage = await _fingers(i, page);
     _set(i, (m) => m.copyWith(step: MagicStep.clean));
-    final done = await _finisher.finish(page, card: false, priority: JobPriority.interactive);
+    final done = await _finisher.finish(cleanPage, card: false, priority: JobPriority.interactive);
     _set(i, (m) => m.copyWith(cleaned: done.look ?? done.export, thumb: done.thumb, step: MagicStep.done));
+  }
+
+  /// v1.4 B22-6: Flash Magic has no review step, so fingers found on the
+  /// page (in its cleaned-base job) are removed here, as the one-tap
+  /// removal does; when the removal isn't confident the page gets the
+  /// yellow dot instead.
+  Future<ScanPage> _fingers(int i, ScanPage page) async {
+    final found = _finisher.fingersOf(page, card: false);
+    if (found == null || found.outline.isEmpty || !File(found.mask).existsSync()) return page;
+    final ScanPage next;
+    if (fingersConfident(found.outline)) {
+      final kept = await _files.keepFingerMask(page.id, found.mask);
+      next = page.copyWith(edits: page.edits.copyWith(fingersRemoved: true, fingerMaskPath: kept));
+      PerfLog.tagged('MAGIC', {'page': i + 1, 'finger_removed': 1});
+    } else {
+      next = page.copyWith(needsCheck: true);
+      PerfLog.tagged('MAGIC', {'page': i + 1, 'finger_removed': 0, 'check': 1});
+    }
+    _set(i, (m) => m.copyWith(page: next));
+    return next;
+  }
+
+  /// At most two fingers covering at most 6 % of the page: removed
+  /// automatically. More (a hand across the page, a big shadow read as a
+  /// finger) is left for the user to check.
+  @visibleForTesting
+  static bool fingersConfident(List<List<Pt>> outline) {
+    if (outline.isEmpty || outline.length > 2) return false;
+    var area = 0.0;
+    for (final o in outline) {
+      var a = 0.0;
+      for (var k = 0; k < o.length; k++) {
+        final p = o[k];
+        final q = o[(k + 1) % o.length];
+        a += p.x * q.y - q.x * p.y;
+      }
+      area += a.abs() / 2;
+    }
+    return area <= 0.06;
   }
 
   /// "Show pages now" (B2-2 rule 4): the viewer at once. Pages still being

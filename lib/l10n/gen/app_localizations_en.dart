@@ -99,6 +99,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cameraFlashOff => 'Flash off';
 
   @override
+  String get cameraFlashAuto => 'Flash auto';
+
+  @override
+  String get cameraFlashTorch => 'Light stays on';
+
+  @override
+  String get cameraTooDark => 'Too dark · tap ⚡ for light';
+
+  @override
   String get cameraGuideFront => 'Front side';
 
   @override
@@ -475,6 +484,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get liveFrameSwitch => 'Save live frame';
+
+  @override
+  String get saveOriginalsSwitch => 'Save original photos';
+
+  @override
+  String get saveOriginalsSwitchBody =>
+      'Every camera photo, exactly as taken, also goes to Pictures/Flash Dox/fd_originals.';
 
   @override
   String get liveFrameSwitchBody =>
@@ -1446,6 +1462,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get cameraUndo => 'Undo';
+
+  @override
+  String get cameraPhotoNotSaved => 'Photo not saved — tap the shutter again';
 
   @override
   String cameraPageRemoved(int number) {

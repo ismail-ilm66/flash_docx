@@ -4,6 +4,7 @@ import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/scanner/domain/entities/scan_mode_rules.dart';
+import 'package:flash_dox/features/scanner/presentation/bloc/scan_session_bloc.dart' show CameraFlash;
 import 'package:flash_dox/features/scanner/presentation/widgets/camera_viewport.dart';
 import 'package:flash_dox/features/scanner/presentation/widgets/preview_geometry.dart';
 import 'package:flash_dox/shared/widgets/widgets.dart';
@@ -17,7 +18,6 @@ class CameraOverlay extends StatelessWidget {
     required this.rules,
     required this.title,
     required this.guide,
-    required this.flashOn,
     required this.captureCount,
     required this.canFinish,
     required this.showModes,
@@ -44,6 +44,8 @@ class CameraOverlay extends StatelessWidget {
     this.photoAspect = PreviewGeometry.defaultPhotoAspect,
     this.shownMode,
     this.saving = false,
+    this.shooting = false,
+    this.finishing = false,
     this.ready = true,
     this.onUndo,
     this.onSettings,
@@ -60,6 +62,8 @@ class CameraOverlay extends StatelessWidget {
     this.magic = false,
     this.onMagic,
     this.magicTip = false,
+    this.onTooDark,
+    this.flash = CameraFlash.off,
   });
 
   /// Round 11, P1-3: ↶ removes the last photo (once there is one).
@@ -73,6 +77,10 @@ class CameraOverlay extends StatelessWidget {
 
   /// The Magic tip under the mode row (once per session, 3 s).
   final bool magicTip;
+
+  /// v1.4 B22-5: the page has been dark for 1 s: "Too dark · tap ⚡ for
+  /// light" above the shutter; a tap turns the torch on (null: hidden).
+  final VoidCallback? onTooDark;
 
   /// ⋮: camera settings (P1-6).
   final VoidCallback? onSettings;
@@ -117,6 +125,13 @@ class CameraOverlay extends StatelessWidget {
   /// The shutter fired and the photo is being saved: "Hold still…".
   final bool saving;
 
+  /// v1.4 B22-3: a photo is being written: the stack shows at once with a
+  /// thin ring (the page counts only once its file exists).
+  final bool shooting;
+
+  /// Next is waiting for the shots still being saved: a spinner on it.
+  final bool finishing;
+
   /// Passport photo only (P1-3.1): switch between back and front camera,
   /// and a 3 s self-timer. Hidden when null.
   final VoidCallback? onFlip;
@@ -131,7 +146,8 @@ class CameraOverlay extends StatelessWidget {
   final String title;
   /// The hint over the modes; null shows none (round 11, P1-5).
   final String? guide;
-  final bool flashOn;
+  /// v1.4 B22-5: Off · Auto · On · Stay on (torch).
+  final CameraFlash flash;
   final int captureCount;
   final String? lastCapturePath;
   final bool canFinish;
@@ -182,6 +198,13 @@ class CameraOverlay extends StatelessWidget {
         // B21-3: the Magic tip's 3 s win over the hint.
         child: magic && magicTip
             ? _Chip(text: l.magicTip, accent: true)
+            : onTooDark != null
+            ? GestureDetector(
+                key: const ValueKey('too-dark'),
+                behavior: HitTestBehavior.opaque,
+                onTap: onTooDark,
+                child: Semantics(button: true, child: _Chip(text: l.cameraTooDark, accent: true)),
+              )
             : guide != null
             ? _Chip(text: guide!, level: level)
             : outline != null
@@ -257,9 +280,17 @@ class CameraOverlay extends StatelessWidget {
                       const SizedBox(width: Space.x1),
                     ],
                     _RoundButton(
-                      icon: flashOn ? AppIcons.flashOn : AppIcons.flashOff,
-                      label: flashOn ? l.cameraFlashOn : l.cameraFlashOff,
-                      active: flashOn,
+                      key: const ValueKey('flash'),
+                      icon: flash == CameraFlash.off ? AppIcons.flashOff : AppIcons.flashOn,
+                      label: switch (flash) {
+                        CameraFlash.off => l.cameraFlashOff,
+                        CameraFlash.auto => l.cameraFlashAuto,
+                        CameraFlash.on => l.cameraFlashOn,
+                        CameraFlash.torch => l.cameraFlashTorch,
+                      },
+                      active: flash != CameraFlash.off,
+                      badge: flash == CameraFlash.auto ? l.cameraAutoShort : null,
+                      strong: flash == CameraFlash.torch,
                       onTap: onFlash,
                     ),
                     if (onAutoCapture != null) ...[
@@ -372,7 +403,7 @@ class CameraOverlay extends StatelessWidget {
                 // The pages with their count and a clear Done (P1-4).
                 SizedBox(
                   width: 64,
-                  child: captureCount == 0
+                  child: captureCount == 0 && !shooting
                       ? null
                       : FittedBox(
                           fit: BoxFit.scaleDown,
@@ -387,13 +418,16 @@ class CameraOverlay extends StatelessWidget {
                                 count: captureCount,
                                 path: lastCapturePath,
                                 busy: preparing,
-                                onTap: canFinish ? onFinish : null,
+                                shooting: shooting,
+                                onTap: (canFinish || shooting) && !finishing ? onFinish : null,
                                 onLongPress: onRemoveLast,
-                                label: canFinish ? (magic ? l.magicDone : l.cameraDone) : l.cameraRemoveLast,
+                                label: canFinish || shooting ? (magic ? l.magicDone : l.cameraDone) : l.cameraRemoveLast,
                               ),
                             ),
                             const SizedBox(height: 6),
-                            _DoneButton(onTap: canFinish && !preparing ? onFinish : null, magic: magic),
+                            // B22-3: Next works while the first photo is
+                            // still being written (it waits for it).
+                            _DoneButton(onTap: (canFinish || shooting) && !preparing && !finishing ? onFinish : null, magic: magic, busy: finishing),
                           ],
                         ),
                         ),
@@ -678,8 +712,11 @@ class _UndoButton extends StatelessWidget {
 
 /// The filled amber Done under the page stack (P1-4).
 class _DoneButton extends StatelessWidget {
-  const _DoneButton({required this.onTap, this.magic = false});
+  const _DoneButton({required this.onTap, this.magic = false, this.busy = false});
   final VoidCallback? onTap;
+
+  /// B22-3: waiting for the shots still being saved.
+  final bool busy;
 
   /// v1.4 B2-2: "Magic ›".
   final bool magic;
@@ -697,7 +734,9 @@ class _DoneButton extends StatelessWidget {
           width: 64,
           height: 32,
           child: Center(
-            child: FittedBox(
+            child: busy
+                ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.onAccent))
+                : FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
                 magic ? '${context.l10n.magicDone} ›' : context.l10n.cameraDone,
@@ -802,11 +841,15 @@ class _PageStack extends StatelessWidget {
     this.onLongPress,
     this.path,
     this.busy = false,
+    this.shooting = false,
   });
 
   /// Pages are being finished (round 11, P1-2): a small spinner on the top
   /// page instead of a box over the preview.
   final bool busy;
+
+  /// v1.4 B22-3: a photo is being written: a thin ring round the top page.
+  final bool shooting;
   final int count;
   final String? path;
   final VoidCallback? onTap;
@@ -855,6 +898,12 @@ class _PageStack extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     if (file != null && file.existsSync()) Image.file(file, fit: BoxFit.cover, cacheWidth: 120, gaplessPlayback: true),
+                    if (shooting && !busy)
+                      const Padding(
+                        key: ValueKey('shot-saving'),
+                        padding: EdgeInsets.all(10),
+                        child: CircularProgressIndicator(strokeWidth: 1.5, color: Colors.white),
+                      ),
                     if (busy)
                       const ColoredBox(
                         color: Color(0x66000000),
@@ -866,6 +915,8 @@ class _PageStack extends StatelessWidget {
                 ),
               ),
             ),
+            // The counter counts saved pages only (none yet: no badge).
+            if (count > 0)
             Positioned(
               right: -6,
               top: -8,
@@ -901,8 +952,14 @@ class _PageStack extends StatelessWidget {
 /// A round icon button in the top bar (flip, timer); [label] is for screen
 /// readers.
 class _RoundButton extends StatelessWidget {
-  const _RoundButton({required this.label, required this.onTap, this.icon, this.text, this.active = false, this.plain = false});
+  const _RoundButton({required this.label, required this.onTap, super.key, this.icon, this.text, this.active = false, this.plain = false, this.badge, this.strong = false});
   final AppIcons? icon;
+
+  /// B22-5: a small letter by the icon (the flash's "A" for Auto).
+  final String? badge;
+
+  /// B22-5: a solid amber disc (the torch, staying on).
+  final bool strong;
 
   /// A letter button (A, HD) instead of an icon.
   final String? text;
@@ -922,7 +979,7 @@ class _RoundButton extends StatelessWidget {
       label: label,
       excludeSemantics: true,
       child: Material(
-        color: plain ? Colors.transparent : (active ? c.accent.withValues(alpha: 0.25) : Colors.white.withValues(alpha: 0.12)),
+        color: plain ? Colors.transparent : (strong ? c.accent : active ? c.accent.withValues(alpha: 0.25) : Colors.white.withValues(alpha: 0.12)),
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -938,7 +995,20 @@ class _RoundButton extends StatelessWidget {
                         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: active ? c.accent : _ink),
                       ),
                     )
-                  : AppIcon(icon!, size: 20, color: active ? c.accent : _ink),
+                  : Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        AppIcon(icon!, size: 20, color: strong ? c.onAccent : active ? c.accent : _ink),
+                        if (badge != null)
+                          Positioned(
+                            right: -7,
+                            bottom: -5,
+                            child: MediaQuery.withNoTextScaling(
+                              child: Text(badge!, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: c.accent)),
+                            ),
+                          ),
+                      ],
+                    ),
             ),
           ),
         ),

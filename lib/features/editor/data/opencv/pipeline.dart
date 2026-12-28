@@ -3163,6 +3163,12 @@ cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protec
     colourAreas?.dispose();
     throw const JobAborted('filter (flatten)');
   }
+  // v1.4 B22-4: a grainy photo (dim room) takes the soft path: no
+  // unsharp, ink floor 24, so the grain doesn't turn into specks and the
+  // text into blobs.
+  final grain = paperGrain(merged);
+  final grainy = grain > kGrainSoft;
+  final useSoft = soft || grainy;
   // To float Lab (L 0..100).
   final unit = merged.convertTo(cv.MatType.CV_32FC3, alpha: 1 / 255);
   merged.dispose();
@@ -3177,7 +3183,7 @@ cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protec
   final lo = _percentileOf(lSub, 1);
   final hi = _percentileOf(lSub, 99.5);
   // B11-3: soft maps [lo, hi] to [24, 99] instead of [0, 99].
-  final floor = soft ? kSoftInkFloor : 0.0;
+  final floor = useSoft ? kSoftInkFloor : 0.0;
   final k = (99.0 - floor) / math.max(1e-3, hi - lo);
   final stretched = labCh[0].convertTo(
     cv.MatType.CV_32FC1,
@@ -3213,7 +3219,7 @@ cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protec
   bgrF.dispose();
   // Unsharp (not on a blurry photo, B11-3), then the only rounding.
   final cv.Mat out;
-  if (soft) {
+  if (useSoft) {
     out = f255.convertTo(cv.MatType.CV_8UC3);
     f255.dispose();
   } else {
@@ -3224,12 +3230,159 @@ cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protec
       x.dispose();
     }
   }
-  if (!lift) return out;
-  // R2-04 Fix 1: blue / red / green pen stays coloured (not on colour areas).
-  final lifted = inkColourLift(out, areas: colourAreas);
-  out.dispose();
-  colourAreas?.dispose();
-  return lifted;
+  final cv.Mat result;
+  if (lift) {
+    // R2-04 Fix 1: blue / red / green pen stays coloured (not on colour areas).
+    result = inkColourLift(out, areas: colourAreas);
+    out.dispose();
+    colourAreas?.dispose();
+  } else {
+    result = out;
+  }
+  // B22-4: tiny light-grey blobs left by the grain go white.
+  final specks = removeLightSpecks(result);
+  PerfLog.tagged('ENH', {'grain': grain.toStringAsFixed(4), 'path': useSoft ? 'soft' : 'normal', 'specks_removed': specks}, isolate: 'worker');
+  return result;
+}
+
+/// v1.4 B22-4: paper grain above this (σ of the paper on the flattened
+/// page, 0..1) takes Auto's soft path. Where reference `fd_auto_v3.py`
+/// starts lowering its white point (1 − 4σ < 0.92). To be tuned on the
+/// owner's same-room photos ("Save original photos").
+const double kGrainSoft = 0.02;
+
+/// v1.4 B22-4, reference `fd_auto_v3.py` step 3: the paper's grain on the
+/// flattened page ([flat], float BGR, paper ≈ 255): σ = 1.4826 × MAD of
+/// the grey value (0..1) on paper pixels (> 0.85, with paper 2 px around:
+/// not letter edges; that check is ours, not the reference's), every 4th
+/// pixel of every 4th row (a resized copy would average the grain away).
+/// 0.02 when there's too little paper to judge. Histogram median: no sort.
+double paperGrain(cv.Mat flat) {
+  final h = flat.rows;
+  final w = flat.cols;
+  final ch = flat.channels;
+  if (h == 0 || w == 0 || ch < 3) return 0.02;
+  final cont = flat.isContinuous ? flat : flat.clone();
+  final bytes = cont.data;
+  final f = bytes.buffer.asFloat32List(bytes.offsetInBytes, h * w * ch);
+  // 0.85 .. 1.25 in 0.0005 steps.
+  const lo = 0.85;
+  const step = 0.0005;
+  const bins = 800;
+  final hist = Int32List(bins);
+  var n = 0;
+  double grey(int x, int y) {
+    final i = (y * w + x) * ch;
+    return (f[i] + f[i + 1] + f[i + 2]) / (3 * 255);
+  }
+
+  // Open paper only: the pixels 2 px around are paper too, so the soft
+  // edges of letters (or of a smear) aren't read as grain.
+  for (var y = 2; y < h - 2; y += 4) {
+    for (var x = 2; x < w - 2; x += 4) {
+      final g = grey(x, y);
+      if (g <= lo) continue;
+      if (grey(x - 2, y) <= lo || grey(x + 2, y) <= lo || grey(x, y - 2) <= lo || grey(x, y + 2) <= lo) continue;
+      hist[math.min(bins - 1, ((g - lo) / step).floor())]++;
+      n++;
+    }
+  }
+  if (!identical(cont, flat)) cont.dispose();
+  if (n <= 1000) return 0.02;
+  int medianBin(Int32List hh, int total) {
+    var acc = 0;
+    for (var b = 0; b < hh.length; b++) {
+      acc += hh[b];
+      if (acc * 2 >= total) return b;
+    }
+    return hh.length - 1;
+  }
+
+  final med = medianBin(hist, n);
+  // |v − median| in the same bins.
+  final dev = Int32List(bins);
+  for (var b = 0; b < bins; b++) {
+    if (hist[b] > 0) dev[(b - med).abs()] += hist[b];
+  }
+  final mad = (medianBin(dev, n) + 0.5) * step;
+  return 1.4826 * mad;
+}
+
+/// v1.4 B22-4, reference `fd_auto_v3.py` step 5: on an 8-bit BGR page,
+/// blobs darker than 235 that are tiny (≤ 0.0015 % of the page, at least
+/// 4 px), never darker than 150 (light grey: grain, not ink) and alone
+/// (no other mark within [kSpeckNear] of the page; not in the reference,
+/// added so faint print keeps its thin strokes) are painted white, in
+/// place. Returns how many were removed.
+int removeLightSpecks(cv.Mat bgr) {
+  final h = bgr.rows;
+  final w = bgr.cols;
+  final gray = cv.cvtColor(bgr, cv.COLOR_BGR2GRAY);
+  final mask = cv.threshold(gray, 234, 255, cv.THRESH_BINARY_INV).$2;
+  final labels = cv.Mat.empty();
+  final stats = cv.Mat.empty();
+  final centroids = cv.Mat.empty();
+  final count = cv.connectedComponentsWithStats(mask, labels, stats, centroids, 8, cv.MatType.CV_32S, -1);
+  centroids.dispose();
+  mask.dispose();
+  var removed = 0;
+  if (count > 1) {
+    final n = h * w;
+    final maxArea = math.max(4, (h * w * 1.5e-5).toInt());
+    final st = _statsOf(stats, count);
+    final small = List<bool>.generate(count, (c) => c > 0 && st[c * 5 + 4] <= maxArea);
+    if (small.contains(true)) {
+      final g = Uint8List.fromList(gray.data);
+      final lab = labels.data.buffer.asInt32List(labels.data.offsetInBytes, n);
+      final mins = Uint8List(count)..fillRange(0, count, 255);
+      for (var i = 0; i < n; i++) {
+        final c = lab[i];
+        if (small[c] && g[i] < mins[c]) mins[c] = g[i];
+      }
+      final light = List<bool>.generate(count, (c) => small[c] && mins[c] >= 150);
+      // Only ALONE (round 12's lesson, [kSpeckNear]): a light fragment
+      // next to other marks is faint print (a digit's thin stroke, an
+      // i-dot) and stays; grain on open paper goes.
+      final others = Uint8List(n);
+      for (var i = 0; i < n; i++) {
+        final c = lab[i];
+        if (c > 0 && !light[c]) others[i] = 255;
+      }
+      final om = cv.Mat.fromList(h, w, cv.MatType.CV_8UC1, others);
+      final rr = math.max(3, (kSpeckNear * math.max(h, w)).toInt());
+      final kn = cv.getStructuringElement(cv.MORPH_ELLIPSE, (2 * rr + 1, 2 * rr + 1));
+      final near = _dilate(om, kn);
+      om.dispose();
+      kn.dispose();
+      final nearPx = Uint8List.fromList(near.data);
+      near.dispose();
+      final kill = List<bool>.of(light);
+      for (var i = 0; i < n; i++) {
+        final c = lab[i];
+        if (kill[c] && nearPx[i] != 0) kill[c] = false;
+      }
+      for (final k in kill) {
+        if (k) removed++;
+      }
+      if (removed > 0) {
+        final cont = bgr.isContinuous;
+        if (cont) {
+          final px = bgr.data;
+          for (var i = 0; i < n; i++) {
+            if (kill[lab[i]]) {
+              px[i * 3] = 255;
+              px[i * 3 + 1] = 255;
+              px[i * 3 + 2] = 255;
+            }
+          }
+        }
+      }
+    }
+  }
+  labels.dispose();
+  stats.dispose();
+  gray.dispose();
+  return removed;
 }
 
 /// Reference `_despeckle_L` (round 11b): dim-light photos leave small grey
