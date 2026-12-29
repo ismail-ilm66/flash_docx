@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:equatable/equatable.dart';
+import 'package:flash_dox/core/constants/app_info.dart';
 import 'package:flash_dox/core/services/file_store.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -101,7 +102,8 @@ class SettingsCubit extends Cubit<SettingsState> {
   Future<void> _loadVersion() async {
     try {
       final info = await PackageInfo.fromPlatform();
-      emit(state.copyWith(version: '${info.version} (${info.buildNumber})'));
+      final label = AppInfo.buildLabel.isEmpty ? '' : ' · ${AppInfo.buildLabel}';
+      emit(state.copyWith(version: '${info.version} (${info.buildNumber}$label)'));
     } catch (_) {}
   }
 

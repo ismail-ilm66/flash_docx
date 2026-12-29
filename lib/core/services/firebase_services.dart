@@ -32,7 +32,10 @@ enum UsageEvent {
 
   /// v1.4 B2-2: pages Magic finished by itself whose corners the user
   /// changed later in the same session (`pages`).
-  magicCorrected('magic_corrected')
+  magicCorrected('magic_corrected'),
+
+  /// v1.4 B23-2: a filter picked on Enhance (`filter`).
+  filterSelected('filter_selected')
   ;
 
   const UsageEvent(this.key);
@@ -224,6 +227,13 @@ class FirebaseServices extends ChangeNotifier {
   /// v1.4 B2-2: Remote Config `flash_magic_enabled` (default false): Flash
   /// Magic is offered (Home card, camera switch).
   bool get flashMagicEnabled => flashMagicForTests ?? _remote('flash_magic_enabled')?.asBool() ?? false;
+
+  /// v1.4 B23-2: Remote Config `fd_magic_filter_enabled` (default true
+  /// for internal testing): the "✦ FD Magic" filter is offered.
+  bool get fdMagicFilterEnabled => fdMagicFilterForTests ?? _remote('fd_magic_filter_enabled')?.asBool() ?? true;
+
+  @visibleForTesting
+  bool? fdMagicFilterForTests;
 
   @visibleForTesting
   bool? edgeModelsForTests;

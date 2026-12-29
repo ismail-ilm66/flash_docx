@@ -82,6 +82,9 @@ class _QuadEditorState extends State<QuadEditor> with SingleTickerProviderStateM
 
   @override
   void dispose() {
+    // v1.4 B23-9: the page changed mid-drag (strip swipe, a page arriving,
+    // delete): the gesture goes without its end, so send it here.
+    if (_active != null) widget.onDragEnd();
     _pulse.dispose();
     _image?.dispose();
     super.dispose();

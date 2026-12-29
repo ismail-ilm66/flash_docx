@@ -96,6 +96,7 @@
   "filterGrayscale": "Grayscale",
   "filterIdColor": "ID colour",
   "filterBwPrint": "B&W",
+  "filterFdMagic": "✦ FD Magic",
   "viewerEdit": "Edit",
   "viewerText": "Text",
   "viewerPrint": "Print",

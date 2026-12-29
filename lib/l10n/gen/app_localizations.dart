@@ -556,6 +556,12 @@ abstract class AppLocalizations {
   /// **'B&W'**
   String get filterBwPrint;
 
+  /// No description provided for @filterFdMagic.
+  ///
+  /// In en, this message translates to:
+  /// **'✦ FD Magic'**
+  String get filterFdMagic;
+
   /// No description provided for @viewerEdit.
   ///
   /// In en, this message translates to:

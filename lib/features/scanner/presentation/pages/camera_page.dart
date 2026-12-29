@@ -17,6 +17,7 @@ import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/services/save_service.dart';
 import 'package:flash_dox/core/services/storage_service.dart';
+import 'package:flash_dox/core/utils/exif_orientation.dart' show writeJpegOrientation;
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
@@ -28,6 +29,7 @@ import 'package:flash_dox/features/editor/presentation/editor_args.dart';
 import 'package:flash_dox/features/magic/presentation/magic_args.dart';
 import 'package:flash_dox/features/photo/domain/photo_frame.dart';
 import 'package:flash_dox/features/photo/presentation/photo_crop_page.dart';
+import 'package:flash_dox/features/scanner/data/cam_state.dart';
 import 'package:flash_dox/features/scanner/data/device_orientation_tracker.dart';
 import 'package:flash_dox/features/scanner/data/draft_service.dart';
 import 'package:flash_dox/features/scanner/data/import_service.dart';
@@ -182,7 +184,11 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   DateTime _lastFrameAt = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _watchdog;
   Timer? _staleOutline;
-  bool _reopened = false;
+  /// v1.4 B23-7: silent reopens since the preview was last seen live.
+  int _reopens = 0;
+
+  /// v1.4 B23-7: the session is restarting (photo size / HD): no watchdog.
+  bool _restarting = false;
   bool _cameraFailed = false;
 
   // Feedback + focus state (P0-4 / P0-5).
@@ -305,6 +311,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     // P1-4: the camera screen is portrait only; EXIF uprights the photos.
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    _immersive(true);
+    CamState.watch();
     _orientation.start();
     // Round 11i, P1-22: camera-opening steps are timed from the Scan tap
     // (Home starts the clock; other ways in start it here).
@@ -324,16 +332,14 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
           onError: (Object _) {}, // no gyroscope: no hint
           cancelOnError: true,
         );
-    // v1.4 B21-4 / B22-2: no periodic refocus. Focus is set once and held
-    // ([_focusOnce]); a tap moves it, and a big move of the phone followed
-    // by a steady moment refocuses once ([_maybeRefocus]).
+    // v1.4 B23-3: no focus calls of our own: the camera's continuous
+    // autofocus keeps the page sharp; only a tap focuses (3 s, then back).
     // P1-5: the tilt guide (angle between the screen and the floor).
     _accel = accelerometerEventStream(samplingPeriod: SensorInterval.uiInterval)
         .listen(
           (e) {
             final g = math.sqrt(e.x * e.x + e.y * e.y + e.z * e.z);
             if (g < 1) return;
-            _onGravity(e.x / g, e.y / g, e.z / g);
             final tilt =
                 math.acos((e.z.abs() / g).clamp(0.0, 1.0)) * 180 / math.pi;
             // Redraw only when it matters (the 20° line, the 8° green dot).
@@ -470,7 +476,6 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// dropped there.
   Future<void> _onFrame(aw.AnalysisImage img) async {
     _lastFrameAt = DateTime.now();
-    _reopened = false;
     // v1.4 B1-1: no live outline without live frames.
     _staleOutline?.cancel();
     _staleOutline = Timer(const Duration(milliseconds: 500), _dropOutline);
@@ -630,7 +635,6 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       _autoProgress = auto ? s.progress : 0;
       _outlineSteady = s.progress;
     });
-    _onOutlineSize(_outline);
     if (auto && s.capture && !_capturing) {
       tracker.shot();
       unawaited(_capture(auto: true));
@@ -653,133 +657,46 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     }
   }
 
-  /// v1.4 B21-4 (CamScanner style): when the camera opens (also back from
-  /// the background or on the other lens) and after a mode switch, wait
-  /// for a steady phone (~300 ms), then focus and meter once on the page
-  /// centre (the ID / passport frame) and lock there. A shaking hand never
-  /// starts the lens hunting again; only a tap moves the focus.
-  Future<void> _focusOnce() async {
-    final gen = ++_focusGen;
-    await _motion.untilSteady(need: MotionMonitor.settle, max: const Duration(milliseconds: 1500));
-    if (!mounted || gen != _focusGen || _cam == null) return;
-    _focusMode = 'locked';
-    await _focusAt(_cardFocusPoint() ?? const Offset(0.5, 0.5));
-  }
+  /// How focus is set now, for `[FD-CAM] af=`: `continuous` (the camera's
+  /// own, B23-3) or `tap` (for 3 s after a tap).
+  String _focusMode = 'continuous';
+  Timer? _tapFocusTimer;
 
-  /// A newer focus (another open, a mode switch, a tap) wins.
-  int _focusGen = 0;
-
-  /// How the focus was last set, for `[FD-CAM]`: `locked`, `tap` or
-  /// `refocus_move` (B22-2).
-  String _focusMode = 'locked';
-
-  // ---- v1.4 B22-2: a new page at another height gets focused ----
-
-  /// The phone's direction (unit gravity) now, and when focus was set.
-  (double, double, double)? _gravity;
-  (double, double, double)? _focusGravity;
-
-  /// The live outline's size (share of the photo) when focus was set; the
-  /// first outline after it when there was none.
-  double? _focusOutlineArea;
-
-  /// The phone moved a lot since the focus: refocus once it settles.
-  bool _bigMove = false;
-
-  /// Accelerometer steadiness (works without a gyroscope): the direction
-  /// stayed within 3° of [_settleRef] since [_settleSince].
-  (double, double, double)? _settleRef;
-  DateTime _settleSince = DateTime.now();
-
-  static const _bigMoveDeg = 25.0;
-  static const _outlineChange = 0.20;
-  static const _settle = Duration(milliseconds: 300);
-
-  static double _angleDeg((double, double, double) a, (double, double, double) b) {
-    final dot = (a.$1 * b.$1 + a.$2 * b.$2 + a.$3 * b.$3).clamp(-1.0, 1.0);
-    return math.acos(dot) * 180 / math.pi;
-  }
-
-  void _onGravity(double x, double y, double z) {
-    final now = (x, y, z);
-    _gravity = now;
-    final ref = _settleRef;
-    if (ref == null || _angleDeg(ref, now) > 3) {
-      _settleRef = now;
-      _settleSince = DateTime.now();
-    }
-    final at = _focusGravity;
-    if (at == null) {
-      if (_cam != null && _focusOutlineArea != null) _focusGravity = now;
-    } else if (!_bigMove && _angleDeg(at, now) > _bigMoveDeg) {
-      _bigMove = true;
-    }
-    _maybeRefocus();
-  }
-
-  void _onOutlineSize(Quad? q) {
-    if (q == null) return;
-    final area = q.area;
-    final at = _focusOutlineArea;
-    if (at == null || at <= 0) {
-      _focusOutlineArea = area;
-      return;
-    }
-    final change = (area - at).abs() / at;
-    if (!_bigMove && change > _outlineChange) _bigMove = true;
-    _maybeRefocus();
-  }
-
-  /// After a big move, once the phone has been steady ~300 ms: one focus on
-  /// the page centre, then held again. A shaking hand never gets here.
-  void _maybeRefocus() {
-    if (!_bigMove || _cam == null || _capturing || _photo) return;
-    final now = DateTime.now();
-    if (now.difference(_settleSince) < _settle) return;
-    final gyro = _motion.steadyFor(now);
-    if (gyro != null && gyro < _settle) return;
-    _bigMove = false;
-    _focusGen++;
-    _focusMode = 'refocus_move';
-    PerfLog.tagged('CAM', {'focus': 'refocus_move'});
-    unawaited(_focusAt(_pageFocusPoint()));
-  }
-
-  /// The page's centre in photo coordinates: the live outline, else the
-  /// ID / passport frame, else the middle.
-  Offset _pageFocusPoint() {
-    final q = _outline;
-    if (q != null) {
-      final pts = q.points;
-      return Offset(
-        pts.map((p) => p.x).reduce((a, b) => a + b) / 4,
-        pts.map((p) => p.y).reduce((a, b) => a + b) / 4,
-      );
-    }
-    return _cardFocusPoint() ?? const Offset(0.5, 0.5);
-  }
-
-  /// Focus on [photo] (fractions of the portrait photo), held there: no
-  /// auto-cancel, so the lens doesn't hunt by itself (B21-4). Exposure and
-  /// white balance are metered there but stay continuous (B22-1). The new
-  /// position and outline size are where the next big move counts from.
+  /// v1.4 B23-3: a tap focuses and meters at [photo] (fractions of the
+  /// portrait photo) for 3 s, then CameraX goes back to continuous
+  /// autofocus and its own metering. Nothing is ever locked (B23-4).
   Future<void> _focusAt(Offset photo) async {
     final cam = _cam;
     if (cam == null) return;
-    _focusGravity = _gravity;
-    _focusOutlineArea = _outline?.area;
-    _bigMove = false;
     const w = 1000.0;
     final h = w / _photoAspect;
     final size = awp.PreviewSize(width: w, height: h);
+    _focusMode = 'tap';
+    _tapFocusTimer?.cancel();
+    _tapFocusTimer = Timer(const Duration(seconds: 3), () => _focusMode = 'continuous');
+    PerfLog.tagged('CAM', {'af': 'tap'});
     await _trySet(
       () => cam.focusOnPoint(
         flutterPosition: Offset(photo.dx * w, photo.dy * h),
         pixelPreviewSize: size,
         flutterPreviewSize: size,
-        androidFocusSettings: awp.AndroidFocusSettings(autoCancelDurationInMillis: 0),
+        androidFocusSettings: awp.AndroidFocusSettings(autoCancelDurationInMillis: 3000),
       ),
     );
+  }
+
+  /// v1.4 B23-3: the lens is moving right now (`passive_scan`): wait for it
+  /// to settle, at most 300 ms; otherwise the shot goes at once.
+  Future<({String af, String ae, int waitMs})> _afBeforeShot() async {
+    final sw = Stopwatch()..start();
+    // The camera pushes its AF / AE changes ([CamState.watch]): no round
+    // trip here, so a still lens costs nothing.
+    var st = CamState.latest;
+    while (st != null && st.af == 'passive_scan' && sw.elapsedMilliseconds < 300) {
+      st = await CamState.next(Duration(milliseconds: 300 - sw.elapsedMilliseconds)) ?? st;
+      if (st.af == 'passive_scan' && sw.elapsedMilliseconds >= 300) break;
+    }
+    return (af: st?.af ?? '-', ae: st?.ae ?? '-', waitMs: sw.elapsedMilliseconds);
   }
 
   Future<void> _checkStorage() async {
@@ -835,6 +752,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       _camKey++;
       _initializing = true;
       _cameraFailed = false;
+      _aeWaiting = true;
     });
   }
 
@@ -854,24 +772,37 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     if (mounted && !_leaving) await _openCamera();
   }
 
-  /// v1.4 B1-1: the camera opened, or the mode or lens changed: if no
-  /// frame comes within 2 s, the camera is reopened once; still black,
-  /// "Camera didn't start · Tap to retry".
+  /// v1.4 B23-7: the camera opened, or the mode or lens changed: if the
+  /// preview (not the analysis stream, which the Huawei slows or pauses)
+  /// shows no frame within 4 s, the camera is reopened silently, twice;
+  /// still nothing: "Camera didn't start · Tap to retry". Not armed while
+  /// the session restarts.
   void _armWatchdog() {
     _watchdog?.cancel();
-    if (!_streaming) return;
+    if (_restarting) return;
     final armed = DateTime.now();
-    _watchdog = Timer(const Duration(seconds: 2), () {
-      if (!mounted || _leaving || !_camOn || !_streaming || _capturing || _lastFrameAt.isAfter(armed)) return;
+    final cam = _cam;
+    _watchdog = Timer(const Duration(seconds: 4), () async {
+      if (!mounted || _leaving || !_camOn || _capturing || _restarting || !identical(cam, _cam)) return;
+      final st = await CamState.read();
+      // iOS (no state): the analysis frames, as before.
+      final live = st != null ? st.frames > 0 : (!_streaming || _lastFrameAt.isAfter(armed));
+      if (!mounted || _leaving || !identical(cam, _cam) || _restarting) return;
+      if (live) {
+        _reopens = 0;
+        return;
+      }
+      final ms = DateTime.now().difference(armed).inMilliseconds;
       final mode = _photo ? ScanMode.photo : context.read<ScanSessionBloc>().state.mode;
-      if (_reopened) {
-        PerfLog.tagged('CAM', words: 'black_preview', {'mode': mode.name, 'failed': 1}, isolate: 'main');
+      if (_reopens == 0) PerfLog.tagged('CAM', {'black_preview': 1, 'reason': 'no_preview', 'mode': mode.name, 'ms': ms}, isolate: 'main');
+      if (_reopens >= 2) {
+        PerfLog.tagged('CAM', {'black_preview': 1, 'reason': 'failed', 'mode': mode.name, 'ms': ms}, isolate: 'main');
         unawaited(_stopOutline());
         setState(() => _cameraFailed = true);
         return;
       }
-      _reopened = true;
-      PerfLog.tagged('CAM', words: 'black_preview', {'mode': mode.name, 'reopen': 1}, isolate: 'main');
+      _reopens++;
+      PerfLog.tagged('CAM', {'black_preview': 1, 'reason': 'reopen$_reopens', 'mode': mode.name, 'ms': ms}, isolate: 'main');
       unawaited(_reopenCamera());
     });
   }
@@ -907,6 +838,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       onPhotoMode: (photo) {
         if (identical(_cam, photo)) return;
         _cam = photo;
+        unawaited(_waitAe(photo));
         PerfLog.since('camera_tap', 'cam_init_end');
         unawaited(_logCameraxReady());
         ScanWarmer.cameraOpen = true;
@@ -935,16 +867,54 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
           await _applyModeCamera(session.mode);
           await _startOutline();
           _armWatchdog();
-          unawaited(_focusOnce());
         });
       },
     );
+  }
+
+  /// v1.4 B23-4: the preview stays black until the first preview frame and
+  /// auto-exposure has CONVERGED, at most 500 ms; then `[FD-CAM]
+  /// ae_state=` and (B23-5) the streams the camera actually got.
+  bool _aeWaiting = true;
+
+  Future<void> _waitAe(aw.PhotoCameraState cam) async {
+    final sw = Stopwatch()..start();
+    CamState? st;
+    while (sw.elapsedMilliseconds < 500) {
+      st = await CamState.read();
+      if (st == null || (st.frames > 0 && st.aeSettled)) break;
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+    }
+    if (!mounted || !identical(cam, _cam)) return;
+    if (_aeWaiting) setState(() => _aeWaiting = false);
+    if (st == null) return;
+    PerfLog.tagged('CAM', {'open': 1, 'ae_state': st.ae, 'ae_wait_ms': sw.elapsedMilliseconds, 'first_frame_ms': st.firstFrameMs});
+    PerfLog.tagged('CAM', {
+      'hw': st.field('hw'),
+      'preview': st.field('preview'),
+      'capture': st.field('capture'),
+      'analysis': st.field('analysis'),
+      'zoom': _cardZoom.toStringAsFixed(1),
+      'capture_mode': st.field('capture_mode'),
+    });
   }
 
   /// Round 11c, B1: about 8 MP (the largest 4:3 size up to 8.5 MP); HD the
   /// sensor's largest. Needs the patched camerawesome on Android
   /// (packages/camerawesome/FLASHDOX_PATCH.md).
   Future<void> _applyPhotoSize() async {
+    // B23-7: the session restarts: no watchdog until it's back.
+    _restarting = true;
+    _watchdog?.cancel();
+    try {
+      await _applyPhotoSize0();
+    } finally {
+      _restarting = false;
+      if (mounted && _cam != null) _armWatchdog();
+    }
+  }
+
+  Future<void> _applyPhotoSize0() async {
     try {
       final sizes = await aw.CamerawesomePlugin.getSizes();
       if (sizes.isEmpty) return;
@@ -1006,7 +976,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// Tap-to-focus: focus and exposure jump to the tapped point.
   Future<void> _onPreviewTap(Offset screen) async {
     if (_cameraFailed) {
-      _reopened = false;
+      _reopens = 0;
       return _reopenCamera();
     }
     if (_cam == null) return;
@@ -1016,16 +986,12 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       viewport: _layout.box.size,
     );
     setState(() => _focusPoint = screen);
-    // B21-4: the tap wins over a focus still waiting for a steady phone,
-    // and stays until the next tap, camera opening or mode switch.
-    _focusGen++;
-    _focusMode = 'tap';
     _focusRingTimer?.cancel();
     _focusRingTimer = Timer(const Duration(milliseconds: 900), () {
       if (mounted) setState(() => _focusPoint = null);
     });
-    // ID / passport: every tap refocuses on the card frame (P0-2).
-    await _focusAt(_cardFocusPoint() ?? photo);
+    // B23-3: at the tapped point, in every mode.
+    await _focusAt(photo);
   }
 
   /// Sound, haptic and the white flash — before `takePicture()` (P0-C).
@@ -1052,7 +1018,10 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
 
   /// ID / passport zoom. Round 4 (P0-2) used 1.5× against blur; users had
   /// to hold the phone too far away, so 14 Nov 2026 it came down 20 %.
-  static const _cardZoom = 1.2;
+  /// v1.4 B23-5: 1.0×. CameraX's 1.2× is a digital crop (the main lens
+  /// switches only at 2× and more), which softened the preview; the card
+  /// is cut from the full photo at the guide frame.
+  static const _cardZoom = 1.0;
 
   /// P0-2: [_cardZoom] in ID / passport (or the device maximum if lower) so
   /// the card fills more of the sensor; 1× for Document. Focus and exposure
@@ -1072,28 +1041,11 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
           : ((1 - 1 / ratio) / (1 - 1 / max)).clamp(0.0, 1.0);
       await cam.sensorConfig.setZoom(linear);
     } catch (_) {}
-    await _focusAt(_cardFocusPoint() ?? const Offset(0.5, 0.5));
+    // B23-4: no focus or metering point on a mode switch (the ID frame
+    // over a dark table washed the picture out).
   }
 
-  /// Centre of the ID / passport frame in photo coordinates; null in
-  /// Document mode.
-  Offset? _cardFocusPoint() {
-    if (!mounted) return null;
-    final aspect = context.read<ScanSessionBloc>().state.rules.aspectRatio;
-    if (aspect == null) return null;
-    final layout = _layout;
-    final q = PreviewGeometry.guideQuad(
-      aspect,
-      photoAspect: _photoAspect,
-      viewport: layout.box.size,
-      area: layout.guideArea,
-    );
-    final pts = q.points;
-    return Offset(
-      pts.map((p) => p.x).reduce((a, b) => a + b) / 4,
-      pts.map((p) => p.y).reduce((a, b) => a + b) / 4,
-    );
-  }
+
 
   /// v1.4 B22-5: Off · Auto · On · Stay on (camerawesome's `always` is
   /// the torch). Closing the camera turns the torch off with it.
@@ -1174,6 +1126,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         !_leaving) {
       unawaited(_openCamera());
     }
+    // B23-6: Android brings the status bar back after the app was away.
+    if (state == AppLifecycleState.resumed && !_leaving) _immersive(true);
   }
 
   /// The preview is live: shutter enabled, hints shown.
@@ -1190,7 +1144,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _orientation.stop();
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    _immersive(false);
     _focusRingTimer?.cancel();
+    _tapFocusTimer?.cancel();
     unawaited(_gyro?.cancel());
     unawaited(_accel?.cancel());
     unawaited(_liveSub?.cancel());
@@ -1256,6 +1212,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       // how the phone was held comes from our own tracker, which keeps the
       // last pose while the phone is flat over a page (Android's listener
       // flipped photos upside down there).
+      // B23-3: only while the lens is moving, at most 300 ms.
+      final af = await _afBeforeShot();
       final capture = CaptureMeta(
         sensorOrientation: _front ? 270 : 90,
         deviceTurns: _orientation.turns,
@@ -1267,6 +1225,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         liveLocked: _outline != null &&
             (_outlineSteady >= 0.25 || DateTime.now().difference(_lastPage) <= const Duration(milliseconds: 500)),
         focus: _focusMode,
+        afState: af.af,
+        aeState: af.ae,
+        waitMs: af.waitMs,
       );
       // Round 11c, B2: the live outline at the shutter, the page's corners
       // if detection finds none.
@@ -1282,7 +1243,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         output: '${(File(shot).lengthSync() / 1024).round()} KB',
       );
       // B22-4 (internal): a copy of the untouched photo for tuning Auto.
-      if (_prefs.saveOriginals) await _keepOriginal(shot);
+      if (_prefs.saveOriginals) await _keepOriginal(shot, capture);
       if (!mounted) return;
       // The guide frame in photo coordinates: searched first, and the
       // fallback crop if detection finds nothing (ID / passport only).
@@ -1329,9 +1290,14 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
 
   /// "Save original photos": copied before ingest moves or turns the file,
   /// then saved to Pictures/Flash Dox/fd_originals in the background.
-  Future<void> _keepOriginal(String shot) async {
+  Future<void> _keepOriginal(String shot, CaptureMeta capture) async {
     try {
       final copy = await File(shot).copy('${getIt<FileStore>().captureTemp.path}/fd_original_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      // B23-8: the camera's file says orientation 0 (the app turns it at
+      // ingest, from how the phone was held), so the copy gets the tag that
+      // shows it upright, the same turn ingest makes. Pixels untouched.
+      final tag = originalOrientationTag(copy.path, capture);
+      if (tag != null) writeJpegOrientation(copy.path, tag);
       unawaited(
         getIt<SaveService>().saveTestFiles([copy], sub: 'fd_originals').whenComplete(() {
           try {
@@ -1476,8 +1442,16 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
 
   /// [forGood]: Done or ✕ (no restart); else the app went to the
   /// background and the camera comes back on resume.
+  /// v1.4 B23-6: no status bar on the camera (like CamScanner); back to
+  /// edge-to-edge (B1-3) when the camera goes.
+  static void _immersive(bool on) =>
+      unawaited(SystemChrome.setEnabledSystemUIMode(on ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge));
+
   Future<void> _shutDown({bool forGood = true}) async {
-    if (forGood) _leaving = true;
+    if (forGood) {
+      _leaving = true;
+      _immersive(false);
+    }
     _watchdog?.cancel();
     ScanWarmer.cameraOpen = false;
     await _stopOutline();
@@ -1624,7 +1598,6 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       await _applyModeCamera(ScanMode.document);
       await _startOutline();
       _armWatchdog();
-      unawaited(_focusOnce());
       return;
     }
     final front = _front;
@@ -1640,7 +1613,6 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     // The outline (and its detector) for Document.
     await _startOutline();
     _armWatchdog();
-    unawaited(_focusOnce());
   }
 
   void _onSwipe(int step) {
@@ -2078,7 +2050,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     final camera = !_camOn || config == null
         ? const SizedBox.expand()
         : AnimatedOpacity(
-              opacity: _ready ? 1 : 0,
+              // B23-4: and black until auto-exposure has settled (≤ 0.5 s),
+              // so the first over-bright frames are never seen.
+              opacity: _ready && !_aeWaiting ? 1 : 0,
               duration: const Duration(milliseconds: 150),
               child: KeyedSubtree(
                 key: ValueKey(_camKey),
@@ -2088,9 +2062,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                     pathBuilder: (sensors) async =>
                         aw.SingleCaptureRequest(_nextShot, sensors.first),
                   ),
-                  // Round 11e, P0-28: the whole preview, never cut (contain); the
-                  // box has its 3:4 shape, so it fills it exactly.
-                  previewFit: aw.CameraPreviewFit.contain,
+                  // v1.4 B23-6: the preview fills its box (a centred crop of
+                  // the 4:3 stream); PreviewGeometry maps that crop.
+                  previewFit: aw.CameraPreviewFit.cover,
                   progressIndicator: const SizedBox.expand(),
                   // Our own tap-to-focus and zoom (the overlay above it).
                   onPreviewTapBuilder: (_) =>

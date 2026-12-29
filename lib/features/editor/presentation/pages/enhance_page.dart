@@ -6,6 +6,7 @@ import 'package:flash_dox/app/router/app_router.dart';
 import 'package:flash_dox/app/theme/app_tokens.dart';
 import 'package:flash_dox/core/extensions/context_ext.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
+import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/storage_service.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
@@ -71,6 +72,23 @@ class _EnhanceViewState extends State<_EnhanceView> {
   void initState() {
     super.initState();
     _bloc = context.read<PageEditorBloc>(); // for dispose
+  }
+
+  /// (page id, shape) pairs already logged as `stale_shape`.
+  final Set<String> _staleSeen = {};
+
+  void _noteStale(PageEditorBloc bloc, PageEditorState s, ScanPage page) {
+    final via = _comparing && s.comparePreview == null && s.quickPreviews[page.id] != null ? 'compare' : s.staleVia(page);
+    if (via == null) return;
+    final shape = PageEditorState.shapeOf(page);
+    if (!_staleSeen.add('${page.id}:$shape:$via')) return;
+    final old = via == 'look'
+        ? s.enhancePreviews.entries.lastWhere((e) => e.key.startsWith('${page.id}:')).key.split(':')[1]
+        : '${s.quickShapes[page.id]}';
+    PerfLog.tagged('ENH', {'stale_shape': 1, 'page': s.index + 1, 'shown': old, 'now': shape, 'via': via});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!bloc.isClosed) bloc.add(const EditorPreviewRequested());
+    });
   }
 
   @override
@@ -203,11 +221,18 @@ class _EnhanceViewState extends State<_EnhanceView> {
         if (page != null && s.exactPreviewFor(page) != null) PerfLog.end('enhance_ready', page: s.index + 1);
         final edits = s.edits;
         final multi = s.pages.length > 1;
+        // B23-2: a page already on FD Magic keeps its chip if the switch
+        // goes off.
+        final filters = filterChoices(fdMagic: FirebaseServices.instance.fdMagicFilterEnabled || edits.filter == FilterType.fdMagic);
         final saving = s.status == EditorStatus.saving;
         final live = edits.copyWith(
           brightness: _brightness ?? edits.brightness,
           contrast: _contrast ?? edits.contrast,
         );
+
+        // v1.4 B23-9: an image made for an older crop is never shown; say
+        // so once and ask for this crop's.
+        if (page != null) _noteStale(bloc, s, page);
 
         Widget pageImage(BuildContext context, int i) {
           final p = s.pages[i];
@@ -472,7 +497,7 @@ class _EnhanceViewState extends State<_EnhanceView> {
                                   ),
                                   // B21-6: "Apply to all" at the start of
                                   // the filter names (2 or more pages).
-                                  itemCount: FilterType.values.length + (multi ? 1 : 0),
+                                  itemCount: filters.length + (multi ? 1 : 0),
                                   separatorBuilder: (_, __) =>
                                       const SizedBox(width: Space.x2),
                                   itemBuilder: (context, i) {
@@ -490,7 +515,7 @@ class _EnhanceViewState extends State<_EnhanceView> {
                                         ),
                                       );
                                     }
-                                    final f = FilterType.values[i - (multi ? 1 : 0)];
+                                    final f = filters[i - (multi ? 1 : 0)];
                                     return _FilterSwatch(
                                       filter: f,
                                       label: filterLabel(context, f),
@@ -966,6 +991,7 @@ class _FilterSwatch extends StatelessWidget {
     FilterType.colorBoost => (const Color(0xFFFFFDF6), const Color(0xFF24406E)),
     FilterType.grayscale => (const Color(0xFFF2F2F2), const Color(0xFF6B6B6B)),
     FilterType.bwPrint => (const Color(0xFFFFFFFF), const Color(0xFF000000)),
+    FilterType.fdMagic => (const Color(0xFFFFFFFF), const Color(0xFF1C1E24)),
   };
 
   @override

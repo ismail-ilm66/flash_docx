@@ -257,6 +257,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get filterBwPrint => 'B&W';
 
   @override
+  String get filterFdMagic => '✦ FD Magic';
+
+  @override
   String get viewerEdit => 'Edit';
 
   @override

@@ -41,14 +41,39 @@ example and tests. One change, Android only:
     limits CameraX to the first back and front camera
     (`setAvailableCamerasLimiter`); the front one stays for selfies.
 
-- v1.4 B21-4 / B22-1 (focus held like CamScanner): `focusOnPoint` with
-  `autoCancelDurationInMillis <= 0` (the app always passes 0) keeps the
-  focus where it was set; exposure and white balance are metered at the
-  point but stay continuous. B21-4 also locked auto-exposure
-  (`CONTROL_AE_LOCK`, `flashDoxAeLock`); B22-1 removed that (later pages
-  came out dark and yellow in a dim room). There is no AWB lock.
-  iOS (`SingleCameraPreview.m`): `AVCaptureFocusModeAutoFocus` (one scan,
-  then held) and `AVCaptureExposureModeContinuousAutoExposure` at the point.
+- v1.4 B23-3 / B23-4 (continuous focus, nothing locked; replaces B21-4 /
+  B22-1's held focus): `focusOnPoint` always sets an auto-cancel time
+  (3 s when the app passes 0 or less), so after a tap CameraX goes back to
+  continuous autofocus (CONTROL_AF_MODE_CONTINUOUS_PICTURE) and its own
+  metering. `disableAutoCancel()` is gone: it held the AF and the AE / AWB
+  metering spot forever. There is no AE or AWB lock anywhere. iOS
+  (`SingleCameraPreview.m`): `AVCaptureFocusModeContinuousAutoFocus` and
+  `AVCaptureExposureModeContinuousAutoExposure` at the tapped point, back
+  to the centre after 3 s.
+
+- v1.4 B23-3 / B23-4 / B23-5 / B23-7 (`FlashDoxCamState.kt`, read only): a
+  session capture callback on the preview (`Camera2Interop.Extender`)
+  keeps the last CONTROL_AF_STATE / CONTROL_AE_STATE and counts preview
+  frames since the last bind; after the bind it notes the hardware level
+  and the preview / capture / analysis sizes, and `flashDoxCaptureMode()`
+  notes `zsl` or `min_latency`. Dart reads them on the method channel
+  `com.swtnoa.flashdox/camstate` (`state`), registered in
+  `CameraAwesomeX.onAttachedToEngine`.
+
+- v1.4 B23-4 / B23-7 (one bind per open): `setupImageAnalysisStream` binds
+  the analysis use case at once (whatever `autoStart` says);
+  `startAnalysis` returns when it is already bound and `stopAnalysis`
+  leaves it bound (Dart just stops listening). Both used to call
+  `updateLifecycle`, so every camera open bound the session three times
+  (camera, analysis setup, analysis start), each a preview restart and an
+  exposure reset. With the stream kept bound, `ImageAnalysisBuilder`
+  closes a frame that arrives while Dart isn't listening (it used to return
+  without closing it, which stalls CameraX's analyzer), and start / stop
+  release a frame still waiting for Dart's "done".
+
+- v1.4 B23-5 (preview size): the single-camera preview asks for 4:3,
+  1440×1080 or more (`ResolutionStrategy(1440×1080,
+  FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)`, `flashDoxPreviewSelector()`).
 
 - v1.4 B22-3 (instant shutter): both `ImageCapture.Builder()` places in
   `CameraXState.kt` use `flashDoxCaptureMode()`:

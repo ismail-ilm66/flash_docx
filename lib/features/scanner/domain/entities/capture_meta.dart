@@ -1,5 +1,8 @@
 import 'dart:math' as math;
 
+import 'package:flash_dox/core/utils/exif_orientation.dart';
+import 'package:flash_dox/core/utils/jpeg_size.dart';
+
 /// What the camera knew at the shutter (round 5, P0-1), so the photo can be
 /// turned upright even when the phone writes no EXIF orientation tag.
 class CaptureMeta {
@@ -10,16 +13,22 @@ class CaptureMeta {
     this.deviceInExif = false,
     this.liveLocked = false,
     this.waitMs = 0,
-    this.focus = 'locked',
+    this.focus = 'continuous',
+    this.afState = '-',
+    this.aeState = '-',
   });
 
-  /// v1.4 B11-3: how long the shutter waited for a steady phone (B21-4: no
-  /// focus at the shutter any more).
+  /// v1.4 B23-3: how long the shutter waited for the lens to settle (0
+  /// unless it was moving; at most 300 ms).
   final int waitMs;
 
-  /// v1.4 B21-4: how the focus was set for this shot: `locked` (once, on
-  /// the page, when the camera opened or the mode changed) or `tap`.
+  /// v1.4 B23-3: how focus was set for this shot: `continuous` (the
+  /// camera's own) or `tap` (within 3 s of a tap).
   final String focus;
+
+  /// v1.4 B23-3 / B23-4: CONTROL_AF_STATE and CONTROL_AE_STATE at the shot.
+  final String afState;
+  final String aeState;
 
   /// Round 11h, P0-37: the live outline was steady on the page when the
   /// shutter fired: ingest starts from its corners and only refines them
@@ -87,4 +96,15 @@ int classifyGravity(double x, double y, int previous, {double flat = 3, double h
   var diff = (angle - centre) % 360;
   if (diff > 180) diff -= 360;
   return diff.abs() > 45 + hysteresis ? candidate : previous;
+}
+
+/// v1.4 B23-8 ("Save original photos"): the EXIF orientation that shows the
+/// camera's file at [path] upright: its own tag plus the turn ingest makes
+/// ([captureRotation]). Null if it isn't a readable JPEG.
+int? originalOrientationTag(String path, CaptureMeta meta) {
+  final size = jpegSize(path);
+  if (size == null) return null;
+  final exif = readJpegOrientation(path);
+  final extra = captureRotation(exif: exif, width: size.width, height: size.height, meta: meta).turns;
+  return orientationForTurns(exifTurns(exif) + extra);
 }

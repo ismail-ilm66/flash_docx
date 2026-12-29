@@ -317,62 +317,33 @@ class CameraOverlay extends StatelessWidget {
             ),
           ),
         ),
-        // ---- round 11e, P0-28: the chip and the mode strip under the
-        // preview on black, evenly spaced (on the bottom of the preview on
-        // a gradient when a short phone has no room under it) ----
-        if (layout.controlsOnPreview)
-          Positioned(
-            left: box.left,
-            width: box.width,
-            bottom: mq.size.height - box.bottom,
-            child: Container(
-              padding: const EdgeInsets.only(top: Space.x6, bottom: CameraLayout.gap),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0x00000000), Color(0x8C000000)],
+        // ---- v1.4 B23-6: the hint as a pill on the bottom of the preview
+        // (the banner above it); the mode strip right under the preview,
+        // directly above the shutter row, on black ----
+        Positioned(
+          left: box.left + Space.x3,
+          width: box.width - 2 * Space.x3,
+          bottom: mq.size.height - box.bottom + CameraLayout.gap,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (banner != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Space.x2),
+                  child: banner,
                 ),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (banner != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(Space.x3, 0, Space.x3, Space.x2),
-                      child: banner,
-                    ),
-                  chip,
-                  if (showModes) ...[
-                    const SizedBox(height: CameraLayout.gap),
-                    _ModeStrip(selected: shownMode ?? rules.mode, magic: magic, onMode: onMode, onMagic: onMagic),
-                  ],
-                ],
-              ),
-            ),
-          )
-        else ...[
-          if (banner != null)
-            Positioned(
-              left: box.left + Space.x3,
-              width: box.width - 2 * Space.x3,
-              bottom: mq.size.height - box.bottom + Space.x2,
-              child: banner!,
-            ),
+              chip,
+            ],
+          ),
+        ),
+        if (showModes)
           Positioned(
             left: 0,
             right: 0,
             top: box.bottom,
             height: layout.controlsTop - box.bottom,
-            child: Column(
-              children: [
-                const SizedBox(height: CameraLayout.chipGap),
-                chip,
-                if (showModes) Expanded(child: Center(child: _ModeStrip(selected: shownMode ?? rules.mode, magic: magic, onMode: onMode, onMagic: onMagic))),
-              ],
-            ),
+            child: Center(child: _ModeStrip(selected: shownMode ?? rules.mode, magic: magic, onMode: onMode, onMagic: onMagic)),
           ),
-        ],
         // ---- the shutter row: Import · shutter · stack ----
         Positioned(
           left: 0,

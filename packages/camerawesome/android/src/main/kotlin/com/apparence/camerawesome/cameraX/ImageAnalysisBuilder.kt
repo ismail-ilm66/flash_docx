@@ -87,6 +87,9 @@ class ImageAnalysisBuilder private constructor(
             .setOutputImageFormat(outputImageFormat).build()
         imageAnalysis.setAnalyzer(Dispatchers.IO.asExecutor()) { imageProxy ->
             if (previewStreamSink == null) {
+                // Flash Dox patch (v1.4 B23-7): the stream stays bound while
+                // Dart isn't listening; a frame left open stalled it for good.
+                imageProxy.close()
                 return@setAnalyzer
             }
             when (format) {

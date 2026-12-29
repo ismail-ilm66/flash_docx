@@ -41,16 +41,6 @@ void main() {
     partly.dispose();
   });
 
-  /// Share of pixels darker than [level] (0..255 grey).
-  double darkShare(cv.Mat bgr, int level) {
-    final gray = cv.cvtColor(bgr, cv.COLOR_BGR2GRAY);
-    final mask = cv.threshold(gray, level.toDouble(), 255, cv.THRESH_BINARY_INV).$2;
-    final share = cv.countNonZero(mask) / (gray.rows * gray.cols);
-    gray.dispose();
-    mask.dispose();
-    return share;
-  }
-
   test('page sharpness: the sharp page passes, the out-of-focus one is blurry', () {
     final s = pipe.pageSharpness(sharp);
     final b = pipe.pageSharpness(blurred);
@@ -70,21 +60,7 @@ void main() {
     small.dispose();
   });
 
-  test('soft Auto on a smeared page: no black blobs, no extra sharpening', () {
-    final normal = pipe.autoFilter(partly, protect: true);
-    final soft = pipe.autoFilter(partly, protect: true, soft: true);
-    final n = darkShare(normal, 40);
-    final s = darkShare(soft, 40);
-    printOnFailure('black share: normal=$n soft=$s');
-    expect(s, lessThan(0.005), reason: 'soft leaves almost no near-black pixels');
-    expect(s, lessThan(n / 20), reason: 'far softer than the normal Auto');
-    // No unsharp: the soft result is no sharper than the normal one.
-    expect(pipe.pageSharpness(soft), lessThan(pipe.pageSharpness(normal)));
-    normal.dispose();
-    soft.dispose();
-  });
-
-  test('a sharp page keeps the normal Auto (soft is opt-in)', () {
+  test('v1.4 B23-1: Auto is the same for every page (no soft path)', () {
     final a = pipe.autoFilter(sharp, protect: true);
     final b = pipe.applyFilter(sharp, FilterType.auto);
     final d = cv.absDiff(a, b);

@@ -202,6 +202,8 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   /// on the page the user was on. Call just before opening it; Enhance
   /// starts at [enhanceEntry].
   int prepareEnhance() {
+    // B23-9: a drag that never ended belongs to Adjust edges, not here.
+    _dragFrom = null;
     final start = _enhanceVisited ? state.index : 0;
     _enhanceVisited = true;
     if (start != state.index) add(EditorPageSelected(start));
@@ -342,6 +344,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
 
   void _onPageSelected(EditorPageSelected e, Emitter<PageEditorState> emit) {
     if (e.index < 0 || e.index >= state.pages.length) return;
+    _dragFrom = null;
     emit(state.copyWith(index: e.index));
     add(const EditorPreviewRequested());
   }
@@ -389,10 +392,17 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     _updateCurrent(emit, (ed) => _placed(ed, q), preview: false);
   }
 
-  /// The page's edits when the current corner or edge drag began.
-  PageEdits? _dragFrom;
+  /// The page's edits when the current corner or edge drag began, with
+  /// that page's id (v1.4 B23-9: a drag cut off by a page change never
+  /// sends its end, and an id-less `from` was put back on another page).
+  ({String pageId, PageEdits edits})? _dragFrom;
 
-  void _noteDragStart() => _dragFrom ??= state.current?.edits;
+  void _noteDragStart() {
+    final cur = state.current;
+    if (cur == null) return;
+    if (_dragFrom != null && _dragFrom!.pageId != cur.id) _dragFrom = null;
+    _dragFrom ??= (pageId: cur.id, edits: cur.edits);
+  }
 
   /// Round 11i, P0-38: a touch that barely moved a corner (under 0.4 % of
   /// the photo, e.g. a swipe that started on a handle) changes nothing, so
@@ -400,10 +410,12 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   /// finished again in the background a moment later, not when Enhance
   /// opens.
   void _onCornerDragEnded(EditorCornerDragEnded e, Emitter<PageEditorState> emit) {
-    final from = _dragFrom;
+    final drag = _dragFrom;
     _dragFrom = null;
     final cur = state.current;
-    if (from == null || cur == null) return;
+    // B23-9: only this page's own start is ever put back.
+    if (drag == null || cur == null || drag.pageId != cur.id) return;
+    final from = drag.edits;
     final a = from.crop ?? Quad.full();
     final b = cur.edits.crop ?? Quad.full();
     final moved = [(a.tl, b.tl), (a.tr, b.tr), (a.br, b.br), (a.bl, b.bl)].map((p) => p.$1.distanceTo(p.$2)).reduce(math.max);
@@ -522,7 +534,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   }
 
   Map<FilterType, String> _stripOutputs(ScanPage p) => {
-    for (final f in FilterType.values) f: _files.stripPath(p.id, p.originalPath, p.edits, f),
+    for (final f in filterChoices(fdMagic: FirebaseServices.instance.fdMagicFilterEnabled)) f: _files.stripPath(p.id, p.originalPath, p.edits, f),
   };
 
   void _onRotated(EditorRotated e, Emitter<PageEditorState> emit) {
@@ -577,8 +589,14 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     final cur = state.current;
     if (cur != null) _lookChanged.add(cur.id);
     _beforeApplyAll = null;
+    if (cur != null && cur.edits.filter != e.filter) {
+      FirebaseServices.instance.event(UsageEvent.filterSelected, {'filter': _snake(e.filter.name)});
+    }
     _updateCurrent(emit, (ed) => ed.copyWith(filter: e.filter));
   }
+
+  /// `fdMagic` → `fd_magic` (analytics values).
+  static String _snake(String s) => s.replaceAllMapped(RegExp('[A-Z]'), (m) => '_${m[0]!.toLowerCase()}');
 
   /// Pages whose filter the user changed on Enhance: their next image is a
   /// quick 1200 px run on the cleaned copy (the full run follows). Any other
@@ -675,6 +693,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   /// Round 11b, P0-18: a page prepared after Adjust edges opened goes to
   /// its place in the scan; the page on screen stays on screen.
   void _onPageArrived(EditorPageArrived e, Emitter<PageEditorState> emit) {
+    _dragFrom = null;
     final left = math.max(0, state.pendingPages - 1);
     final page = e.page;
     if (page == null) {
@@ -703,6 +722,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   }
 
   void _onPageDeleted(EditorPageDeleted e, Emitter<PageEditorState> emit) {
+    _dragFrom = null;
     if (state.pages.isEmpty) return;
     final gone = state.pages[state.index];
     PerfLog.step('adjust_edit', 0, page: state.index + 1, output: 'id=${PerfLog.shortId(gone.id)} deleted');

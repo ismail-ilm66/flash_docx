@@ -207,8 +207,8 @@ void main() {
 
   tearDown(() => tmp.delete(recursive: true));
 
-  PageEditorBloc build() {
-    final args = EditorArgs(pages: [page], mode: ScanMode.document);
+  PageEditorBloc build({List<ScanPage>? pages}) {
+    final args = EditorArgs(pages: pages ?? [page], mode: ScanMode.document);
     return PageEditorBloc(
       proc,
       files,
@@ -620,6 +620,54 @@ void main() {
     await bloc.close();
   });
 
+  test("v1.4 B23-9: a drag cut off by a page change never puts that page's crop on another page", () async {
+    final other = page.copyWith(id: 'p2', order: 1, edits: page.edits.copyWith(crop: const Quad(tl: Pt(0.2, 0.2), tr: Pt(0.8, 0.2), br: Pt(0.8, 0.8), bl: Pt(0.2, 0.8))));
+    final bloc = build(pages: [page, other]);
+    await settle();
+    // A real drag on page 1 whose end never comes (the strip moved on).
+    bloc.add(const EditorCornerMoved(0, Pt(0.15, 0.12)));
+    await settle();
+    final first = bloc.state.pages[0].edits;
+    bloc.add(const EditorPageSelected(1));
+    await settle();
+    final second = bloc.state.current!.edits;
+    // A tiny touch on page 2: it goes back to page 2's own start.
+    bloc
+      ..add(const EditorCornerMoved(0, Pt(0.201, 0.201)))
+      ..add(const EditorCornerDragEnded());
+    await settle();
+    expect(bloc.state.current!.id, 'p2');
+    expect(bloc.state.current!.edits, second, reason: "not page 1's crop");
+    expect(bloc.state.pages[0].edits, first, reason: 'page 1 keeps the move');
+    await bloc.close();
+  });
+
+  test('v1.4 B23-9: compare never shows an older crop; Next drops an unfinished drag', () async {
+    final bloc = build();
+    await settle();
+    await enhance(bloc);
+    final oldQuick = bloc.state.comparePreview;
+    expect(oldQuick, isNotNull);
+    bloc
+      ..add(const EditorEnhanceClosed())
+      ..add(const EditorCornerMoved(0, Pt(0.15, 0.12)));
+    await settle();
+    // Before this crop's placeholder exists, compare has nothing (the
+    // filtered page shows) and the old one counts as stale.
+    final s = bloc.state;
+    if (s.quickFor(s.current!) == null) {
+      expect(s.comparePreview, isNull);
+      expect(s.staleVia(s.current!), isNotNull);
+    }
+    expect(s.comparePreview, isNot(oldQuick));
+    final moved = s.current!.edits;
+    bloc.prepareEnhance();
+    bloc.add(const EditorCornerDragEnded());
+    await settle();
+    expect(bloc.state.current!.edits, moved, reason: 'the drag start was dropped at Next');
+    await bloc.close();
+  });
+
   test(
     'P0-4: Enhance never shows the uncropped photo; compare shows the crop unfiltered',
     () async {
@@ -768,7 +816,8 @@ void main() {
       bloc.add(const EditorFilterThumbsRequested());
       await settle();
       final thumbs = bloc.state.filterThumbs[page.id]!;
-      expect(thumbs.keys, FilterType.values);
+      // B23-2: in strip order, FD Magic right after Auto.
+      expect(thumbs.keys, filterChoices(fdMagic: true));
       expect(thumbs.values.toSet().length, FilterType.values.length);
       verify(
         () => proc.renderFilterStrip(

@@ -215,7 +215,12 @@ class CameraAwesomeX : CameraInterface, FlutterPlugin, ActivityAware {
                     executor(activity!!), width,
                     maxFramesPerSecond = maxFramesPerSecond,
                 )
-                enableImageStream = autoStart
+                // Flash Dox patch (v1.4 B23-4 / B23-7): the analysis stream is
+                // bound now, once, whatever autoStart says; start / stop
+                // below only attach the Dart side. Each start used to bind
+                // the whole session again: a second exposure reset (white
+                // preview) and a preview restart at every camera open.
+                enableImageStream = true
                 updateLifecycle(activity!!)
             } catch (e: Exception) {
                 Log.e(CamerawesomePlugin.TAG, "error while enable image analysis", e)
@@ -283,16 +288,23 @@ class CameraAwesomeX : CameraInterface, FlutterPlugin, ActivityAware {
 
     override fun startAnalysis() {
         cameraState.apply {
+            // Flash Dox patch (v1.4 B23-4 / B23-7): already bound: no rebind
+            // (and no frame left waiting from before the last stop).
+            if (enableImageStream && imageAnalysisBuilder != null) {
+                imageAnalysisBuilder?.lastFrameAnalysisFinished()
+                return
+            }
             enableImageStream = true
             updateLifecycle(activity!!)
         }
     }
 
     override fun stopAnalysis() {
-        cameraState.apply {
-            enableImageStream = false
-            updateLifecycle(activity!!)
-        }
+        // Flash Dox patch (v1.4 B23-4 / B23-7): the stream stays bound (the
+        // Dart side stops listening); unbinding restarted the session. A
+        // frame still waiting for Dart's "done" is let go, or it would hold
+        // the stream after the next start.
+        cameraState.imageAnalysisBuilder?.lastFrameAnalysisFinished()
     }
 
     override fun requestPermissions(
@@ -700,21 +712,19 @@ class CameraAwesomeX : CameraInterface, FlutterPlugin, ActivityAware {
         try {
             val camera = cameraState.concurrentCamera?.cameras?.firstOrNull()
                 ?: cameraState.previewCamera!!
-            // Flash Dox patch (v1.4 B22-1): focus may stay put (no
-            // auto-cancel), but exposure and white balance are only metered
-            // at the point and stay continuous; B21-4's AE lock is removed
-            // (pages after the first came out dark and yellow).
+            // Flash Dox patch (v1.4 B22-1 / B23-3 / B23-4): a tap focuses and
+            // meters at the point, then CameraX goes back to continuous
+            // autofocus and its own metering. Never held: disableAutoCancel()
+            // kept AF and the AE/AWB spot fixed forever (the washed-out ID
+            // card of 29 Dec), so a zero or negative time means 3 s too.
             camera.cameraControl.startFocusAndMetering(
                 FocusMeteringAction.Builder(
                     autoFocusPoint,
                     FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB
-                ).apply {
-                    if (autoCancelDurationInMillis <= 0) {
-                        disableAutoCancel()
-                    } else {
-                        setAutoCancelDuration(autoCancelDurationInMillis, TimeUnit.MILLISECONDS)
-                    }
-                }.build()
+                ).setAutoCancelDuration(
+                    if (autoCancelDurationInMillis > 0) autoCancelDurationInMillis else 3000L,
+                    TimeUnit.MILLISECONDS
+                ).build()
             )
         } catch (e: CameraInfoUnavailableException) {
             throw e
@@ -837,6 +847,8 @@ class CameraAwesomeX : CameraInterface, FlutterPlugin, ActivityAware {
         // now, on a background thread, so the first camera open finds it
         // ready and the main thread is never held.
         FlashDoxCameraWarmup.start(binding.applicationContext)
+        // Flash Dox patch (v1.4 B23-3/4/5/7): the camera's state for Dart.
+        FlashDoxCamState.register(binding.binaryMessenger)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPluginBinding) {

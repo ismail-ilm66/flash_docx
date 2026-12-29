@@ -417,25 +417,40 @@
 /// Trigger focus on device at the specific point of the preview
 - (void)focusOnPoint:(CGPoint)position preview:(CGSize)preview error:(FlutterError * _Nullable __autoreleasing * _Nonnull)error {
   NSError *lockError;
-  if ([_captureDevice isFocusModeSupported:AVCaptureFocusModeAutoFocus] && [_captureDevice isFocusPointOfInterestSupported]) {
+  if ([_captureDevice isFocusModeSupported:AVCaptureFocusModeContinuousAutoFocus] && [_captureDevice isFocusPointOfInterestSupported]) {
     if ([_captureDevice lockForConfiguration:&lockError]) {
       if (lockError != nil) {
         *error = [FlutterError errorWithCode:@"FOCUS_ERROR" message:@"impossible to set focus point" details:@""];
         return;
       }
       
-      [_captureDevice setFocusPointOfInterest:position];
-      // Flash Dox patch (v1.4 B21-4 / B22-1): one focus scan, then held
-      // (AutoFocus ends in Locked); exposure is metered at the same point
-      // but stays continuous (never locked).
-      [_captureDevice setFocusMode:AVCaptureFocusModeAutoFocus];
-      if ([_captureDevice isExposurePointOfInterestSupported] && [_captureDevice isExposureModeSupported:AVCaptureExposureModeContinuousAutoExposure]) {
-        [_captureDevice setExposurePointOfInterest:position];
-        [_captureDevice setExposureMode:AVCaptureExposureModeContinuousAutoExposure];
-      }
-      
+      // Flash Dox patch (v1.4 B23-3 / B23-4): continuous autofocus and
+      // exposure at the tapped point for 3 s, then back to the centre.
+      // Nothing is ever locked.
+      [self flashDoxPointOfInterest:position];
       [_captureDevice unlockForConfiguration];
+      __weak typeof(self) weakSelf = self;
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        typeof(self) strongSelf = weakSelf;
+        if (strongSelf == nil) return;
+        NSError *again;
+        if ([strongSelf->_captureDevice lockForConfiguration:&again]) {
+          [strongSelf flashDoxPointOfInterest:CGPointMake(0.5, 0.5)];
+          [strongSelf->_captureDevice unlockForConfiguration];
+        }
+      });
     }
+  }
+}
+
+/// Flash Dox patch (v1.4 B23-3 / B23-4): continuous focus and exposure at
+/// [position] (the device must be locked for configuration).
+- (void)flashDoxPointOfInterest:(CGPoint)position {
+  [_captureDevice setFocusPointOfInterest:position];
+  [_captureDevice setFocusMode:AVCaptureFocusModeContinuousAutoFocus];
+  if ([_captureDevice isExposurePointOfInterestSupported] && [_captureDevice isExposureModeSupported:AVCaptureExposureModeContinuousAutoExposure]) {
+    [_captureDevice setExposurePointOfInterest:position];
+    [_captureDevice setExposureMode:AVCaptureExposureModeContinuousAutoExposure];
   }
 }
 

@@ -119,7 +119,8 @@ class _SettingsView extends StatelessWidget {
                           final v = await showChoiceSheet<FilterType>(
                             context,
                             title: l.settingsDefaultFilter,
-                            values: FilterType.values,
+                            // B23-2: FD Magic is for testing, never the default.
+                            values: filterChoices(fdMagic: false),
                             selected: s.defaultFilter,
                             labelOf: (f) => filterLabel(context, f),
                           );

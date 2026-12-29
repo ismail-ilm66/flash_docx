@@ -4,7 +4,21 @@
 /// camera's mode chips.
 enum ScanMode { document, idCard, passport, photo }
 
-enum FilterType { original, auto, idColor, colorBoost, grayscale, bwPrint }
+/// Append only: page edits store the name, Settings the name, and the
+/// v1.4 B23-2 `fdMagic` comes last so nothing shifts.
+enum FilterType { original, auto, idColor, colorBoost, grayscale, bwPrint, fdMagic }
+
+/// The filters offered, in strip order: v1.4 B23-2's "✦ FD Magic" right
+/// after Auto (when [fdMagic]: Remote Config `fd_magic_filter_enabled`).
+List<FilterType> filterChoices({required bool fdMagic}) => [
+  FilterType.original,
+  FilterType.auto,
+  if (fdMagic) FilterType.fdMagic,
+  FilterType.idColor,
+  FilterType.colorBoost,
+  FilterType.grayscale,
+  FilterType.bwPrint,
+];
 
 enum CardSide { front, back }
 

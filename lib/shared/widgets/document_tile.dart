@@ -276,5 +276,6 @@ String filterLabel(BuildContext context, FilterType f) {
     FilterType.grayscale => l.filterGrayscale,
     FilterType.idColor => l.filterIdColor,
     FilterType.bwPrint => l.filterBwPrint,
+    FilterType.fdMagic => l.filterFdMagic,
   };
 }

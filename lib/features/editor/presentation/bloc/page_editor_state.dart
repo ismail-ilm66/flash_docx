@@ -115,10 +115,17 @@ class PageEditorState extends Equatable {
   /// What Enhance shows now (P0-4): see [previewFor]. Null means "spinner".
   String? get shownPreview => current == null ? null : previewFor(current!);
 
-  /// "Hold to compare": the same crop with no filter.
-  String? get comparePreview => current == null
-      ? null
-      : quickFor(current!) ?? quickPreviews[current!.id];
+  /// "Hold to compare": the same crop with no filter. v1.4 B23-9: never
+  /// an older crop's placeholder; null until this crop's is made.
+  String? get comparePreview => current == null ? null : quickFor(current!);
+
+  /// v1.4 B23-9: which kind of image [p] has only for an older crop
+  /// (skipped, so Enhance asks for the right one): `look`, `quick` or null.
+  String? staleVia(ScanPage p) {
+    if (previewFor(p) == null && enhancePreviews.keys.any((k) => k.startsWith('${p.id}:'))) return 'look';
+    if (quickFor(p) == null && quickPreviews[p.id] != null) return 'quick';
+    return null;
+  }
 
   /// Crop, rotation and output shape: what a page's previews look like
   /// before the filter. In-memory keys only (not stable across launches).

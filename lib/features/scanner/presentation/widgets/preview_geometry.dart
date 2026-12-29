@@ -97,45 +97,35 @@ abstract final class PreviewGeometry {
   }
 }
 
-/// Round 11e, P0-28 (replaces 11d's full-screen cover): what you see is
-/// exactly what you get. The preview, the analysis frames and the photo
-/// are all 4:3; the preview is shown whole ("contain", nothing cut off) at
-/// full width, 3:4 portrait, right under the status bar. The top bar sits
-/// on it; under it, on black, the status chip, the mode strip and the
-/// shutter row. On a phone too short for that, the chip and the strip sit
-/// on the bottom of the preview (on a gradient); the shutter row is always
-/// on black, and the preview shrinks (centred, still 3:4) only if even the
-/// shutter row wouldn't fit.
+/// v1.4 B23-6 (like CamScanner, replaces round 11e's 3:4 "contain" box):
+/// the status bar is hidden on the camera, and the preview fills the
+/// screen from the top down to the mode strip, cover-fitted (a centred
+/// crop of the 4:3 stream; [PreviewGeometry] maps the crop). The top bar
+/// floats on it on a soft gradient, the hint is a pill near its bottom
+/// edge, and under it, on black, one compact block: the mode strip right
+/// above the shutter row (about 150 dp).
 class CameraLayout {
-  const CameraLayout._(this.box, this.guideArea, this.controlsTop, {required this.controlsOnPreview});
+  const CameraLayout._(this.box, this.guideArea, this.controlsTop);
 
-  /// Builds the layout for a [screen] with system [padding]. [modes]: the
-  /// mode strip is shown. The preview has the photo's shape (3:4).
+  /// Builds the layout for a [screen] with system [padding] (the status bar
+  /// hidden: only a cut-out is left on top). [modes]: the mode strip is
+  /// shown.
   factory CameraLayout.of(Size screen, EdgeInsets padding, {required bool modes}) {
-    const aspect = PreviewGeometry.defaultPhotoAspect;
     final controlsTop = screen.height - padding.bottom - controlsHeight;
-    var w = screen.width;
-    var h = w / aspect;
-    final maxH = controlsTop - padding.top;
-    if (h > maxH && maxH > 0) {
-      h = maxH;
-      w = h * aspect;
-    }
-    final box = Rect.fromLTWH((screen.width - w) / 2, padding.top, w, h);
-    final under = bottomOverlay(modes: modes) + chipGap;
-    final onPreview = controlsTop - box.bottom < under;
-    final top = topBar / h;
-    final bottom = onPreview ? (h - bottomOverlay(modes: modes)) / h : 1.0;
+    final bottom = math.max(screen.height * 0.4, controlsTop - (modes ? modeBand : 0));
+    final box = Rect.fromLTWH(0, 0, screen.width, bottom);
+    final h = box.height;
+    final top = (padding.top + topBar) / h;
+    final low = (h - hintChip - 2 * gap) / h;
     return CameraLayout._(
       box,
-      Rect.fromLTRB(0, math.min(top, 0.4), 1, math.max(bottom, 0.6)),
+      Rect.fromLTRB(0, math.min(top, 0.4), 1, math.max(low, 0.6)),
       controlsTop,
-      controlsOnPreview: onPreview,
     );
   }
 
-  /// The status chip's gap under the preview.
-  static const double chipGap = 12;
+  /// The mode strip's band between the preview and the shutter row.
+  static const double modeBand = modePills + gap;
 
   /// ✕ · title · flash, over the top of the box.
   static const double topBar = 70;
@@ -143,23 +133,16 @@ class CameraLayout {
   /// The shutter row (80) and its margins, at the bottom of the screen.
   static const double controlsHeight = 80 + 2 * 14;
 
-
   static const double modePills = 36;
   static const double hintChip = 40;
   static const double gap = 10;
 
-  /// How much of the box bottom the pills and the hint cover.
-  static double bottomOverlay({required bool modes}) => (modes ? modePills + gap : 0) + hintChip + gap;
-
-  /// The preview box, in screen pixels: 3:4, the photo exactly.
+  /// The preview box, in screen pixels: from the top of the screen to the
+  /// mode strip (B23-6; the 4:3 stream is cover-fitted into it).
   final Rect box;
 
   /// Where the shutter row starts, in screen pixels.
   final double controlsTop;
-
-  /// The chip and the mode strip sit on the bottom of the preview (a phone
-  /// too short to put them under it).
-  final bool controlsOnPreview;
 
   /// Where the ID / passport frame is centred: the part of the box between
   /// the top bar and the pills, as fractions of the box.

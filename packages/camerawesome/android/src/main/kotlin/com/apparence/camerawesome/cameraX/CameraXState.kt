@@ -10,6 +10,8 @@ import android.view.Surface
 import androidx.camera.camera2.internal.compat.CameraCharacteristicsCompat
 import androidx.camera.camera2.internal.compat.quirk.CamcorderProfileResolutionQuirk
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.*
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
@@ -114,6 +116,48 @@ data class CameraXState(
         enableAudioRecording,
     )
 
+    /** Flash Dox patch (v1.4 B23-5): 4:3, 1440×1080 or the closest above,
+     *  then below. */
+    private fun flashDoxPreviewSelector(): ResolutionSelector = ResolutionSelector.Builder()
+        .setAspectRatioStrategy(
+            if (aspectRatio == AspectRatio.RATIO_16_9) AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY
+            else AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
+        )
+        .setResolutionStrategy(
+            ResolutionStrategy(Size(1440, 1080), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+        )
+        .build()
+
+    /** Flash Dox patch (v1.4 B23-3/4/7): AF / AE state and preview frames. */
+    @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
+    private fun flashDoxWatch(builder: Preview.Builder) {
+        try {
+            Camera2Interop.Extender(builder).setSessionCaptureCallback(FlashDoxCamState.callback)
+        } catch (e: Exception) {
+            Log.w(CamerawesomePlugin.TAG, "Flash Dox: no capture callback", e)
+        }
+    }
+
+    /** Flash Dox patch (v1.4 B23-5): what each stream actually got. */
+    @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
+    @SuppressLint("RestrictedApi")
+    private fun flashDoxNoteSizes() {
+        fun name(s: Size?) = if (s == null) "?" else "${s.width}x${s.height}"
+        try {
+            FlashDoxCamState.preview = name(previews?.firstOrNull()?.resolutionInfo?.resolution)
+            FlashDoxCamState.capture = name(imageCaptures.firstOrNull()?.resolutionInfo?.resolution)
+            FlashDoxCamState.analysis = name(imageAnalysis?.resolutionInfo?.resolution)
+            val info = previewCamera?.cameraInfo
+            if (info != null) {
+                FlashDoxCamState.hwLevel = FlashDoxCamState.hwName(
+                    Camera2CameraInfo.from(info).getCameraCharacteristic(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(CamerawesomePlugin.TAG, "Flash Dox: sizes", e)
+        }
+    }
+
     /// Flash Dox patch (v1.4 B22-3): CAPTURE_MODE_ZERO_SHUTTER_LAG where the
     /// camera supports it and the flash is off (CameraX also falls back by
     /// itself when the flash fires), else CAPTURE_MODE_MINIMIZE_LATENCY.
@@ -123,11 +167,14 @@ data class CameraXState(
         return try {
             val info = cameraProvider.getCameraInfo(selector)
             if (info.isZslSupported && flashMode == FlashMode.NONE) {
+                FlashDoxCamState.captureMode = "zsl"
                 ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG
             } else {
+                FlashDoxCamState.captureMode = "min_latency"
                 ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
             }
         } catch (e: Exception) {
+            FlashDoxCamState.captureMode = "min_latency"
             ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
         }
     }
@@ -263,15 +310,13 @@ data class CameraXState(
                 if (sensors.first().position == PigeonSensorPosition.FRONT) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
             // Preview
             if (currentCaptureMode != CaptureModes.ANALYSIS_ONLY) {
-                previews!!.add(
-                    if (aspectRatio != null) {
-                        Preview.Builder()
-                            .setResolutionSelector(resolutionSelector)
-                            .build()
-                    } else {
-                        Preview.Builder().build()
-                    }
-                )
+                // Flash Dox patch (v1.4 B23-5): a 4:3 preview of 1440×1080 or
+                // more (closest higher, then lower), and (B23-3/4/7) the
+                // preview's capture results read by FlashDoxCamState.
+                val previewBuilder = Preview.Builder()
+                    .setResolutionSelector(flashDoxPreviewSelector())
+                flashDoxWatch(previewBuilder)
+                previews!!.add(previewBuilder.build())
 
                 previews!!.first().setSurfaceProvider(
                     surfaceProvider(executor(activity), sensors.first().deviceId ?: "0")
@@ -335,12 +380,14 @@ data class CameraXState(
                 .build()
 
             concurrentCamera = null
+            FlashDoxCamState.reset()
             previewCamera = cameraProvider.bindToLifecycle(
                 activity as LifecycleOwner,
                 cameraSelector,
                 useCaseGroupBuilder.build(),
             )
             previewCamera!!.cameraControl.enableTorch(flashMode == FlashMode.ALWAYS)
+            flashDoxNoteSizes()
         }
     }
 

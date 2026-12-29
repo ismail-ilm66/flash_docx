@@ -78,6 +78,7 @@ const _$FilterTypeEnumMap = {
   FilterType.colorBoost: 'colorBoost',
   FilterType.grayscale: 'grayscale',
   FilterType.bwPrint: 'bwPrint',
+  FilterType.fdMagic: 'fdMagic',
 };
 
 const _$PhotoBackgroundEnumMap = {

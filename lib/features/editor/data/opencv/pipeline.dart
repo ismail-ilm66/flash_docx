@@ -2744,9 +2744,9 @@ cv.Mat levelsL(cv.Mat bgr, double loPct, double hiPct, {double span = 252}) {
 /// Rounding between steps and then stretching contrast is what drew grey
 /// "marble" patches and contour lines on plain paper. [chroma] scales the
 /// colour (Colour boost 1.35, Grayscale 0).
-cv.Mat autoFilter(cv.Mat bgr, {double chroma = 1.10, bool protect = false, bool soft = false}) {
+cv.Mat autoFilter(cv.Mat bgr, {double chroma = 1.10, bool protect = false}) {
   final dn = denoise(bgr);
-  final out = autoFrom(dn, chroma: chroma, protect: protect, soft: soft);
+  final out = autoFrom(dn, chroma: chroma, protect: protect);
   dn.dispose();
   return out;
 }
@@ -3131,19 +3131,14 @@ double textPageStrength(cv.Mat gray) {
 /// (crayon fills, printed colour) out of the background division and the
 /// paper whitening. A result much darker than the page also takes the
 /// gentle path (R2-04's safety net).
-///
-/// v1.4 B11-3, [soft] (a blurry camera photo): no unsharp, and the darkest
-/// ink goes to L 24 rather than 0, so smeared text stays grey instead of
-/// turning into bold black blobs.
-cv.Mat autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect = false, bool soft = false}) {
-  if (soft) PerfLog.tagged('PAGE', {'auto': 'soft'}, isolate: 'worker');
-  if (!protect) return _autoFrom(dn, chroma: chroma, cacheKey: cacheKey, soft: soft);
+cv.Mat autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect = false}) {
+  if (!protect) return _autoFrom(dn, chroma: chroma, cacheKey: cacheKey);
   final share = colourShare(dn);
   if (share >= kCpGentle) {
     PerfLog.tagged('PAGE', {'colour_areas': share.toStringAsFixed(2), 'path': 'gentle'}, isolate: 'worker');
     return gentleColour(dn);
   }
-  final out = _autoFrom(dn, chroma: chroma, cacheKey: cacheKey, protect: true, lift: true, soft: soft);
+  final out = _autoFrom(dn, chroma: chroma, cacheKey: cacheKey, protect: true, lift: true);
   PerfLog.tagged('PAGE', {'colour_areas': share.toStringAsFixed(2), 'path': 'protected'}, isolate: 'worker');
   if (tooDark(out, dn)) {
     PerfLog.tagged('PAGE', {'fallback': 'too_dark', 'path': 'gentle'}, isolate: 'worker');
@@ -3153,7 +3148,7 @@ cv.Mat autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect
   return out;
 }
 
-cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect = false, bool lift = false, bool soft = false}) {
+cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect = false, bool lift = false}) {
   final flattened = _flatten(dn, cacheKey: cacheKey, protect: protect);
   final merged = flattened.flat;
   final colourAreas = flattened.colourAreas;
@@ -3163,12 +3158,6 @@ cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protec
     colourAreas?.dispose();
     throw const JobAborted('filter (flatten)');
   }
-  // v1.4 B22-4: a grainy photo (dim room) takes the soft path: no
-  // unsharp, ink floor 24, so the grain doesn't turn into specks and the
-  // text into blobs.
-  final grain = paperGrain(merged);
-  final grainy = grain > kGrainSoft;
-  final useSoft = soft || grainy;
   // To float Lab (L 0..100).
   final unit = merged.convertTo(cv.MatType.CV_32FC3, alpha: 1 / 255);
   merged.dispose();
@@ -3182,13 +3171,11 @@ cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protec
   final lSub = _subF(labCh[0]);
   final lo = _percentileOf(lSub, 1);
   final hi = _percentileOf(lSub, 99.5);
-  // B11-3: soft maps [lo, hi] to [24, 99] instead of [0, 99].
-  final floor = useSoft ? kSoftInkFloor : 0.0;
-  final k = (99.0 - floor) / math.max(1e-3, hi - lo);
+  final k = 99.0 / math.max(1e-3, hi - lo);
   final stretched = labCh[0].convertTo(
     cv.MatType.CV_32FC1,
     alpha: k,
-    beta: floor - lo * k,
+    beta: -lo * k,
   );
   final l = _clip(stretched, 0, 100);
   stretched.dispose();
@@ -3217,172 +3204,19 @@ cv.Mat _autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protec
   lab2.dispose();
   final f255 = bgrF.convertTo(cv.MatType.CV_32FC3, alpha: 255);
   bgrF.dispose();
-  // Unsharp (not on a blurry photo, B11-3), then the only rounding.
-  final cv.Mat out;
-  if (useSoft) {
-    out = f255.convertTo(cv.MatType.CV_8UC3);
-    f255.dispose();
-  } else {
-    final blur = cv.gaussianBlur(f255, (0, 0), 1.2);
-    final sharp = cv.addWeighted(f255, 1.35, blur, -0.35, 0);
-    out = sharp.convertTo(cv.MatType.CV_8UC3);
-    for (final x in [f255, blur, sharp]) {
-      x.dispose();
-    }
+  // Unsharp, then the only rounding.
+  final blur = cv.gaussianBlur(f255, (0, 0), 1.2);
+  final sharp = cv.addWeighted(f255, 1.35, blur, -0.35, 0);
+  final out = sharp.convertTo(cv.MatType.CV_8UC3);
+  for (final x in [f255, blur, sharp]) {
+    x.dispose();
   }
-  final cv.Mat result;
-  if (lift) {
-    // R2-04 Fix 1: blue / red / green pen stays coloured (not on colour areas).
-    result = inkColourLift(out, areas: colourAreas);
-    out.dispose();
-    colourAreas?.dispose();
-  } else {
-    result = out;
-  }
-  // B22-4: tiny light-grey blobs left by the grain go white.
-  final specks = removeLightSpecks(result);
-  PerfLog.tagged('ENH', {'grain': grain.toStringAsFixed(4), 'path': useSoft ? 'soft' : 'normal', 'specks_removed': specks}, isolate: 'worker');
-  return result;
-}
-
-/// v1.4 B22-4: paper grain above this (σ of the paper on the flattened
-/// page, 0..1) takes Auto's soft path. Where reference `fd_auto_v3.py`
-/// starts lowering its white point (1 − 4σ < 0.92). To be tuned on the
-/// owner's same-room photos ("Save original photos").
-const double kGrainSoft = 0.02;
-
-/// v1.4 B22-4, reference `fd_auto_v3.py` step 3: the paper's grain on the
-/// flattened page ([flat], float BGR, paper ≈ 255): σ = 1.4826 × MAD of
-/// the grey value (0..1) on paper pixels (> 0.85, with paper 2 px around:
-/// not letter edges; that check is ours, not the reference's), every 4th
-/// pixel of every 4th row (a resized copy would average the grain away).
-/// 0.02 when there's too little paper to judge. Histogram median: no sort.
-double paperGrain(cv.Mat flat) {
-  final h = flat.rows;
-  final w = flat.cols;
-  final ch = flat.channels;
-  if (h == 0 || w == 0 || ch < 3) return 0.02;
-  final cont = flat.isContinuous ? flat : flat.clone();
-  final bytes = cont.data;
-  final f = bytes.buffer.asFloat32List(bytes.offsetInBytes, h * w * ch);
-  // 0.85 .. 1.25 in 0.0005 steps.
-  const lo = 0.85;
-  const step = 0.0005;
-  const bins = 800;
-  final hist = Int32List(bins);
-  var n = 0;
-  double grey(int x, int y) {
-    final i = (y * w + x) * ch;
-    return (f[i] + f[i + 1] + f[i + 2]) / (3 * 255);
-  }
-
-  // Open paper only: the pixels 2 px around are paper too, so the soft
-  // edges of letters (or of a smear) aren't read as grain.
-  for (var y = 2; y < h - 2; y += 4) {
-    for (var x = 2; x < w - 2; x += 4) {
-      final g = grey(x, y);
-      if (g <= lo) continue;
-      if (grey(x - 2, y) <= lo || grey(x + 2, y) <= lo || grey(x, y - 2) <= lo || grey(x, y + 2) <= lo) continue;
-      hist[math.min(bins - 1, ((g - lo) / step).floor())]++;
-      n++;
-    }
-  }
-  if (!identical(cont, flat)) cont.dispose();
-  if (n <= 1000) return 0.02;
-  int medianBin(Int32List hh, int total) {
-    var acc = 0;
-    for (var b = 0; b < hh.length; b++) {
-      acc += hh[b];
-      if (acc * 2 >= total) return b;
-    }
-    return hh.length - 1;
-  }
-
-  final med = medianBin(hist, n);
-  // |v − median| in the same bins.
-  final dev = Int32List(bins);
-  for (var b = 0; b < bins; b++) {
-    if (hist[b] > 0) dev[(b - med).abs()] += hist[b];
-  }
-  final mad = (medianBin(dev, n) + 0.5) * step;
-  return 1.4826 * mad;
-}
-
-/// v1.4 B22-4, reference `fd_auto_v3.py` step 5: on an 8-bit BGR page,
-/// blobs darker than 235 that are tiny (≤ 0.0015 % of the page, at least
-/// 4 px), never darker than 150 (light grey: grain, not ink) and alone
-/// (no other mark within [kSpeckNear] of the page; not in the reference,
-/// added so faint print keeps its thin strokes) are painted white, in
-/// place. Returns how many were removed.
-int removeLightSpecks(cv.Mat bgr) {
-  final h = bgr.rows;
-  final w = bgr.cols;
-  final gray = cv.cvtColor(bgr, cv.COLOR_BGR2GRAY);
-  final mask = cv.threshold(gray, 234, 255, cv.THRESH_BINARY_INV).$2;
-  final labels = cv.Mat.empty();
-  final stats = cv.Mat.empty();
-  final centroids = cv.Mat.empty();
-  final count = cv.connectedComponentsWithStats(mask, labels, stats, centroids, 8, cv.MatType.CV_32S, -1);
-  centroids.dispose();
-  mask.dispose();
-  var removed = 0;
-  if (count > 1) {
-    final n = h * w;
-    final maxArea = math.max(4, (h * w * 1.5e-5).toInt());
-    final st = _statsOf(stats, count);
-    final small = List<bool>.generate(count, (c) => c > 0 && st[c * 5 + 4] <= maxArea);
-    if (small.contains(true)) {
-      final g = Uint8List.fromList(gray.data);
-      final lab = labels.data.buffer.asInt32List(labels.data.offsetInBytes, n);
-      final mins = Uint8List(count)..fillRange(0, count, 255);
-      for (var i = 0; i < n; i++) {
-        final c = lab[i];
-        if (small[c] && g[i] < mins[c]) mins[c] = g[i];
-      }
-      final light = List<bool>.generate(count, (c) => small[c] && mins[c] >= 150);
-      // Only ALONE (round 12's lesson, [kSpeckNear]): a light fragment
-      // next to other marks is faint print (a digit's thin stroke, an
-      // i-dot) and stays; grain on open paper goes.
-      final others = Uint8List(n);
-      for (var i = 0; i < n; i++) {
-        final c = lab[i];
-        if (c > 0 && !light[c]) others[i] = 255;
-      }
-      final om = cv.Mat.fromList(h, w, cv.MatType.CV_8UC1, others);
-      final rr = math.max(3, (kSpeckNear * math.max(h, w)).toInt());
-      final kn = cv.getStructuringElement(cv.MORPH_ELLIPSE, (2 * rr + 1, 2 * rr + 1));
-      final near = _dilate(om, kn);
-      om.dispose();
-      kn.dispose();
-      final nearPx = Uint8List.fromList(near.data);
-      near.dispose();
-      final kill = List<bool>.of(light);
-      for (var i = 0; i < n; i++) {
-        final c = lab[i];
-        if (kill[c] && nearPx[i] != 0) kill[c] = false;
-      }
-      for (final k in kill) {
-        if (k) removed++;
-      }
-      if (removed > 0) {
-        final cont = bgr.isContinuous;
-        if (cont) {
-          final px = bgr.data;
-          for (var i = 0; i < n; i++) {
-            if (kill[lab[i]]) {
-              px[i * 3] = 255;
-              px[i * 3 + 1] = 255;
-              px[i * 3 + 2] = 255;
-            }
-          }
-        }
-      }
-    }
-  }
-  labels.dispose();
-  stats.dispose();
-  gray.dispose();
-  return removed;
+  if (!lift) return out;
+  // R2-04 Fix 1: blue / red / green pen stays coloured (not on colour areas).
+  final lifted = inkColourLift(out, areas: colourAreas);
+  out.dispose();
+  colourAreas?.dispose();
+  return lifted;
 }
 
 /// Reference `_despeckle_L` (round 11b): dim-light photos leave small grey
@@ -4538,16 +4372,174 @@ cv.Mat colorBoostFilter(cv.Mat bgr) => autoFilter(bgr, chroma: 1.35, protect: tr
 /// [colorBoostFilter] from an already cleaned page.
 cv.Mat colorBoostFrom(cv.Mat dn, {String? cacheKey}) => autoFrom(dn, chroma: 1.35, cacheKey: cacheKey, protect: true);
 
+// ---------------------------------------------------------------------------
+// v1.4 B23-2: "FD Magic" (a separate filter; Auto stays the v1.0.3+11 Auto)
+// ---------------------------------------------------------------------------
+
+/// Reference `fd_magic_filter.py` (29 Dec 2026), line for line: 3×3
+/// median, divide by the paper (max filter + blur on a 1/4 copy), white
+/// point from the paper grain, black point from the ink, half the colour,
+/// straight ramp, light-grey specks painted white. No sharpening.
+cv.Mat fdMagicFilter(cv.Mat bgr) {
+  final dn = cv.medianBlur(bgr, 3);
+  final out = fdMagicFrom(dn);
+  dn.dispose();
+  return out;
+}
+
+/// [fdMagicFilter] without its median (a cleaned page is denoised already).
+cv.Mat fdMagicFrom(cv.Mat page) => _part('fd_magic', () {
+  final sw = Stopwatch()..start();
+  final out = _fdMagic(page);
+  PerfLog.tagged('ENH', {'filter': 'fd_magic', 'ms': sw.elapsedMilliseconds}, isolate: 'worker');
+  return out;
+});
+
+/// The share of ink colour FD Magic keeps.
+const double kFdMagicKeepColour = 0.5;
+
+cv.Mat _fdMagic(cv.Mat dn) {
+  final h = dn.rows;
+  final w = dn.cols;
+  final f = dn.convertTo(cv.MatType.CV_32FC3);
+  // 2) Paper background on a 1/4 copy.
+  final small = cv.resize(f, ((w * 0.25).round(), (h * 0.25).round()), interpolation: cv.INTER_AREA);
+  final k = math.max(3, (math.min(small.rows, small.cols) * 0.02).toInt() | 1);
+  final kern = cv.getStructuringElement(cv.MORPH_ELLIPSE, (k, k));
+  final dil = _dilate(small, kern);
+  kern.dispose();
+  small.dispose();
+  final blur = cv.gaussianBlur(dil, (0, 0), k * 1.5);
+  dil.dispose();
+  final bg0 = cv.resize(blur, (w, h), interpolation: cv.INTER_LINEAR);
+  blur.dispose();
+  final ones = cv.Mat.fromScalar(h, w, cv.MatType.CV_32FC3, cv.Scalar.all(1));
+  final bg = cv.max(bg0, ones);
+  bg0.dispose();
+  ones.dispose();
+  final r = cv.divide(f, bg);
+  f.dispose();
+  bg.dispose();
+  // g = mean of the three ratios.
+  final ch = cv.split(r);
+  final s01 = cv.add(ch[0], ch[1]);
+  final s012 = cv.add(s01, ch[2]);
+  s01.dispose();
+  for (final c in ch) {
+    c.dispose();
+  }
+  final g = s012.convertTo(cv.MatType.CV_32FC1, alpha: 1 / 3);
+  s012.dispose();
+  // 3) Paper grain on every 4th pixel of every 4th row.
+  final gv = _floats(g);
+  final hh = (h + 3) ~/ 4;
+  final ww = (w + 3) ~/ 4;
+  final sub = Float32List(hh * ww);
+  for (var y = 0; y < hh; y++) {
+    for (var x = 0; x < ww; x++) {
+      sub[y * ww + x] = gv[(y * 4) * w + x * 4];
+    }
+  }
+  final paper = <double>[for (final v in sub) if (v > 0.85) v];
+  var sigma = 0.02;
+  if (paper.length > 1000) {
+    final med = _medianOf(paper);
+    sigma = 1.4826 * _medianOf([for (final v in paper) (v - med).abs()]);
+  }
+  final white = (1.0 - 4.0 * sigma).clamp(0.78, 0.92);
+  // Ink: the page centre only (rings and shadows at the edges aren't ink).
+  final inks = <double>[];
+  for (var y = (hh * 0.06).toInt(); y < (hh * 0.94).toInt(); y++) {
+    for (var x = (ww * 0.06).toInt(); x < (ww * 0.94).toInt(); x++) {
+      final v = sub[y * ww + x];
+      if (v < white - 0.15) inks.add(v);
+    }
+  }
+  final ink = inks.length > 300 ? _medianOf(inks) : white - 0.32;
+  final black = (ink + 0.05).clamp(white - 0.32, white - 0.18);
+  // 4) Half the colour, straight ramp black..white (the −0.4999 makes the
+  // rounding a truncation, as numpy's astype).
+  final g3 = cv.merge(cv.VecMat.fromList([g, g, g]));
+  g.dispose();
+  final mixed = cv.addWeighted(r, kFdMagicKeepColour, g3, 1 - kFdMagicKeepColour, 0);
+  r.dispose();
+  g3.dispose();
+  final scale = 255.0 / (white - black);
+  final out = mixed.convertTo(cv.MatType.CV_8UC3, alpha: scale, beta: -black * scale - 0.4999);
+  mixed.dispose();
+  // 5) Specks.
+  final removed = _fdMagicSpecks(out);
+  PerfLog.tagged('ENH', {'fd_magic_sigma': sigma.toStringAsFixed(4), 'white': white.toStringAsFixed(3), 'black': black.toStringAsFixed(3), 'specks_removed': removed}, isolate: 'worker');
+  return out;
+}
+
+/// Reference speck step: blobs darker than 235, at most 0.0015 % of the
+/// page (at least 4 px) and never darker than 150 go white, in place.
+int _fdMagicSpecks(cv.Mat bgr) {
+  final h = bgr.rows;
+  final w = bgr.cols;
+  final n = h * w;
+  final gray = cv.cvtColor(bgr, cv.COLOR_BGR2GRAY);
+  final mask = cv.threshold(gray, 234, 255, cv.THRESH_BINARY_INV).$2;
+  final labels = cv.Mat.empty();
+  final stats = cv.Mat.empty();
+  final centroids = cv.Mat.empty();
+  final count = cv.connectedComponentsWithStats(mask, labels, stats, centroids, 8, cv.MatType.CV_32S, -1);
+  centroids.dispose();
+  mask.dispose();
+  var removed = 0;
+  if (count > 1 && bgr.isContinuous) {
+    final maxArea = math.max(4, (n * 1.5e-5).toInt());
+    final st = _statsOf(stats, count);
+    final small = List<bool>.generate(count, (c) => c > 0 && st[c * 5 + 4] <= maxArea);
+    if (small.contains(true)) {
+      final gp = gray.data;
+      final lab = labels.data.buffer.asInt32List(labels.data.offsetInBytes, n);
+      final mins = Uint8List(count)..fillRange(0, count, 255);
+      for (var i = 0; i < n; i++) {
+        final c = lab[i];
+        if (small[c] && gp[i] < mins[c]) mins[c] = gp[i];
+      }
+      final kill = List<bool>.generate(count, (c) => small[c] && mins[c] >= 150);
+      for (final x in kill) {
+        if (x) removed++;
+      }
+      if (removed > 0) {
+        final px = bgr.data;
+        for (var i = 0; i < n; i++) {
+          if (kill[lab[i]]) {
+            px[i * 3] = 255;
+            px[i * 3 + 1] = 255;
+            px[i * 3 + 2] = 255;
+          }
+        }
+      }
+    }
+  }
+  labels.dispose();
+  stats.dispose();
+  gray.dispose();
+  return removed;
+}
+
+/// numpy's median: the middle value, or the mean of the two middle ones.
+double _medianOf(List<double> v) {
+  final a = Float64List.fromList(v)..sort();
+  final m = a.length ~/ 2;
+  return a.length.isOdd ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
 /// Filters whose Enhance result is cached between renders (the Auto look).
 bool usesAutoBase(FilterType f) => f == FilterType.auto;
 
-cv.Mat applyFilter(cv.Mat bgr, FilterType filter, {bool soft = false}) => switch (filter) {
+cv.Mat applyFilter(cv.Mat bgr, FilterType filter) => switch (filter) {
   FilterType.original => bgr.clone(),
-  FilterType.auto => autoFilter(bgr, protect: true, soft: soft),
+  FilterType.auto => autoFilter(bgr, protect: true),
   FilterType.idColor => idColorFilter(bgr),
   FilterType.colorBoost => colorBoostFilter(bgr),
   FilterType.grayscale => grayscaleFilter(bgr),
   FilterType.bwPrint => bwPrintFilter(bgr),
+  FilterType.fdMagic => fdMagicFilter(bgr),
 };
 
 // ---------------------------------------------------------------------------
@@ -4568,13 +4560,15 @@ cv.Mat cleanPage(cv.Mat warped, {bool card = false, bool quick = false}) {
 /// [filter] on a cleaned page: the filter's own steps without its
 /// denoise. `original` isn't a cleaned look (it's the raw page): callers
 /// render it from the original instead; here it is just a copy.
-cv.Mat applyFilterFromClean(cv.Mat clean, FilterType filter, {String? cacheKey, bool soft = false}) => switch (filter) {
+cv.Mat applyFilterFromClean(cv.Mat clean, FilterType filter, {String? cacheKey}) => switch (filter) {
   FilterType.original => clean.clone(),
-  FilterType.auto => autoFrom(clean, cacheKey: cacheKey, protect: true, soft: soft),
+  FilterType.auto => autoFrom(clean, cacheKey: cacheKey, protect: true),
   FilterType.idColor => idColorFrom(clean),
   FilterType.colorBoost => colorBoostFrom(clean, cacheKey: cacheKey),
   FilterType.grayscale => grayscaleFrom(clean, cacheKey: cacheKey),
   FilterType.bwPrint => bwPrintFrom(clean, cacheKey: cacheKey),
+  // B23-2: the cleaned page is denoised already: no median.
+  FilterType.fdMagic => fdMagicFrom(clean),
 };
 
 /// Round 11l, P0-45: what [filter] roughly does to a page, for Enhance's
@@ -4584,6 +4578,8 @@ cv.Mat applyFilterFromClean(cv.Mat clean, FilterType filter, {String? cacheKey, 
 /// test phone; the page itself always gets the real filter.
 cv.Mat filterSketch(cv.Mat bgr, FilterType filter) {
   if (filter == FilterType.original) return bgr.clone();
+  // B23-2: FD Magic is cheap at 240 px: its thumbnail is the real thing.
+  if (filter == FilterType.fdMagic) return _fdMagic(bgr);
   // Paper to white: divide by the page's own blurred light.
   final light = cv.gaussianBlur(bgr, (0, 0), math.max(bgr.cols, bgr.rows) / 12);
   final f = bgr.convertTo(cv.MatType.CV_32FC3);
@@ -4594,7 +4590,7 @@ cv.Mat filterSketch(cv.Mat bgr, FilterType filter) {
     m.dispose();
   }
   switch (filter) {
-    case FilterType.auto || FilterType.idColor:
+    case FilterType.auto || FilterType.idColor || FilterType.fdMagic:
       return even;
     case FilterType.colorBoost:
       final hsv = cv.cvtColor(even, cv.COLOR_BGR2HSV);
@@ -4699,10 +4695,6 @@ double cardSharpnessOf(cv.Mat img, Quad quad, double aspect) {
   return (sharpness: variance, brightness: brightness);
 }
 
-/// v1.4 B11-3: the darkest ink in a soft Auto ([autoFrom] `soft`), on L
-/// 0..100.
-const double kSoftInkFloor = 24;
-
 /// v1.4 B11-3: variance of the Laplacian of the cropped [page], on a copy
 /// at most 1000 px long (never enlarged: enlarging softens it).
 double pageSharpness(cv.Mat page) {
@@ -4744,7 +4736,7 @@ cv.Mat renderEdits(String path, PageEdits edits, {int? maxLongEdge, bool preview
   // Update 2, U2-21: never on the crop-only placeholder.
   final cropped = previewDecode ? cropped0 : penMarksPass(cropped0, edits);
   if (!identical(cropped, cropped0)) cropped0.dispose();
-  final filtered = applyFilter(cropped, edits.filter, soft: edits.blurry);
+  final filtered = applyFilter(cropped, edits.filter);
   cropped.dispose();
   timer?.lap('filter ${edits.filter.name}');
   return finishEdits(filtered, edits, timer: timer);
@@ -4998,7 +4990,7 @@ cv.Mat renderFromClean(
     throw const JobAborted('load');
   }
   final penned = penMarksPass(sized, edits);
-  final filtered = applyFilterFromClean(penned, edits.filter, cacheKey: '$basePath@${penned.cols}${edits.penMarks ? '#pen' : ''}', soft: edits.blurry);
+  final filtered = applyFilterFromClean(penned, edits.filter, cacheKey: '$basePath@${penned.cols}${edits.penMarks ? '#pen' : ''}');
   if (!identical(penned, sized)) penned.dispose();
   sized.dispose();
   timer?.lap('filter ${edits.filter.name}');
@@ -6412,11 +6404,11 @@ cv.Mat _renderLook(
   if (!identical(work, work0)) work0.dispose();
   try {
     if (autoBasePath == null || !usesAutoBase(edits.filter)) {
-      final out = applyFilter(work, edits.filter, soft: edits.blurry);
+      final out = applyFilter(work, edits.filter);
       timer?.lap('filter ${edits.filter.name}');
       return out;
     }
-    final auto = _autoBase(work, autoBasePath, timer, soft: edits.blurry);
+    final auto = _autoBase(work, autoBasePath, timer);
     timer?.lap('filter ${edits.filter.name} from auto base');
     return auto;
   } finally {
@@ -6502,11 +6494,11 @@ cv.Mat _renderLookFromClean(
   final key = '$cleanPreviewPath${edits.penMarks ? '#pen' : ''}';
   try {
     if (autoPath == null || !usesAutoBase(edits.filter)) {
-      final out = applyFilterFromClean(page, edits.filter, cacheKey: key, soft: edits.blurry);
+      final out = applyFilterFromClean(page, edits.filter, cacheKey: key);
       timer?.lap('filter ${edits.filter.name}');
       return out;
     }
-    final auto = _autoBase(page, autoPath, timer, cleaned: true, cacheKey: key, soft: edits.blurry);
+    final auto = _autoBase(page, autoPath, timer, cleaned: true, cacheKey: key);
     timer?.lap('filter ${edits.filter.name} from auto');
     return auto;
   } finally {
@@ -6544,7 +6536,7 @@ cv.Mat _finishLook(cv.Mat look, PageEdits edits) => _withoutFingers(withCleanBor
 
 /// [autoFilter] of [work] ([autoFrom] when [cleaned]), read from [path] if
 /// an earlier look wrote it.
-cv.Mat _autoBase(cv.Mat work, String path, StepTimer? timer, {bool cleaned = false, String? cacheKey, bool soft = false}) {
+cv.Mat _autoBase(cv.Mat work, String path, StepTimer? timer, {bool cleaned = false, String? cacheKey}) {
   if (File(path).existsSync()) {
     final m = cv.imread(path, flags: cv.IMREAD_COLOR);
     if (!m.isEmpty) {
@@ -6553,7 +6545,7 @@ cv.Mat _autoBase(cv.Mat work, String path, StepTimer? timer, {bool cleaned = fal
     }
     m.dispose();
   }
-  final auto = cleaned ? autoFrom(work, cacheKey: cacheKey, protect: true, soft: soft) : autoFilter(work, protect: true, soft: soft);
+  final auto = cleaned ? autoFrom(work, cacheKey: cacheKey, protect: true) : autoFilter(work, protect: true);
   timer?.lap(cleaned ? 'auto' : 'auto base (denoise)');
   // Round 11c (A4): JPEG q95, not PNG; renamed so a half-written file is
   // never read.

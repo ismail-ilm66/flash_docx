@@ -163,3 +163,15 @@ bool _tiffLittle(Uint8List b, int at) {
   }
   return true;
 }
+
+/// Clockwise quarter turns an EXIF [orientation] shows (mirrored values
+/// count as their turn).
+int exifTurns(int orientation) => switch (orientation) {
+  3 || 4 => 2,
+  5 || 6 => 1,
+  7 || 8 => 3,
+  _ => 0,
+};
+
+/// The EXIF orientation that shows a picture turned [turns] clockwise.
+int orientationForTurns(int turns) => const [1, 6, 3, 8][((turns % 4) + 4) % 4];
