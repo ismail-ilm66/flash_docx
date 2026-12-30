@@ -1077,28 +1077,46 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// The live frame's brightness in the middle 60 % (where the page is),
   /// every 4th pixel of the luma plane (NV21) or of the colours (BGRA).
   void _measureDark(Uint8List bytes, int w, int h, int stride, {required bool nv21}) {
+    int at(int x, int y) {
+      if (nv21) {
+        final i = y * stride + x;
+        return i < bytes.length ? bytes[i] : -1;
+      }
+      final i = y * stride + x * 4;
+      return i + 2 < bytes.length ? (bytes[i] + bytes[i + 1] + bytes[i + 2]) ~/ 3 : -1;
+    }
+
     var sum = 0;
     var n = 0;
-    var burnt = 0;
     for (var y = (h * 0.2).toInt(); y < h * 0.8; y += 4) {
       for (var x = (w * 0.2).toInt(); x < w * 0.8; x += 4) {
-        final int v;
-        if (nv21) {
-          final i = y * stride + x;
-          if (i >= bytes.length) continue;
-          v = bytes[i];
-        } else {
-          final i = y * stride + x * 4;
-          if (i + 2 >= bytes.length) continue;
-          v = (bytes[i] + bytes[i + 1] + bytes[i + 2]) ~/ 3;
-        }
+        final v = at(x, y);
+        if (v < 0) continue;
         sum += v;
-        if (v >= _glareLuma) burnt++;
         n++;
       }
     }
     if (n == 0) return;
-    _measureGlare(burnt / n);
+    // v1.5: glare is measured on the card itself (its live outline, else
+    // the on-screen card frame): a card shot from further away is a small
+    // part of the frame, and its reflection was too small a share of it.
+    final card = _glareArea();
+    if (card != null) {
+      var cn = 0;
+      var burnt = 0;
+      final step = math.max(1, ((card.width * w) / 80).floor());
+      for (var y = (card.top * h).floor(); y < card.bottom * h; y += step) {
+        for (var x = (card.left * w).floor(); x < card.right * w; x += step) {
+          final v = at(x, y);
+          if (v < 0) continue;
+          if (v >= _glareLuma) burnt++;
+          cn++;
+        }
+      }
+      _measureGlare(cn == 0 ? 0 : burnt / cn);
+    } else {
+      _measureGlare(0);
+    }
     final luma = sum / n;
     final now = DateTime.now();
     if (luma < _darkLuma) {
@@ -1118,19 +1136,40 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// A pixel this bright is a reflection: no text survives in it.
   static const _glareLuma = 250;
 
-  /// Share of the card area burnt out that counts as glare (1.5 %), held
+  /// Share of the card area burnt out that counts as glare (1 %), held
   /// for [_glareHold].
-  static const _glareShare = 0.015;
+  static const _glareShare = 0.01;
   static const _glareHold = Duration(milliseconds: 600);
   DateTime? _glareSince;
   bool _glare = false;
 
-  /// ID card / passport modes only (a plastic sleeve or laminate); a white
-  /// page in Document mode is meant to be bright.
+  /// Where glare is measured (photo / frame fractions): ID card and
+  /// passport modes only (a plastic sleeve or laminate; a white page in
+  /// Document mode is meant to be bright), on the card's live outline, else
+  /// on the card frame shown on screen.
+  Rect? _glareArea() {
+    if (!mounted) return null;
+    final guideAspect = context.read<ScanSessionBloc>().state.rules.aspectRatio;
+    if (guideAspect == null) return null;
+    final q = _outline ??
+        PreviewGeometry.guideQuad(guideAspect, photoAspect: _photoAspect, viewport: _layout.box.size, area: _layout.guideArea);
+    final xs = [for (final p in q.points) p.x];
+    final ys = [for (final p in q.points) p.y];
+    final r = Rect.fromLTRB(xs.reduce(math.min), ys.reduce(math.min), xs.reduce(math.max), ys.reduce(math.max));
+    return r.intersect(const Rect.fromLTWH(0, 0, 1, 1));
+  }
+
+  DateTime? _glareLogged;
+
   void _measureGlare(double share) {
-    final card = mounted && context.read<ScanSessionBloc>().state.rules.aspectRatio != null;
     final now = DateTime.now();
-    if (card && share >= _glareShare) {
+    // What the live frames really show, to tune the threshold from logs
+    // (preview frames clip differently from the saved photo).
+    if (share >= 0.002 && (_glareLogged == null || now.difference(_glareLogged!) >= const Duration(seconds: 2))) {
+      _glareLogged = now;
+      PerfLog.tagged('CAM', {'glare_share': (share * 100).toStringAsFixed(2)});
+    }
+    if (share >= _glareShare) {
       _glareSince ??= now;
     } else {
       _glareSince = null;

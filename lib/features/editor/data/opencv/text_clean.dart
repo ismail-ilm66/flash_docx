@@ -167,12 +167,26 @@ cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paper
   final inkMat = _mat(h, w, cv.MatType.CV_8UC1, inkm);
   final inkGrown = cv.dilate(inkMat, k3, borderValue: _neutralBorder);
   inkMat.dispose();
-  final lc = _strokeCores(g, Uint8List.fromList(inkGrown.data), h, w, med);
-  final gMat = _mat(h, w, cv.MatType.CV_32FC1, g);
-  final gbMat = cv.gaussianBlur(gMat, (0, 0), look.sharpSigma);
-  gMat.dispose();
-  final gb = _floats(gbMat, 1);
-  gbMat.dispose();
+  final grown = Uint8List.fromList(inkGrown.data);
+  final lc = _strokeCores(g, grown, h, w, med);
+  final lcMax = med - 0.10;
+
+  // 5) Far or soft photos (owner, 30 Dec: a page shot from far away came
+  // out bold and blurry): how blurred the text edges are, from their
+  // steepest slope against their stroke's contrast. A blurred thin stroke
+  // looks wider and paler, so it is deblurred first (Richardson-Lucy with
+  // that blur) and its edge drawn a little towards its core, with a
+  // steeper curve. A sharp page (blur <= 1.2 px) is cleaned as before.
+  final blur = _edgeBlur(g, grown, lc, lcMax, med, h, w);
+  final extra = math.max(0.0, blur - 1.2);
+  final Float32List gs;
+  if (blur > 1.3) {
+    final gd = _deconvolve(g, h, w, med, blur, 8);
+    gs = _unsharp(gd, h, w, look.sharpSigma, look.sharpen);
+  } else {
+    gs = _unsharp(g, h, w, blur > 1.2 ? math.max(look.sharpSigma, blur) : look.sharpSigma, math.min(2.0, look.sharpen + 0.6 * extra));
+  }
+  report?.blur = blur;
 
   // Soft masks for the blend.
   final grownF = inkGrown.convertTo(cv.MatType.CV_32FC1);
@@ -193,20 +207,20 @@ cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paper
   k3.dispose();
 
   // The edge curve as a table: symmetric about 0.5, so a stroke's half-way
-  // edge stays where it was.
+  // edge stays where it was; on a blurred page steeper, and centred a
+  // little towards the core (a blurred thin stroke's true edge is there).
   const steps = 4096;
   final curve = Float32List(steps + 1);
-  final c = look.curve;
+  final c = math.min(8.0, look.curve * math.max(1.0, blur / 1.2));
+  final mid = math.max(0.3, 0.5 - 0.20 * extra);
   final norm = _tanh(c * 0.5);
   for (var s = 0; s <= steps; s++) {
-    curve[s] = 0.5 + 0.5 * _tanh(c * (s / steps - 0.5)) / norm;
+    curve[s] = 0.5 + 0.5 * _tanh(c * (s / steps - mid)) / norm;
   }
 
   final out = Uint8List(n * 3);
-  final sharpen = look.sharpen;
   final colour = look.colour;
   final flatColour = look.flatColour;
-  final lcMax = med - 0.10;
   for (var i = 0, j = 0; i < n; i++, j += 3) {
     final mi = mInk[i];
     final mc = mCol[i];
@@ -222,8 +236,7 @@ cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paper
       final gv = g[i];
       var core = lc[i];
       if (core > lcMax) core = lcMax;
-      final gs = gv + sharpen * (gv - gb[i]);
-      var t = (gs - core) / (med - core);
+      var t = (gs[i] - core) / (med - core);
       t = t < 0 ? 0 : (t > 1 ? 1 : t);
       t = curve[(t * steps).round()];
       final d = 1 - core / med;
@@ -307,6 +320,10 @@ class TextCleanReport {
 
   /// The paper grain the check measured (at most 1000 px; null: too small).
   double? gateGrain;
+
+  /// The text edges' blur (px, Gaussian σ): ~1 on a sharp photo, 2+ on a
+  /// page shot from far away.
+  double blur = 0;
 
   /// The page wasn't plain paper ([textCleanIfPaper]): not cleaned.
   bool skipped = false;
@@ -392,6 +409,84 @@ Float32List _strokeCores(Float32List g, Uint8List grown, int h, int w, double me
 }
 
 double _unit(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
+
+/// The blur (Gaussian σ, px) of the text's edges: for a blurred step the
+/// steepest slope is contrast / (σ·√(2π)); the 95th percentile of slope
+/// over contrast on the ink rim, where strokes stand out (contrast > 0.15).
+/// 1.0 when there is too little text to tell; 0.6–5.
+double _edgeBlur(Float32List g, Uint8List rim, Float32List lc, double lcMax, double med, int h, int w) {
+  final gMat = _mat(h, w, cv.MatType.CV_32FC1, g);
+  final gx = cv.sobel(gMat, cv.MatType.CV_32F, 1, 0, ksize: 3);
+  final gy = cv.sobel(gMat, cv.MatType.CV_32F, 0, 1, ksize: 3);
+  gMat.dispose();
+  final xv = _floats(gx, 1);
+  final yv = _floats(gy, 1);
+  gx.dispose();
+  gy.dispose();
+  final ratios = <double>[];
+  for (var i = 0; i < h * w; i++) {
+    if (rim[i] == 0) continue;
+    final core = lc[i] > lcMax ? lcMax : lc[i];
+    final contrast = math.max(med - core, 1e-3);
+    if (contrast <= 0.15) continue;
+    final grad = math.sqrt(xv[i] * xv[i] + yv[i] * yv[i]) / 8;
+    ratios.add(grad / contrast);
+  }
+  if (ratios.length <= 500) return 1.0;
+  final a = Float64List.fromList(ratios)..sort();
+  final pos = 0.95 * (a.length - 1);
+  final lo = pos.floor();
+  final hi = math.min(lo + 1, a.length - 1);
+  final slope = a[lo] + (a[hi] - a[lo]) * (pos - lo);
+  return (1 / (math.sqrt(2 * math.pi) * math.max(slope, 1e-3))).clamp(0.6, 5.0);
+}
+
+/// Richardson-Lucy deblur of the ink (1 − page/paper) with a Gaussian of
+/// [blur]·0.9, [rounds] times; back as a page (paper [med]).
+Float32List _deconvolve(Float32List g, int h, int w, double med, double blur, int rounds) {
+  final n = h * w;
+  final sigV = Float32List(n);
+  for (var i = 0; i < n; i++) {
+    sigV[i] = 1 - _unit(g[i] / med) + 1e-3;
+  }
+  final sig = _mat(h, w, cv.MatType.CV_32FC1, sigV);
+  var u = sig.clone();
+  final s = blur * 0.9;
+  final cap = cv.Mat.fromScalar(h, w, cv.MatType.CV_32FC1, cv.Scalar.all(1.5));
+  for (var r = 0; r < rounds; r++) {
+    final est = cv.gaussianBlur(u, (0, 0), s);
+    final est1 = est.convertTo(cv.MatType.CV_32FC1, beta: 1e-4);
+    final ratio = cv.divide(sig, est1);
+    final corr = cv.gaussianBlur(ratio, (0, 0), s);
+    final next = cv.multiply(u, corr);
+    final capped = cv.min(next, cap);
+    for (final m in [est, est1, ratio, corr, next, u]) {
+      m.dispose();
+    }
+    u = capped;
+  }
+  cap.dispose();
+  sig.dispose();
+  final uv = _floats(u, 1);
+  u.dispose();
+  final out = Float32List(n);
+  for (var i = 0; i < n; i++) {
+    out[i] = med * (1 - _unit(uv[i]));
+  }
+  return out;
+}
+
+/// [v] + [amount]·([v] − blur([v], [sigma])).
+Float32List _unsharp(Float32List v, int h, int w, double sigma, double amount) {
+  final m = _mat(h, w, cv.MatType.CV_32FC1, v);
+  final b = cv.gaussianBlur(m, (0, 0), sigma);
+  final s = cv.addWeighted(m, 1 + amount, b, -amount, 0);
+  final out = _floats(s, 1);
+  for (final x in [m, b, s]) {
+    x.dispose();
+  }
+  return out;
+}
 
 /// OpenCV's default morphology border (dartcv4 passes 0 instead).
 final cv.Scalar _neutralBorder = cv.Scalar.all(double.maxFinite);

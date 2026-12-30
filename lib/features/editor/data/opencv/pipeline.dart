@@ -4734,6 +4734,7 @@ void _logTextClean(String filter, TextCleanReport r, int ms, {double? colourArea
     'paper_share': r.paperShare.toStringAsFixed(2),
     'gate_grain': r.gateGrain?.toStringAsFixed(4) ?? '-',
     'grain': r.sigma.toStringAsFixed(4),
+    'text_blur': r.blur.toStringAsFixed(2),
     'ink': r.ink.toStringAsFixed(3),
     'strokes': r.strokes,
     if (colourAreas != null) 'colour_areas': colourAreas.toStringAsFixed(2),

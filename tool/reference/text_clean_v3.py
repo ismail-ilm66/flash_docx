@@ -10,7 +10,7 @@ def background(f):
     blur = cv2.GaussianBlur(dil, (0, 0), k*1.5)
     return np.maximum(cv2.resize(blur, (w, h), interpolation=cv2.INTER_LINEAR), 1)
 
-P = dict(curve=2.4, sharpen=0.7, sharp_sigma=1.0, full_dark=0.30, min_dark=0.60, colour=1.0, flat_colour=1.0, chroma_t=14)
+P = dict(curve=2.4, sharpen=0.7, sharp_sigma=1.0, full_dark=0.30, min_dark=0.60, colour=1.0, flat_colour=1.0, chroma_t=14, deconv=8, mid_shift=0.20)
 MAGIC = dict(curve=3.0, sharpen=0.9, full_dark=0.25, min_dark=0.70, colour=0.5, flat_colour=0.6)
 
 MAX_GRAIN = 0.040   # measured at <= 1000 px: paper pages <= 0.038; card on granite / product box >= 0.042
@@ -68,11 +68,45 @@ def clean(bgr, debug=None, **kw):
     lc = cv2.erode(gi, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
     lc = cv2.blur(lc, (k, k))
     lc = np.minimum(lc, med - 0.10)
-    gb = cv2.GaussianBlur(g, (0, 0), p['sharp_sigma'])
-    gs = g + p['sharpen']*(g - gb)              # unsharp, used inside ink only
+    # Edge blur of the text (far / soft photos): the steepest edges' slope
+    # over their stroke's contrast is 1/(sigma*sqrt(2*pi)) for a blurred step.
+    gx = cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3) / 8
+    gy = cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3) / 8
+    grad = np.hypot(gx, gy)
+    rim = cv2.dilate(inkm, np.ones((3, 3), np.uint8)) > 0
+    contrast = np.maximum(med - lc, 1e-3)
+    sel = rim & (contrast > 0.15)
+    blur = 1.0
+    if sel.sum() > 500:
+        slope = np.percentile(grad[sel] / contrast[sel], 95)
+        blur = float(np.clip(1 / (np.sqrt(2 * np.pi) * max(slope, 1e-3)), 0.6, 5.0))
+    if p.get('adaptive', True):
+        extra = max(0.0, blur - 1.2)
+        sharp_sigma = max(p['sharp_sigma'], blur) if blur > 1.2 else p['sharp_sigma']
+        sharpen = min(2.0, p['sharpen'] + 0.6 * extra)
+        c_adapt = min(8.0, p['curve'] * max(1.0, blur / 1.2) ** p.get('curve_pow', 1.0))
+    else:
+        sharp_sigma, sharpen, c_adapt = p['sharp_sigma'], p['sharpen'], p['curve']
+    if p.get('deconv', 0) and blur > 1.3:
+        # Richardson-Lucy with a Gaussian of the measured blur (ink as the
+        # signal: 1 - g), a few rounds; then a light unsharp.
+        sig = 1.0 - np.clip(g / med, 0, 1) + 1e-3
+        u = sig.copy()
+        for _ in range(p['deconv']):
+            est = cv2.GaussianBlur(u, (0, 0), blur * 0.9) + 1e-4
+            u = u * cv2.GaussianBlur(sig / est, (0, 0), blur * 0.9)
+            u = np.clip(u, 0, 1.5)
+        g_d = med * (1.0 - np.clip(u, 0, 1))
+        gb = cv2.GaussianBlur(g_d, (0, 0), 1.0)
+        gs = g_d + p['sharpen'] * (g_d - gb)
+    else:
+        gb = cv2.GaussianBlur(g, (0, 0), sharp_sigma)
+        gs = g + sharpen*(g - gb)               # unsharp, used inside ink only
     t = np.clip((gs - lc)/(med - lc), 0, 1)
-    c = p['curve']
-    t = 0.5 + 0.5*np.tanh(c*(t-0.5))/np.tanh(c*0.5)   # symmetric: the 50 % edge does not move
+    c = c_adapt
+    mid = 0.5 - p.get('mid_shift', 0.0) * max(0.0, blur - 1.2)
+    mid = max(0.3, mid)
+    t = 0.5 + 0.5*np.tanh(c*(t-mid))/np.tanh(c*0.5)   # symmetric: the 50 % edge does not move
     d = 1 - lc/med                               # stroke contrast on the page
     dark = np.clip(d/p['full_dark'], p['min_dark'], 1.0)
     y_ink = 1 - dark*(1 - t)                     # 0..1 output brightness of ink
@@ -89,7 +123,7 @@ def clean(bgr, debug=None, **kw):
     m_col = cv2.GaussianBlur((colm & (1-inkm)).astype(np.float32), (0, 0), 1.0)[..., None]
     out = m_ink*ink_rgb + (1-m_ink)*(m_col*flat + (1-m_col)*1.0)
     if debug is not None:
-        debug.update(dict(sigma=round(sigma, 4), med=round(med, 3), ink=round(ink, 3), comps=int(keep.sum())))
+        debug.update(dict(blur=round(blur, 2), curve=round(c_adapt, 2), sharpen=round(sharpen, 2), sigma=round(sigma, 4), med=round(med, 3), ink=round(ink, 3), comps=int(keep.sum())))
     return np.clip(out*255 + 0.5, 0, 255).astype(np.uint8)
 
 if __name__ == '__main__':
