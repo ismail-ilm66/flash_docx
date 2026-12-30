@@ -194,6 +194,8 @@
   "sharePreparing": "Preparing…",
   "pagePreparing": "Preparing…",
   "enhanceFacePicked": "Card filter picked – photo on page",
+  "enhanceCardShapePicked": "Card filter picked – card shape",
+  "@enhanceCardShapePicked": {"description": "Chip on Enhance when a Document page opened on the Card filter because it is shaped like a bank or ID card."},
   "detectTestTitle": "Detection test",
   "detectTestBody": "Each import or scan saves the photo and the corners found to Pictures/Flash Dox/Test, and the detection line to Download/Flash Dox/Test. These are often private papers: turn it off when you are done.",
   "detectTestSwitch": "Save detection test files",

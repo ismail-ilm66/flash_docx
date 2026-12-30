@@ -982,6 +982,12 @@ abstract class AppLocalizations {
   /// **'Card filter picked – photo on page'**
   String get enhanceFacePicked;
 
+  /// Chip on Enhance when a Document page opened on the Card filter because it is shaped like a bank or ID card.
+  ///
+  /// In en, this message translates to:
+  /// **'Card filter picked – card shape'**
+  String get enhanceCardShapePicked;
+
   /// No description provided for @detectTestTitle.
   ///
   /// In en, this message translates to:

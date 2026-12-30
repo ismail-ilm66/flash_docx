@@ -32,8 +32,11 @@ class EditorBlurryHidden extends PageEditorEvent {
 
 /// R2-16 §2a: a face was found on the page with [pageId] (Enhance).
 class EditorFaceFound extends PageEditorEvent {
-  const EditorFaceFound(this.pageId);
+  const EditorFaceFound(this.pageId, {this.cardShape = false});
   final String pageId;
+
+  /// v1.5 Build 2.4.19: picked for its card shape, not a face.
+  final bool cardShape;
 }
 
 /// v1.5: the photo on the card page [pageId], found on its crop with

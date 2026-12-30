@@ -19,7 +19,10 @@ abstract interface class FaceLocator {
 
 /// R2-10 B: Document pages that open on ID colour because a face (a
 /// passport, an ID card) is on them, until the user picks a filter there.
-/// Enhance shows "ID colour picked – photo on page" for them.
+/// Enhance shows "Card filter picked – photo on page" for them.
+/// v1.5 Build 2.4.19: [cardShape], those picked for a card's shape instead
+/// ("Card filter picked – card shape").
 abstract final class FacePicks {
   static final Set<String> pages = {};
+  static final Set<String> cardShape = {};
 }

@@ -485,7 +485,7 @@ class _EnhanceViewState extends State<_EnhanceView> {
                               if (page != null && edits.filter == FilterType.idColor && FacePicks.pages.contains(page.id))
                                 Padding(
                                   padding: const EdgeInsets.only(left: 12, right: 12, bottom: 10),
-                                  child: _FacePickChip(label: l.enhanceFacePicked),
+                                  child: _FacePickChip(label: FacePicks.cardShape.contains(page.id) ? l.enhanceCardShapePicked : l.enhanceFacePicked),
                                 ),
                               SizedBox(
                                 key: _stripKey,
@@ -525,7 +525,10 @@ class _EnhanceViewState extends State<_EnhanceView> {
                                           : s.filterThumbs[page.id]?[f],
                                       onTap: () {
                                         // R2-10 B: the user's choice from now on.
-                                        if (page != null) FacePicks.pages.remove(page.id);
+                                        if (page != null) {
+                                          FacePicks.pages.remove(page.id);
+                                          FacePicks.cardShape.remove(page.id);
+                                        }
                                         final changed = edits.filter != f;
                                         bloc.add(EditorFilterChanged(f));
                                         // v1.4 B21-5: this scan only; the

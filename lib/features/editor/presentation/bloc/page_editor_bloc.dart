@@ -853,17 +853,40 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
   /// shows it, after its image is on screen: on its 600 px crop (light
   /// worker) and ML Kit, never in the way of Adjust edges. Only a Document
   /// page still on Auto that the user hasn't given a filter.
+  ///
+  /// v1.5 Build 2.4.19 (owner's phone, 31 Dec): a page cropped to a bank /
+  /// ID card's shape ([cardShaped]) takes Card too, without a face: the
+  /// back of an ID card stayed on Auto, whose text clean bleached its
+  /// coloured print.
   void _checkFace(ScanPage cur) {
     if (state.args.mode != ScanMode.document || cur.edits.filter != FilterType.auto || _lookChanged.contains(cur.id)) return;
     if (!_faceChecked.add(cur.id)) return;
     unawaited(() async {
       try {
         final crop = state.quickFor(cur) ?? await _previews.quick(cur, priority: JobPriority.background);
+        final size = jpegSize(crop);
+        if (size != null && cardShaped(size.width, size.height)) {
+          if (!isClosed) add(EditorFaceFound(cur.id, cardShape: true));
+          return;
+        }
         if (await _prepare.faceOnPage(cur.id, crop) && !isClosed) add(EditorFaceFound(cur.id));
       } on Object catch (err) {
         debugPrint('[editor] face check: $err');
       }
     }());
+  }
+
+  /// A bank / ID card (ISO ID-1, 85.6 × 54 mm = 1.586) cropped with a
+  /// little slant either way, in either orientation. 31 Dec: the owner's
+  /// ID card pages measured 1.56–1.57; a printed box 1.39–1.49, text pages
+  /// 1.29–1.41 (A4 landscape 1.414), a US business card 1.75.
+  static const double kCardShapeMin = 1.54;
+  static const double kCardShapeMax = 1.64;
+
+  static bool cardShaped(int w, int h) {
+    if (w <= 0 || h <= 0) return false;
+    final r = math.max(w, h) / math.min(w, h);
+    return r >= kCardShapeMin && r <= kCardShapeMax;
   }
 
   final Set<String> _photoChecked = {};
@@ -906,6 +929,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     // The user picked a filter meanwhile: theirs stays.
     if (page.edits.filter != FilterType.auto || _lookChanged.contains(page.id)) return;
     FacePicks.pages.add(page.id);
+    if (e.cardShape) FacePicks.cardShape.add(page.id);
     final pages = [...state.pages];
     pages[i] = page.withEdits(page.edits.copyWith(filter: FilterType.idColor));
     emit(state.copyWith(pages: pages));

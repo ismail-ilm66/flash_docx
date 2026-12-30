@@ -479,6 +479,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get enhanceFacePicked => 'Card filter picked – photo on page';
 
   @override
+  String get enhanceCardShapePicked => 'Card filter picked – card shape';
+
+  @override
   String get detectTestTitle => 'Detection test';
 
   @override
