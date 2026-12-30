@@ -42,9 +42,20 @@ object FlashDoxCamState {
     @Volatile var analysis: String = "?"
     @Volatile var captureMode: String = "?"
 
+    /** v1.5 P1-5: the AE frame-rate floor set at bind (`30-30`, `default`, `off`). */
+    @Volatile var fps: String = "?"
+
     /** v1.5 P1-5: the preview's SENSOR_EXPOSURE_TIME / SENSOR_SENSITIVITY. */
     @Volatile var exposureNs: Long = -1
     @Volatile var iso: Int = -1
+
+    /**
+     * The last exposure / ISO chosen by auto-exposure (frames with AE on):
+     * a shot queued right after a short-shutter shot plans from these, not
+     * from the manual frames still coming out.
+     */
+    @Volatile var aeExposureNs: Long = -1
+    @Volatile var aeIso: Int = -1
 
     /**
      * v1.5 P1-5, the last photo: native takePhoto() call → exposure start
@@ -86,6 +97,10 @@ object FlashDoxCamState {
             result.get(CaptureResult.CONTROL_AE_STATE)?.let { if (it != aeState) { aeState = it; changed = true } }
             result.get(CaptureResult.SENSOR_EXPOSURE_TIME)?.let { exposureNs = it }
             result.get(CaptureResult.SENSOR_SENSITIVITY)?.let { iso = it }
+            if (result.get(CaptureResult.CONTROL_AE_MODE) != CaptureResult.CONTROL_AE_MODE_OFF) {
+                aeExposureNs = exposureNs
+                aeIso = iso
+            }
             if (frames == 0L) {
                 firstFrameMs = SystemClock.elapsedRealtime() - boundAt
                 changed = true
@@ -135,6 +150,7 @@ object FlashDoxCamState {
         "capture" to capture,
         "analysis" to analysis,
         "capture_mode" to captureMode,
+        "fps" to fps,
         "exp_us" to if (exposureNs > 0) exposureNs / 1000 else -1L,
         "iso" to iso,
         "shot_start_ms" to shotStartMs,

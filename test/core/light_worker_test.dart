@@ -56,6 +56,11 @@ void main() {
   test('filter sketches: every filter, same size, quick', () {
     final img = cv.Mat.fromScalar(240, 180, cv.MatType.CV_8UC3, cv.Scalar(180, 190, 200));
     cv.rectangle(img, cv.Rect(30, 40, 100, 20), cv.Scalar.all(30), thickness: -1);
+    // v1.5: one pass first (the first call of each filter pays its warm-up;
+    // FD Magic's sketch is the real text clean, ~130 ms cold, ~5 ms warm).
+    for (final f in FilterType.values) {
+      pipe.filterSketch(img, f).dispose();
+    }
     final sw = Stopwatch()..start();
     for (final f in FilterType.values) {
       final out = pipe.filterSketch(img, f);

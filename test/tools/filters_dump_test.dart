@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/data/opencv/pipeline.dart' as pipe;
 import 'package:flutter_test/flutter_test.dart';
@@ -59,14 +60,19 @@ void main() {
       final basePath = '${out.path}/${name}_base.jpg';
       pipe.writeJpeg(clean, basePath, quality: 95);
       final reread = cv.imread(basePath);
-      for (final f in [FilterType.auto, FilterType.fdMagic]) {
-        final sw = Stopwatch()..start();
-        final r = pipe.applyFilterFromClean(reread, f, cacheKey: '$basePath@${reread.cols}');
-        // ignore: avoid_print
-        print('$name ${f.name} ${r.cols}x${r.rows} ${sw.elapsedMilliseconds} ms');
-        cv.imwrite('${out.path}/${name}_${f.name}.png', r);
-        r.dispose();
+      // The current looks, then the old ones (text_clean_enabled off).
+      for (final old in [false, true]) {
+        DebugSwitches.textClean = !old;
+        for (final f in [FilterType.auto, FilterType.fdMagic]) {
+          final sw = Stopwatch()..start();
+          final r = pipe.applyFilterFromClean(reread, f, cacheKey: '$basePath@${reread.cols}${old ? 'old' : ''}');
+          // ignore: avoid_print
+          print('$name ${f.name}${old ? '_old' : ''} ${r.cols}x${r.rows} ${sw.elapsedMilliseconds} ms');
+          cv.imwrite('${out.path}/${name}_${f.name}${old ? '_old' : ''}.png', r);
+          r.dispose();
+        }
       }
+      DebugSwitches.textClean = true;
       for (final m in [img, cropped, clean, reread]) {
         m.dispose();
       }

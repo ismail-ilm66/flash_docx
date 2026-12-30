@@ -55,4 +55,40 @@ void main() {
       m.dispose();
     }
   });
+
+  // Re-verification of 30 Dec: a photo of a card on stone and a product box
+  // aren't plain paper; the ink tone turned faces and hands into blobs.
+  final notPaper = (dir.listSync().whereType<File>().map((f) => f.path).where((p) => p.endsWith('_notpaper.jpg')).toList()..sort());
+  for (final path in notPaper) {
+    test('not plain paper keeps the old filters: ${path.split('/').last}', () {
+      final img = cv.imread(path);
+      final report = TextCleanReport();
+      expect(textCleanIfPaper(img, report: report), isNull);
+      expect(report.skipped, isTrue);
+      final auto = pipe.applyFilterFromClean(img, FilterType.auto);
+      final old = pipe.autoFrom(img, protect: true);
+      expect(mad(auto, old), 0);
+      for (final m in [img, auto, old]) {
+        m.dispose();
+      }
+    });
+  }
+
+  test('Enhance shows the same Auto as export (auto base path)', () {
+    final tmp = Directory.systemTemp.createTempSync('look');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final img = cv.imread(bases.first);
+    final clean = '${tmp.path}/clean.jpg';
+    cv.imwrite(clean, img);
+    final reread = cv.imread(clean);
+    const edits = PageEdits();
+    final look = pipe.renderLookFromClean(clean, edits, autoPath: '${tmp.path}/auto.jpg');
+    final export = pipe.applyFilterFromClean(reread, FilterType.auto);
+    // withCleanBorder takes ownership of the export image.
+    final finished = pipe.withCleanBorder(export, edits);
+    expect(mad(look, finished), lessThan(0.01));
+    for (final m in [img, reread, look, finished]) {
+      m.dispose();
+    }
+  });
 }

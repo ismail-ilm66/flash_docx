@@ -23,17 +23,82 @@ import 'package:opencv_dart/opencv.dart' as cv;
 ///
 /// [look] picks Auto (colour kept) or FD Magic (half colour, a little
 /// darker and crisper). A new 8-bit BGR Mat.
-cv.Mat textClean(cv.Mat bgr, {TextCleanLook look = TextCleanLook.auto, TextCleanReport? report}) {
+///
+/// The page must look like paper first: paper grain at
+/// most [kTextCleanMaxGrain] and at least [kTextCleanMinPaper] of the page
+/// paper-like. A photo of a card on stone, a product box or a page mostly
+/// covered by pictures returns null (callers keep their old filter): the
+/// ink tone would turn faces and hands into blobs (re-verification of
+/// 30 Dec).
+cv.Mat? textCleanIfPaper(cv.Mat bgr, {TextCleanLook look = TextCleanLook.auto, TextCleanReport? report}) =>
+    _textClean(bgr, look: look, report: report, paperOnly: true);
+
+/// [textCleanIfPaper] without the paper check.
+cv.Mat textClean(cv.Mat bgr, {TextCleanLook look = TextCleanLook.auto, TextCleanReport? report}) =>
+    _textClean(bgr, look: look, report: report, paperOnly: false)!;
+
+/// Paper grain (robust σ of the paper's brightness, paper = 1), measured on
+/// a copy at most [kTextCleanGateEdge] long, above which a page isn't plain
+/// paper. At 1000 px the 36 paper test pages measure ≤ 0.038, a card on
+/// granite and a product box ≥ 0.042. The grain of a page depends on its
+/// size, so one size decides for the 1200 px Enhance preview and the
+/// 1600–2000 px export alike.
+const double kTextCleanMaxGrain = 0.040;
+const int kTextCleanGateEdge = 1000;
+
+/// Under this long edge (Enhance's 240 px filter thumbnails) the grain
+/// can't tell paper from a photo (they overlap): only the paper share is
+/// checked.
+const int kTextCleanGateMinEdge = 900;
+
+/// Share of the page (every 4th pixel) at least 85 % as bright as paper.
+const double kTextCleanMinPaper = 0.70;
+
+/// The paper check of [textCleanIfPaper], on [bgr] at most
+/// [kTextCleanGateEdge] long: (grain, paper share), grain null when the
+/// picture is too small to judge it.
+(double?, double) _paperCheck(cv.Mat bgr) {
+  final long = math.max(bgr.cols, bgr.rows);
+  final s = long > kTextCleanGateEdge ? kTextCleanGateEdge / long : 1.0;
+  final small = s < 1 ? cv.resize(bgr, ((bgr.cols * s).round(), (bgr.rows * s).round()), interpolation: cv.INTER_AREA) : bgr;
+  final f = small.convertTo(cv.MatType.CV_32FC3);
+  final bg = _paperBackground(f);
+  final r = cv.divide(f, bg);
+  final h = r.rows;
+  final w = r.cols;
+  final rv = _floats(r, 3);
+  for (final m in [f, bg, r]) {
+    m.dispose();
+  }
+  if (!identical(small, bgr)) small.dispose();
+  final paper = <double>[];
+  var samples = 0;
+  for (var y = 0; y < h; y += 4) {
+    for (var x = 0; x < w; x += 4) {
+      final j = (y * w + x) * 3;
+      final v = (rv[j] + rv[j + 1] + rv[j + 2]) / 3;
+      samples++;
+      if (v > 0.85) paper.add(v);
+    }
+  }
+  final share = samples == 0 ? 0.0 : paper.length / samples;
+  if (math.max(w, h) < kTextCleanGateMinEdge || paper.length <= 1000) return (null, share);
+  final med = _median(paper);
+  return (1.4826 * _median([for (final v in paper) (v - med).abs()]), share);
+}
+
+cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paperOnly, TextCleanReport? report}) {
   final h = bgr.rows;
   final w = bgr.cols;
   final n = h * w;
+  // Too small to say anything about (a sliver of a page).
+  if (h < 8 || w < 8) return paperOnly ? null : bgr.clone();
   final f = bgr.convertTo(cv.MatType.CV_32FC3);
   final bg = _paperBackground(f);
   final r = cv.divide(f, bg);
   f.dispose();
   bg.dispose();
   final rv = _floats(r, 3);
-  r.dispose();
   // g: the mean of the three ratios.
   final g = Float32List(n);
   for (var i = 0, j = 0; i < n; i++, j += 3) {
@@ -55,6 +120,20 @@ cv.Mat textClean(cv.Mat bgr, {TextCleanLook look = TextCleanLook.auto, TextClean
     med = _median(paper);
     sigma = 1.4826 * _median([for (final v in paper) (v - med).abs()]);
   }
+  report
+    ?..paper = med
+    ..sigma = sigma;
+  if (paperOnly) {
+    final (grain, share) = _paperCheck(bgr);
+    report
+      ?..gateGrain = grain
+      ..paperShare = share;
+    if ((grain != null && grain > kTextCleanMaxGrain) || share < kTextCleanMinPaper) {
+      r.dispose();
+      report?.skipped = true;
+      return null;
+    }
+  }
   final weakT = med - math.max(0.07, 4.5 * sigma);
   final inks = <double>[];
   for (var y = (hh * 0.06).toInt(); y < (hh * 0.94).toInt(); y++) {
@@ -66,58 +145,14 @@ cv.Mat textClean(cv.Mat bgr, {TextCleanLook look = TextCleanLook.auto, TextClean
   final ink = inks.length > 300 ? _median(inks) : med - 0.35;
   final strongT = math.min(weakT - 0.04, (ink + med) / 2);
 
-  // 2) Ink by hysteresis.
-  final weak = Uint8List(n);
-  for (var i = 0; i < n; i++) {
-    if (g[i] < weakT) weak[i] = 1;
-  }
-  final weakMat = _mat(h, w, cv.MatType.CV_8UC1, weak);
-  final labels = cv.Mat.empty();
-  final stats = cv.Mat.empty();
-  final centroids = cv.Mat.empty();
-  final count = cv.connectedComponentsWithStats(weakMat, labels, stats, centroids, 8, cv.MatType.CV_32S, -1);
-  weakMat.dispose();
-  centroids.dispose();
-  final lab = Int32List.fromList(labels.data.buffer.asInt32List(labels.data.offsetInBytes, n));
-  labels.dispose();
-  final st = Int32List.fromList(stats.data.buffer.asInt32List(stats.data.offsetInBytes, count * 5));
-  stats.dispose();
-  final has = Uint8List(count);
-  for (var i = 0; i < n; i++) {
-    if (g[i] < strongT) has[lab[i]] = 1;
-  }
-  has[0] = 0;
-  final amin = math.max(3, (n * 2.5e-6).toInt());
-  var strokes = 0;
-  for (var c = 1; c < count; c++) {
-    if (has[c] == 1 && st[c * 5 + 4] < amin) has[c] = 0;
-    if (has[c] == 1) strokes++;
-  }
-  final inkm = Uint8List(n);
-  for (var i = 0; i < n; i++) {
-    inkm[i] = has[lab[i]];
-  }
+  // 2) Ink by hysteresis (a helper: its label planes are freed on return).
+  final (inkm, strokes) = _inkByHysteresis(g, h, w, weakT, strongT);
 
-  // 3) Colour areas: chroma of the flattened page.
-  final flat = Float32List(n * 3);
+  // 3) Colour areas: chroma of the flattened page, worked out natively
+  // (no per-pixel Lab planes in Dart).
   final inv = 1 / med;
-  for (var j = 0; j < n * 3; j++) {
-    final v = rv[j] * inv;
-    flat[j] = v < 0 ? 0 : (v > 1 ? 1 : v);
-  }
-  final flatMat = _mat(h, w, cv.MatType.CV_32FC3, flat);
-  final labF = cv.cvtColor(flatMat, cv.COLOR_BGR2Lab);
-  flatMat.dispose();
-  final labV = _floats(labF, 3);
-  labF.dispose();
-  final chromaHi = Uint8List(n);
-  final ct = look.chromaThreshold * look.chromaThreshold;
-  for (var i = 0, j = 0; i < n; i++, j += 3) {
-    final a = labV[j + 1];
-    final b = labV[j + 2];
-    if (a * a + b * b > ct) chromaHi[i] = 1;
-  }
-  final chromaMat = _mat(h, w, cv.MatType.CV_8UC1, chromaHi);
+  final chromaMat = _chromaAbove(r, inv, look.chromaThreshold);
+  r.dispose();
   final k3 = cv.Mat.ones(3, 3, cv.MatType.CV_8UC1);
   final colOpen = cv.morphologyEx(chromaMat, cv.MORPH_OPEN, k3, borderValue: _neutralBorder);
   chromaMat.dispose();
@@ -128,21 +163,7 @@ cv.Mat textClean(cv.Mat bgr, {TextCleanLook look = TextCleanLook.auto, TextClean
   final inkMat = _mat(h, w, cv.MatType.CV_8UC1, inkm);
   final inkGrown = cv.dilate(inkMat, k3, borderValue: _neutralBorder);
   inkMat.dispose();
-  final grown = Uint8List.fromList(inkGrown.data);
-  final gi = Float32List(n);
-  for (var i = 0; i < n; i++) {
-    gi[i] = grown[i] > 0 ? g[i] : med;
-  }
-  final k = math.max(7, (w / 110).round() | 1);
-  final giMat = _mat(h, w, cv.MatType.CV_32FC1, gi);
-  final ell = cv.getStructuringElement(cv.MORPH_ELLIPSE, (k, k));
-  final ero = cv.erode(giMat, ell, borderValue: _neutralBorder);
-  giMat.dispose();
-  ell.dispose();
-  final lcMat = cv.blur(ero, (k, k));
-  ero.dispose();
-  final lc = _floats(lcMat, 1);
-  lcMat.dispose();
+  final lc = _strokeCores(g, Uint8List.fromList(inkGrown.data), h, w, med);
   final gMat = _mat(h, w, cv.MatType.CV_32FC1, g);
   final gbMat = cv.gaussianBlur(gMat, (0, 0), look.sharpSigma);
   gMat.dispose();
@@ -186,9 +207,9 @@ cv.Mat textClean(cv.Mat bgr, {TextCleanLook look = TextCleanLook.auto, TextClean
     final mi = mInk[i];
     final mc = mCol[i];
     // Colour areas, flattened (FD Magic keeps part of the colour).
-    final fb = flat[j];
-    final fgc = flat[j + 1];
-    final fr = flat[j + 2];
+    final fb = _unit(rv[j] * inv);
+    final fgc = _unit(rv[j + 1] * inv);
+    final fr = _unit(rv[j + 2] * inv);
     final fm = (fb + fgc + fr) / 3;
     var ob = 1.0 - mc + mc * (fm + flatColour * (fb - fm));
     var og = 1.0 - mc + mc * (fm + flatColour * (fgc - fm));
@@ -230,9 +251,7 @@ cv.Mat textClean(cv.Mat bgr, {TextCleanLook look = TextCleanLook.auto, TextClean
     out[j + 2] = _byte(or);
   }
   report
-    ?..paper = med
-    ..sigma = sigma
-    ..ink = ink
+    ?..ink = ink
     ..strokes = strokes;
   return _mat(h, w, cv.MatType.CV_8UC3, out);
 }
@@ -280,7 +299,95 @@ class TextCleanReport {
   double sigma = 0;
   double ink = 0;
   int strokes = 0;
+  double paperShare = 0;
+
+  /// The paper grain the check measured (at most 1000 px; null: too small).
+  double? gateGrain;
+
+  /// The page wasn't plain paper ([textCleanIfPaper]): not cleaned.
+  bool skipped = false;
 }
+
+/// Ink by hysteresis: pixels under [weakT] that join one under [strongT],
+/// in marks of at least ~3 px. The mask (0/1) and how many marks.
+(Uint8List, int) _inkByHysteresis(Float32List g, int h, int w, double weakT, double strongT) {
+  final n = h * w;
+  final weak = Uint8List(n);
+  for (var i = 0; i < n; i++) {
+    if (g[i] < weakT) weak[i] = 1;
+  }
+  final weakMat = _mat(h, w, cv.MatType.CV_8UC1, weak);
+  final labels = cv.Mat.empty();
+  final stats = cv.Mat.empty();
+  final centroids = cv.Mat.empty();
+  final count = cv.connectedComponentsWithStats(weakMat, labels, stats, centroids, 8, cv.MatType.CV_32S, -1);
+  weakMat.dispose();
+  centroids.dispose();
+  final lab = labels.data.buffer.asInt32List(labels.data.offsetInBytes, n);
+  final st = Int32List.fromList(stats.data.buffer.asInt32List(stats.data.offsetInBytes, count * 5));
+  stats.dispose();
+  final has = Uint8List(count);
+  for (var i = 0; i < n; i++) {
+    if (g[i] < strongT) has[lab[i]] = 1;
+  }
+  has[0] = 0;
+  final amin = math.max(3, (n * 2.5e-6).toInt());
+  var strokes = 0;
+  for (var c = 1; c < count; c++) {
+    if (has[c] == 1 && st[c * 5 + 4] < amin) has[c] = 0;
+    if (has[c] == 1) strokes++;
+  }
+  // `weak` is reused for the mask (one plane less).
+  for (var i = 0; i < n; i++) {
+    weak[i] = has[lab[i]];
+  }
+  labels.dispose();
+  return (weak, strokes);
+}
+
+/// Pixels of [r] (page / paper, paper ~[1 / inv]) whose flattened colour
+/// has a Lab chroma above [threshold]: an 8-bit 0/1 Mat.
+cv.Mat _chromaAbove(cv.Mat r, double inv, double threshold) {
+  final scaled = r.convertTo(cv.MatType.CV_32FC3, alpha: inv);
+  final (_, top) = cv.threshold(scaled, 1, 1, cv.THRESH_TRUNC);
+  scaled.dispose();
+  final (_, flat) = cv.threshold(top, 0, 0, cv.THRESH_TOZERO);
+  top.dispose();
+  final lab = cv.cvtColor(flat, cv.COLOR_BGR2Lab);
+  flat.dispose();
+  final ch = cv.split(lab);
+  lab.dispose();
+  final mag = cv.magnitude(ch[1], ch[2]);
+  ch.dispose();
+  final (_, hi) = cv.threshold(mag, threshold, 1, cv.THRESH_BINARY);
+  mag.dispose();
+  final out = hi.convertTo(cv.MatType.CV_8UC1);
+  hi.dispose();
+  return out;
+}
+
+/// Each stroke's own core: the page ([g]) over the ink and its rim
+/// ([grown]), paper ([med]) elsewhere, min-filtered and smoothed.
+Float32List _strokeCores(Float32List g, Uint8List grown, int h, int w, double med) {
+  final n = h * w;
+  final gi = Float32List(n);
+  for (var i = 0; i < n; i++) {
+    gi[i] = grown[i] > 0 ? g[i] : med;
+  }
+  final k = math.max(7, (w / 110).round() | 1);
+  final giMat = _mat(h, w, cv.MatType.CV_32FC1, gi);
+  final ell = cv.getStructuringElement(cv.MORPH_ELLIPSE, (k, k));
+  final ero = cv.erode(giMat, ell, borderValue: _neutralBorder);
+  giMat.dispose();
+  ell.dispose();
+  final lcMat = cv.blur(ero, (k, k));
+  ero.dispose();
+  final lc = _floats(lcMat, 1);
+  lcMat.dispose();
+  return lc;
+}
+
+double _unit(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
 
 /// OpenCV's default morphology border (dartcv4 passes 0 instead).
 final cv.Scalar _neutralBorder = cv.Scalar.all(double.maxFinite);

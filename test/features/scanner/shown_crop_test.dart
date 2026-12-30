@@ -27,11 +27,14 @@ void main() {
     return m;
   }
 
-  void expectShown(String path) {
-    final out = cv.imread(path, flags: cv.IMREAD_COLOR | cv.IMREAD_IGNORE_ORIENTATION);
+  /// The file as every reader here sees it (its EXIF turn applied; an
+  /// untagged landscape file turned by the sensor, as ingest does).
+  void expectShown(String path, {int sensorTurns = 0}) {
+    final stored = cv.imread(path, flags: cv.IMREAD_COLOR | cv.IMREAD_IGNORE_ORIENTATION);
+    final viewed = pipe.applyExifOrientation(stored, readJpegOrientation(path));
+    final out = sensorTurns == 0 ? viewed : pipe.rotateQuarterTurns(viewed, sensorTurns);
     // Box 0.5 wide per 1 tall: 200 × 400 of the 300 × 400 view, centred.
     expect((out.cols, out.rows), (200, 400));
-    expect(readJpegOrientation(path), lessThanOrEqualTo(1));
     // The red bands (outside what was shown) are gone; the square is centred.
     final left = out.atPixel(200, 10); // (row, col)
     final right = out.atPixel(200, 189);
@@ -49,11 +52,11 @@ void main() {
     final m = portrait();
     cv.imwrite(path, m);
     m.dispose();
-    expect(pipe.cropToShown(path, meta), '300x400>200x400');
+    expect(pipe.cropToShown(path, meta)?.label, '300x400>200x400');
     expectShown(path);
   });
 
-  test('a landscape file tagged 6 (CameraX) is cut in its portrait view', () {
+  test('a landscape file tagged 6 (CameraX) is cut in its portrait view and keeps its tag', () {
     final path = p.join(tmp.path, 'b.jpg');
     final m = portrait();
     // Stored as the sensor sees it: turned 90° counter-clockwise, tag 6.
@@ -62,8 +65,49 @@ void main() {
     writeJpegOrientation(path, 6);
     m.dispose();
     stored.dispose();
-    expect(pipe.cropToShown(path, meta), '300x400>200x400');
+    final part = pipe.cropToShown(path, meta)!;
+    expect(part.label, '300x400>200x400');
+    expect(part.left, closeTo(50 / 300, 1e-9));
+    expect(part.width, closeTo(200 / 300, 1e-9));
+    // Cut in the file's own pixels (400 × 200 stored), tag 6 kept.
+    expect(readJpegOrientation(path), 6);
     expectShown(path);
+  });
+
+  test('an untagged landscape file (sensor 90) is cut in the view ingest turns it to', () {
+    final path = p.join(tmp.path, 'd.jpg');
+    final m = portrait();
+    final stored = cv.rotate(m, cv.ROTATE_90_COUNTERCLOCKWISE);
+    cv.imwrite(path, stored);
+    m.dispose();
+    stored.dispose();
+    expect(pipe.cropToShown(path, meta)?.label, '300x400>200x400');
+    final size = cv.imread(path, flags: cv.IMREAD_COLOR | cv.IMREAD_IGNORE_ORIENTATION);
+    expect((size.cols, size.rows), (400, 200), reason: 'still landscape: ingest still turns it by the sensor');
+    size.dispose();
+    expectShown(path, sensorTurns: 1);
+  });
+
+  test('a box as wide as tall or wider (tablet, split screen): not cut', () {
+    final path = p.join(tmp.path, 'e.jpg');
+    final m = portrait();
+    cv.imwrite(path, m);
+    m.dispose();
+    expect(pipe.cropToShown(path, const CaptureMeta(sensorOrientation: 90, deviceTurns: 0, shownAspect: 1.2)), isNull);
+  });
+
+  test('the guide follows the cut only when there is one', () {
+    const guide = Quad(tl: Pt(0.3, 0.2), tr: Pt(0.7, 0.2), br: Pt(0.7, 0.8), bl: Pt(0.3, 0.8));
+    final path = p.join(tmp.path, 'f.jpg');
+    final m = portrait();
+    cv.imwrite(path, m);
+    m.dispose();
+    final part = pipe.cropToShown(path, meta)!;
+    final g = pipe.quadIntoShown(guide, part);
+    // 0.3 of 300 px = 90 px; the cut starts at 50 px and is 200 px wide.
+    expect(g.tl.x, closeTo((90 - 50) / 200, 1e-9));
+    expect(g.tr.x, closeTo((210 - 50) / 200, 1e-9));
+    expect(g.tl.y, closeTo(0.2, 1e-9));
   });
 
   test('no aspect, or the same shape: the photo is not touched', () {

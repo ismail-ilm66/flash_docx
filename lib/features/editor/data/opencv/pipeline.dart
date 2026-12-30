@@ -95,7 +95,7 @@ cv.Mat applyExifOrientation(cv.Mat m, int orientation) {
 /// on A4) a larger photo is also shrunk, in the same single re-encode, at
 /// [shrunkJpegQuality]: a 16 MP / 4 MB camera file becomes ~1.3 MB.
 String normalizeCapture(String path, CaptureMeta? meta, {int? maxLongEdge}) {
-  final shown = cropToShown(path, meta);
+  final shown = cropToShown(path, meta)?.label;
   final o = readJpegOrientation(path);
   var size = jpegSize(path);
   if (size == null) {
@@ -160,8 +160,7 @@ String normalizeCapture(String path, CaptureMeta? meta, {int? maxLongEdge}) {
 /// [pageMax] long anyway). The turn it still needs (from [meta]) goes
 /// into its EXIF orientation tag, which every read here applies
 /// ([readUpright]). Returns the `[orient]` line.
-String tagUpright(String path, CaptureMeta? meta) {
-  final shown = cropToShown(path, meta);
+String tagUpright(String path, CaptureMeta? meta, {String? shown}) {
   final o = readJpegOrientation(path);
   final size = jpegSize(path);
   if (size == null) return '[orient] not a JPEG: kept as is';
@@ -175,45 +174,78 @@ String tagUpright(String path, CaptureMeta? meta) {
   return report;
 }
 
+/// The part of a photo [cropToShown] kept: fractions of the camera's
+/// portrait view, and the `[orient]` label (`WxH>wxh`).
+typedef ShownPart = ({String label, double left, double top, double width, double height});
+
 /// v1.5 (fix list of 30 Dec, P1-3/4): a camera photo cut down to what the
 /// preview showed. The preview is the middle of the photo cover-fitted to
 /// a box of [CaptureMeta.shownAspect] (width / height, portrait UI), so the
-/// photo, turned as its EXIF tag says (the camera's portrait view), keeps
-/// its middle part of that shape. Written back in place (q95, no tag) and
-/// returns `WxH>wxh`; null when there is nothing to cut (no aspect, an
-/// import, a photo of that shape already, or a cut that wouldn't stay
-/// portrait).
-String? cropToShown(String path, CaptureMeta? meta) {
+/// photo keeps its middle part of that shape, seen in the camera's
+/// portrait view (its EXIF turn, or the sensor turn for an untagged
+/// landscape file, as [captureRotation] does).
+///
+/// A middle part is the same under any turn or flip, so it is cut in the
+/// file's own pixels and the file keeps its orientation tag: no full-size
+/// turn in memory, and the orientation steps after it see the file as
+/// before. A photo of 6000 px or more is decoded at half size (pages are
+/// at most [pageMax] long). Written back in place (q95). Returns what was
+/// kept, or null when nothing was cut (no aspect, an import, a photo of
+/// that shape already, a cut that wouldn't stay portrait, a decode that
+/// failed): callers map the guide and the live outline only when it isn't
+/// null.
+ShownPart? cropToShown(String path, CaptureMeta? meta) {
   final aspect = meta?.shownAspect;
-  if (aspect == null || aspect <= 0.2 || aspect >= 1) return null;
+  if (meta == null || aspect == null || aspect <= 0.2 || aspect >= 1) return null;
   final o = readJpegOrientation(path);
   final size = jpegSize(path);
   if (size == null) return null;
-  final swap = o >= 5 && o <= 8;
-  final w = swap ? size.height : size.width;
-  final h = swap ? size.width : size.height;
+  final rawW = size.width;
+  final rawH = size.height;
+  final turned = orientationSwapsAxes(o) || (o <= 1 && rawW > rawH && (meta.sensorOrientation ~/ 90).isOdd);
+  final w = turned ? rawH : rawW;
+  final h = turned ? rawW : rawH;
   final own = w / h;
   final cw = own > aspect ? (h * aspect).round() : w;
   final ch = own > aspect ? h : (w / aspect).round();
   // Under 1 % off: the same view; and the cut must stay portrait.
   if ((cw >= w * 0.99 && ch >= h * 0.99) || ch <= cw) return null;
-  final raw = cv.imread(path, flags: cv.IMREAD_COLOR | cv.IMREAD_IGNORE_ORIENTATION);
+  final half = math.max(rawW, rawH) ~/ 2 >= scanMaxLongEdge * 2;
+  final raw = cv.imread(path, flags: (half ? cv.IMREAD_REDUCED_COLOR_2 : cv.IMREAD_COLOR) | cv.IMREAD_IGNORE_ORIENTATION);
   if (raw.isEmpty) {
     raw.dispose();
     return null;
   }
-  final upright = applyExifOrientation(raw, o);
-  if (!identical(upright, raw)) raw.dispose();
-  final roi = upright.region(cv.Rect((upright.cols - cw) ~/ 2, (upright.rows - ch) ~/ 2, cw, ch));
+  final k = raw.cols / rawW;
+  final rw = ((turned ? ch : cw) * k).round().clamp(1, raw.cols);
+  final rh = ((turned ? cw : ch) * k).round().clamp(1, raw.rows);
+  final roi = raw.region(cv.Rect((raw.cols - rw) ~/ 2, (raw.rows - rh) ~/ 2, rw, rh));
   try {
     final tmp = '$path.shown.jpg';
     writeJpeg(roi, tmp, quality: 95);
+    if (o > 1) writeJpegOrientation(tmp, o);
     File(tmp).renameSync(path);
   } finally {
     roi.dispose();
-    upright.dispose();
+    raw.dispose();
   }
-  return '${w}x$h>${cw}x$ch';
+  return (
+    label: '${w}x$h>${cw}x$ch${half ? ' (1/2)' : ''}',
+    left: (w - cw) / 2 / w,
+    top: (h - ch) / 2 / h,
+    width: cw / w,
+    height: ch / h,
+  );
+}
+
+/// [q] (fractions of the whole portrait view) as fractions of the [part]
+/// [cropToShown] kept, clamped to it.
+Quad quadIntoShown(Quad q, ShownPart part) {
+  Pt map(Pt p) => Pt(
+    ((p.x - part.left) / part.width).clamp(0.0, 1.0),
+    ((p.y - part.top) / part.height).clamp(0.0, 1.0),
+  );
+  return Quad(tl: map(q.tl), tr: map(q.tr), br: map(q.br), bl: map(q.bl));
 }
 
 /// The EXIF orientation that does [exif]'s transform, then [turns]
@@ -4440,9 +4472,10 @@ cv.Mat fdMagicFrom(cv.Mat page) => _part('fd_magic', () {
   // behind the `text_clean_enabled` switch.
   if (DebugSwitches.textClean) {
     final report = TextCleanReport();
-    final out = textClean(page, look: TextCleanLook.fdMagic, report: report);
+    final out = textCleanIfPaper(page, look: TextCleanLook.fdMagic, report: report);
     _logTextClean('fd_magic', report, sw.elapsedMilliseconds);
-    return out;
+    // Not plain paper (a photo, a card on stone): the 29 Dec FD Magic.
+    if (out != null) return out;
   }
   final out = _fdMagic(page);
   PerfLog.tagged('ENH', {'filter': 'fd_magic', 'ms': sw.elapsedMilliseconds}, isolate: 'worker');
@@ -4600,21 +4633,26 @@ cv.Mat autoV3From(cv.Mat dn, {String? cacheKey}) {
     PerfLog.tagged('PAGE', {'colour_areas': share.toStringAsFixed(2), 'path': 'gentle'}, isolate: 'worker');
     return gentleColour(dn);
   }
-  return _part('text_clean', () {
+  final out = _part('text_clean', () {
     final sw = Stopwatch()..start();
     final report = TextCleanReport();
-    final out = textClean(dn, report: report);
+    final out = textCleanIfPaper(dn, report: report);
     _logTextClean('auto', report, sw.elapsedMilliseconds, colourAreas: share);
     return out;
   });
+  // Not plain paper (a photo of a card on stone, a product box): the R2
+  // Auto, which keeps pictures as pictures.
+  return out ?? autoFrom(dn, cacheKey: cacheKey, protect: true);
 }
 
 void _logTextClean(String filter, TextCleanReport r, int ms, {double? colourAreas}) => PerfLog.tagged(
   'ENH',
   {
     'filter': filter,
-    'engine': 'text_clean',
+    'engine': r.skipped ? 'old (not plain paper)' : 'text_clean',
     'paper': r.paper.toStringAsFixed(3),
+    'paper_share': r.paperShare.toStringAsFixed(2),
+    'gate_grain': r.gateGrain?.toStringAsFixed(4) ?? '-',
     'grain': r.sigma.toStringAsFixed(4),
     'ink': r.ink.toStringAsFixed(3),
     'strokes': r.strokes,
@@ -4681,8 +4719,9 @@ cv.Mat applyFilterFromClean(cv.Mat clean, FilterType filter, {String? cacheKey})
 /// test phone; the page itself always gets the real filter.
 cv.Mat filterSketch(cv.Mat bgr, FilterType filter) {
   if (filter == FilterType.original) return bgr.clone();
-  // B23-2: FD Magic is cheap at 240 px: its thumbnail is the real thing.
-  if (filter == FilterType.fdMagic) return _fdMagic(bgr);
+  // B23-2: FD Magic is cheap at 240 px: its thumbnail is the real thing
+  // (v1.5: the current FD Magic, text clean or the 29 Dec one).
+  if (filter == FilterType.fdMagic) return fdMagicFrom(bgr);
   // Paper to white: divide by the page's own blurred light.
   final light = cv.gaussianBlur(bgr, (0, 0), math.max(bgr.cols, bgr.rows) / 12);
   final f = bgr.convertTo(cv.MatType.CV_32FC3);
@@ -6250,6 +6289,7 @@ IngestReport ingest({
   Quad? live,
   bool v2 = false,
   EdgeModelsSpec? models,
+  String? shown,
 }) {
   // P0-1: make the original upright once (EXIF, sensor, how it was held),
   // and no larger than 3000 px (round 6, P0-3).
@@ -6263,7 +6303,7 @@ IngestReport ingest({
   }
 
   // Round 11c: the tag only; the photo stays as the camera saved it.
-  final orientation = tagUpright(src, capture);
+  final orientation = tagUpright(src, capture, shown: shown);
   lap('tag');
   final header = jpegSize(src);
   // R2-16 §1.3: every page gets the reduced decode again (the full decode
@@ -6648,7 +6688,8 @@ cv.Mat _autoBase(cv.Mat work, String path, StepTimer? timer, {bool cleaned = fal
     }
     m.dispose();
   }
-  final auto = cleaned ? autoFrom(work, cacheKey: cacheKey, protect: true) : autoFilter(work, protect: true);
+  // v1.5: the same Auto as export (text clean on plain paper).
+  final auto = cleaned ? autoV3From(work, cacheKey: cacheKey) : _autoV3Filter(work);
   timer?.lap(cleaned ? 'auto' : 'auto base (denoise)');
   // Round 11c (A4): JPEG q95, not PNG; renamed so a half-written file is
   // never read.

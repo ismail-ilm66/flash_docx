@@ -138,6 +138,49 @@ data class CameraXState(
         }
     }
 
+    /**
+     * Flash Dox patch (v1.5 P1-5): the auto-exposure frame-rate range with
+     * the highest floor the camera offers (e.g. 30–30 on the owner's
+     * Huawei STK-L21, which otherwise ran at 20 fps and exposed 40–50 ms
+     * per photo). The floor caps each exposure (1/30 s at 30 fps); AE raises
+     * the ISO instead. Works without manual exposure (MANUAL_SENSOR), which
+     * that phone doesn't have. Null when no range has a floor of 24+ or the
+     * short shutter is off (Remote Config `short_shutter_enabled`).
+     */
+    @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
+    @SuppressLint("RestrictedApi")
+    private fun flashDoxFpsFloor(selector: CameraSelector): android.util.Range<Int>? {
+        if (!FlashDoxShutter.enabled) {
+            FlashDoxCamState.fps = "off"
+            return null
+        }
+        return try {
+            val info = Camera2CameraInfo.from(cameraProvider.getCameraInfo(selector))
+            val ranges = info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+            val best = ranges?.filter { it.upper <= 30 }?.maxWithOrNull(compareBy<android.util.Range<Int>>({ it.lower }, { it.upper }))
+            if (best == null || best.lower < 24) {
+                FlashDoxCamState.fps = "default"
+                null
+            } else {
+                FlashDoxCamState.fps = "${best.lower}-${best.upper}"
+                best
+            }
+        } catch (e: Exception) {
+            FlashDoxCamState.fps = "error"
+            null
+        }
+    }
+
+    @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
+    private fun <T> flashDoxApplyFps(builder: androidx.camera.core.ExtendableBuilder<T>, range: android.util.Range<Int>?) {
+        if (range == null) return
+        try {
+            Camera2Interop.Extender(builder).setCaptureRequestOption(android.hardware.camera2.CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range)
+        } catch (e: Exception) {
+            Log.w(CamerawesomePlugin.TAG, "Flash Dox: fps range not set", e)
+        }
+    }
+
     /** Flash Dox patch (v1.4 B23-5): what each stream actually got. */
     @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
     @SuppressLint("RestrictedApi")
@@ -308,6 +351,7 @@ data class CameraXState(
             // Handle single camera
             val cameraSelector =
                 if (sensors.first().position == PigeonSensorPosition.FRONT) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+            val fpsFloor = flashDoxFpsFloor(cameraSelector)
             // Preview
             if (currentCaptureMode != CaptureModes.ANALYSIS_ONLY) {
                 // Flash Dox patch (v1.4 B23-5): a 4:3 preview of 1440×1080 or
@@ -316,6 +360,7 @@ data class CameraXState(
                 val previewBuilder = Preview.Builder()
                     .setResolutionSelector(flashDoxPreviewSelector())
                 flashDoxWatch(previewBuilder)
+                flashDoxApplyFps(previewBuilder, fpsFloor)
                 previews!!.add(previewBuilder.build())
 
                 previews!!.first().setSurfaceProvider(
@@ -346,6 +391,7 @@ data class CameraXState(
                                 else -> ImageCapture.FLASH_MODE_OFF
                             }
                         )
+                        flashDoxApplyFps(this, fpsFloor)
                     }.build()
                 useCaseGroupBuilder.addUseCase(imageCapture)
                 imageCaptures.add(imageCapture)

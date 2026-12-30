@@ -197,9 +197,11 @@ class IsolateRunner {
   Future<_Worker> _ensureLightWorker() {
     final w = _lightWorker;
     if (w != null && !w.dead) return Future.value(w);
+    final sent = DebugSwitches.toMap();
     return _lightStarting ??= _Worker.spawn(workerInit, name: 'flashdox-light').then((w) {
       _lightWorker = w;
       _lightStarting = null;
+      if (!mapEquals(sent, DebugSwitches.toMap())) pushSwitches();
       return w;
     }, onError: (Object e, StackTrace s) {
       _lightStarting = null;
@@ -372,10 +374,13 @@ class IsolateRunner {
     final w = _worker;
     if (w != null && !w.dead) return Future.value(w);
     final sw = Stopwatch()..start();
+    final sent = DebugSwitches.toMap();
     return _starting ??= _Worker.spawn(workerInit).then((w) {
       if (!kReleaseMode) debugPrint('[queue] worker started in ${sw.elapsedMilliseconds} ms');
       _worker = w;
       _starting = null;
+      // v1.5: a switch that changed while the worker was starting.
+      if (!mapEquals(sent, DebugSwitches.toMap())) pushSwitches();
       return w;
     }, onError: (Object e, StackTrace s) {
       _starting = null;

@@ -274,7 +274,9 @@ void main() {
       for (final (f, direct) in [
         (FilterType.colorBoost, bordered(pipe.colorBoostFilter(page))),
         (FilterType.grayscale, bordered(pipe.grayscaleFilter(page))),
-        (FilterType.auto, bordered(pipe.autoFilter(page, protect: true))),
+        // v1.5: Enhance's Auto is the same Auto as export (text clean on
+        // plain paper).
+        (FilterType.auto, bordered(pipe.applyFilter(page, FilterType.auto))),
       ]) {
         final viaBase = look(f); // the first one writes the base, the rest read it
         final diff = cv.absDiff(viaBase, direct);

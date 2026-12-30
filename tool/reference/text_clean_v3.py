@@ -13,6 +13,28 @@ def background(f):
 P = dict(curve=2.4, sharpen=0.7, sharp_sigma=1.0, full_dark=0.30, min_dark=0.60, colour=1.0, flat_colour=1.0, chroma_t=14)
 MAGIC = dict(curve=3.0, sharpen=0.9, full_dark=0.25, min_dark=0.70, colour=0.5, flat_colour=0.6)
 
+MAX_GRAIN = 0.040   # measured at <= 1000 px: paper pages <= 0.038; card on granite / product box >= 0.042
+GATE_EDGE = 1000
+GATE_MIN_EDGE = 900  # smaller (thumbnails): grain can't tell paper from photos; paper share only
+MIN_PAPER = 0.70
+
+def is_plain_paper(bgr):
+    """The app cleans only pages that look like paper; others keep the old filter."""
+    long = max(bgr.shape[:2])
+    s = GATE_EDGE / long if long > GATE_EDGE else 1.0
+    small = cv2.resize(bgr, (round(bgr.shape[1]*s), round(bgr.shape[0]*s)), interpolation=cv2.INTER_AREA) if s < 1 else bgr
+    f = small.astype(np.float32)
+    g = (f / background(f)).mean(axis=2)
+    sub = g[::4, ::4]
+    paper = sub[sub > 0.85]
+    share = paper.size / sub.size
+    if share < MIN_PAPER:
+        return False
+    if max(small.shape[:2]) < GATE_MIN_EDGE or paper.size <= 1000:
+        return True
+    med = np.median(paper)
+    return 1.4826*np.median(np.abs(paper-med)) <= MAX_GRAIN
+
 def clean(bgr, debug=None, **kw):
     p = {**P, **kw}
     f = bgr.astype(np.float32)

@@ -899,6 +899,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       'analysis': st.field('analysis'),
       'zoom': _cardZoom.toStringAsFixed(1),
       'capture_mode': st.field('capture_mode'),
+      'fps': st.field('fps'),
     });
   }
 
@@ -1217,15 +1218,14 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       // flipped photos upside down there).
       // B23-3: only while the lens is moving, at most 300 ms.
       final af = await _afBeforeShot();
-      // v1.5 P1-3/4: the shown part of the photo; the live outline and the
-      // guide go into it (ingest cuts the photo to it).
+      // v1.5 P1-3/4: the part of the photo the preview shows. Ingest cuts
+      // the photo to it and maps the live outline and the guide (sent in
+      // whole-photo fractions) into the cut when it really cuts.
       final shown = PreviewGeometry.shownPart(photoAspect: _photoAspect, viewport: _layout.box.size);
       // Round 11c, B2: the live outline at the shutter, the page's corners
       // if detection finds none. One that ran off the screen isn't used.
       final outlineAtShot = _outline;
-      final live = outlineAtShot != null && PreviewGeometry.insidePart(outlineAtShot, shown)
-          ? PreviewGeometry.intoPart(outlineAtShot, shown)
-          : null;
+      final live = outlineAtShot != null && PreviewGeometry.insidePart(outlineAtShot, shown) ? outlineAtShot : null;
       final capture = CaptureMeta(
         sensorOrientation: _front ? 270 : 90,
         deviceTurns: _orientation.turns,
@@ -1277,14 +1277,11 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       final layout = _layout;
       final guide = guideAspect == null
           ? null
-          : PreviewGeometry.intoPart(
-              PreviewGeometry.guideQuad(
-                guideAspect,
-                photoAspect: _photoAspect,
-                viewport: layout.box.size,
-                area: layout.guideArea,
-              ),
-              shown,
+          : PreviewGeometry.guideQuad(
+              guideAspect,
+              photoAspect: _photoAspect,
+              viewport: layout.box.size,
+              area: layout.guideArea,
             );
       if (widget.args.retake) {
         context.pop(RetakeShot(shot, guide: guide, capture: capture));

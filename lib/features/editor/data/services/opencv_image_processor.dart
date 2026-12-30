@@ -66,14 +66,10 @@ class OpenCvImageProcessor implements ImageProcessor {
     bool detectV2 = false,
     EdgeModelsSpec? models,
   }) async {
-    // The guide and the live outline were mapped into the portrait
-    // capture; turn them the way the phone was held (the sensor part brings
-    // the raw pixels to that frame).
-    if (capture != null) {
-      final turns = capture.frontCamera ? -capture.deviceTurns : capture.deviceTurns;
-      guide = guide?.rotatedQuarterTurns(turns);
-      live = live?.rotatedQuarterTurns(turns);
-    }
+    // v1.5: the guide and the live outline (fractions of the whole portrait
+    // capture) go into the part the preview showed and are turned the way
+    // the phone was held in the worker, with the photo's cut
+    // ([ingestInIsolate]); the result carries them back.
     final r = await _runner.run(
       ingestInIsolate,
       IngestMsg(sourcePath, previewOut, snapAspectRatio, guide, capture, perfPage, (capture?.liveLocked ?? false) ? live : null, detectV2, snapAspectRatio == null ? models : null),
@@ -84,6 +80,8 @@ class OpenCvImageProcessor implements ImageProcessor {
     );
     debugPrint(r.orientation);
     debugPrint('[ingest] ${r.log}');
+    guide = r.guide;
+    live = r.live;
     // Round 11j, P0-40: an imported picture with no page found is already
     // a flat scan or a screenshot: the whole picture is the page, no error.
     final whole = r.quad == null && capture == null && guide == null && snapAspectRatio == null;
@@ -663,7 +661,14 @@ class IngestResult {
     this.detectLine = '',
     this.modelSrc,
     this.modelMs,
+    this.guide,
+    this.live,
   });
+
+  /// v1.5: the guide and the live outline in the photo as ingest left it
+  /// (cut to what the preview showed, turned the way the phone was held).
+  final Quad? guide;
+  final Quad? live;
   final String orientation;
   final String detectLine;
   final String? modelSrc;
@@ -700,7 +705,21 @@ void _drawDetectionTestInIsolate((String, Quad?, String, String) m) => pipe.draw
 
 IngestResult ingestInIsolate(IngestMsg m) {
   final sw = Stopwatch()..start();
-  final g = m.guide;
+  // v1.5 P1-3/4: the photo is cut to what the preview showed first; the
+  // guide and the live outline follow the cut only when it happened, then
+  // the turn of how the phone was held (the sensor part brings the raw
+  // pixels to that frame).
+  final shown = pipe.cropToShown(m.src, m.capture);
+  final c = m.capture;
+  final turns = c == null ? 0 : (c.frontCamera ? -c.deviceTurns : c.deviceTurns);
+  Quad? fit(Quad? q) {
+    if (q == null) return null;
+    final inPart = shown == null ? q : pipe.quadIntoShown(q, shown);
+    return c == null ? inPart : inPart.rotatedQuarterTurns(turns);
+  }
+
+  final g = fit(m.guide);
+  final live = fit(m.live);
   final r = pipe.ingest(
     src: m.src,
     previewOut: m.previewOut,
@@ -708,9 +727,10 @@ IngestResult ingestInIsolate(IngestMsg m) {
     aspectHint: m.snapAspect,
     capture: m.capture,
     perfPage: m.perfPage,
-    live: m.live,
+    live: live,
     v2: m.v2,
     models: m.models,
+    shown: shown?.label,
     searchArea: g == null
         ? null
         : (
@@ -722,6 +742,8 @@ IngestResult ingestInIsolate(IngestMsg m) {
   );
   final mb = File(m.src).lengthSync() / (1024 * 1024);
   return IngestResult(
+    guide: g,
+    live: live,
     orientation: r.orientation,
     blurryCells: r.blurryCells,
     quad: r.detection.quad,

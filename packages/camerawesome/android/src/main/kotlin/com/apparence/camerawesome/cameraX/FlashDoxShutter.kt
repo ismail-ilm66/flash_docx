@@ -63,11 +63,18 @@ object FlashDoxShutter {
     suspend fun before(state: CameraXState, ctx: Context): Plan {
         if (!enabled) return Plan("off")
         if (state.flashMode != FlashMode.NONE) return Plan("flash")
+        // Zero-shutter-lag takes a frame from its ring buffer, and CameraX
+        // keeps only frames whose AE has CONVERGED: with AE off none would
+        // qualify and the photo would be an older, slow frame. ZSL already
+        // has the shortest delay; it keeps its own exposure.
+        if (FlashDoxCamState.captureMode == "zsl") return Plan("zsl")
         val camera = state.previewCamera ?: return Plan("no_camera")
-        val exp = FlashDoxCamState.exposureNs
-        val iso = FlashDoxCamState.iso
+        val exp = FlashDoxCamState.aeExposureNs
+        val iso = FlashDoxCamState.aeIso
         if (exp <= 0 || iso <= 0) return Plan("no_ae")
         if (exp <= SLOWER_THAN_NS) return Plan("fast_enough")
+        var set = false
+        var ctrlRef: Camera2CameraControl? = null
         return try {
             val info = Camera2CameraInfo.from(camera.cameraInfo)
             val caps = info.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
@@ -92,13 +99,21 @@ object FlashDoxShutter {
                 .build()
             val started = SystemClock.elapsedRealtime()
             val ctrl = Camera2CameraControl.from(camera.cameraControl)
+            ctrlRef = ctrl
+            set = true
             awaitDone(ctrl.setCaptureRequestOptions(opts), ctx)
             // The frames show the new exposure (within 15 %), or 200 ms passed.
             withTimeoutOrNull(MAX_WAIT_MS) {
                 while (kotlin.math.abs(FlashDoxCamState.exposureNs - newExp) > newExp * 0.15) delay(8)
             }
             Plan("on", newExp, newIso, SystemClock.elapsedRealtime() - started)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Never left in manual exposure: anything after the options were
+            // set (a timeout, a cancelled shot) hands exposure back to AE.
+            if (set) {
+                try { ctrlRef?.clearCaptureRequestOptions() } catch (_: Exception) {}
+            }
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Log.w(CamerawesomePlugin.TAG, "Flash Dox: short shutter not set", e)
             Plan("error")
         }

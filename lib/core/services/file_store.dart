@@ -115,7 +115,7 @@ class FileStore {
     PageEdits edits,
   ) => p.join(
     _captureTemp.path,
-    'auto_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey, edits.penMarks)}.jpg',
+    'auto_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey, edits.penMarks, DebugSwitches.textClean)}.jpg',
   );
 
   /// Round 6, P0-2: the page cropped, turned and cleaned once at
@@ -152,7 +152,7 @@ class FileStore {
     PageEdits edits,
   ) => p.join(
     _captureTemp.path,
-    'look_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey, edits.filter, edits.fingersRemoved, edits.penMarks)}.jpg',
+    'look_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey, edits.filter, edits.fingersRemoved, edits.penMarks, DebugSwitches.textClean)}.jpg',
   );
 
   /// Round 11, P1-11: the fingers found on one crop / rotation of a page
@@ -199,7 +199,7 @@ class FileStore {
     FilterType filter,
   ) => p.join(
     _captureTemp.path,
-    'strip_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey)}_${filter.name}.jpg',
+    'strip_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey, DebugSwitches.textClean)}_${filter.name}.jpg',
   );
 
   /// Sign a document (feature 4): the page without its overlays, which the
@@ -242,7 +242,8 @@ class FileStore {
     final f = File(originalPath);
     final st = f.existsSync() ? f.statSync() : null;
     final version = '${st?.size}|${st?.modified.microsecondsSinceEpoch}';
-    final key = stableKey('$version|${jsonEncode(edits.toJson())}|$sizeKey|$jpegQuality');
+    // v1.5: which engine renders Auto / FD Magic (Remote Config switch).
+    final key = stableKey('$version|${jsonEncode(edits.toJson())}|$sizeKey|$jpegQuality|${DebugSwitches.textClean}');
     return p.join(_captureTemp.path, 'warmexport_${pageId}_$key.jpg');
   }
 
@@ -289,7 +290,7 @@ class FileStore {
   /// until the finished result (made at the export size) is there.
   String quickLookPath(String pageId, String originalPath, PageEdits edits) => p.join(
     _captureTemp.path,
-    'qlook_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey, edits.filter, edits.fingersRemoved, edits.penMarks)}.jpg',
+    'qlook_${pageId}_${Object.hash(_stamp(originalPath), edits.geometryKey, edits.filter, edits.fingersRemoved, edits.penMarks, DebugSwitches.textClean)}.jpg',
   );
 
   /// Removes a page's other export renders of [sizeKey] (an older look).
