@@ -928,6 +928,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeDraftContinue => 'Continue';
 
   @override
+  String get homeLoading => 'Loading your documents';
+
+  @override
   String get homeDraftSubtitle => 'Pick up where you left off';
 
   @override

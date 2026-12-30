@@ -583,6 +583,12 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
             )
           else if (s.failure != null)
             SliverFillRemaining(hasScrollBody: false, child: ErrorView(failure: s.failure))
+          // v1.5 Build 2.4.17: shimmer rows while the list loads (was blank).
+          else if (s.loading && s.documents.isEmpty)
+            const SliverPadding(
+              padding: EdgeInsets.fromLTRB(Space.x5, 0, Space.x2, 96),
+              sliver: SliverToBoxAdapter(child: DocumentListSkeleton()),
+            )
           else if (!s.loading && s.documents.isEmpty && !_searching)
             SliverToBoxAdapter(
               child: Padding(

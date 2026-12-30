@@ -24,4 +24,5 @@ export 'save_feedback.dart';
 export 'scan_fab.dart';
 export 'segmented_pills.dart';
 export 'selection_action_bar.dart';
+export 'skeleton.dart';
 export 'states.dart';

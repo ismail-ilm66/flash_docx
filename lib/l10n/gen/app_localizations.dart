@@ -1714,6 +1714,12 @@ abstract class AppLocalizations {
   /// **'Continue'**
   String get homeDraftContinue;
 
+  /// Screen-reader label while Home's document list loads (shimmer rows).
+  ///
+  /// In en, this message translates to:
+  /// **'Loading your documents'**
+  String get homeLoading;
+
   /// Second line of the Home card offering a scan that was not saved (the app was closed or crashed).
   ///
   /// In en, this message translates to:

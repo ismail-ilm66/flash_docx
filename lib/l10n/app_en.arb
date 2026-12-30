@@ -455,6 +455,8 @@
     }
   },
   "homeDraftContinue": "Continue",
+  "homeLoading": "Loading your documents",
+  "@homeLoading": {"description": "Screen-reader label while Home's document list loads (shimmer rows)."},
   "homeDraftSubtitle": "Pick up where you left off",
   "@homeDraftSubtitle": {
     "description": "Second line of the Home card offering a scan that was not saved (the app was closed or crashed)."
