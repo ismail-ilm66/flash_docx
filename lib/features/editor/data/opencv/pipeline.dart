@@ -3599,11 +3599,15 @@ cv.Mat inkDepth(cv.Mat l) {
   for (var c = 0; c < n; c++) {
     area[c] = st[c * 5 + 4];
   }
+  // v1.5 Build 2.4.20: label 0 (everything under [t], most of the page)
+  // is skipped; no caller reads its sums.
   final sums = [for (final _ in weights) Float64List(n)];
-  for (var i = 0; i < h * w; i++) {
-    final c = lab[i];
-    for (var j = 0; j < weights.length; j++) {
-      sums[j][c] += weights[j][i];
+  for (var j = 0; j < weights.length; j++) {
+    final sj = sums[j];
+    final wj = weights[j];
+    for (var i = 0; i < h * w; i++) {
+      final c = lab[i];
+      if (c != 0) sj[c] += wj[i];
     }
   }
   return (labels: lab, count: n, area: area, sums: sums);
@@ -3626,9 +3630,14 @@ cv.Mat inkDepth(cv.Mat l) {
   final keep = List<bool>.generate(cc.count, (c) => c > 0 && cc.area[c] >= minA && cc.sums[0][c] / math.max(cc.area[c], 1) >= _ftMeanDepth);
   final protect = Float32List(h * w);
   final depth = Float32List(h * w);
+  final labels = cc.labels;
   for (var i = 0; i < h * w; i++) {
-    if (!keep[cc.labels[i]]) continue;
-    protect[i] = ((d[i] - _ftRampLo) / (_ftRampHi - _ftRampLo)).clamp(0.0, 1.0);
+    final c = labels[i];
+    if (c == 0 || !keep[c]) continue;
+    var pr = (d[i] - _ftRampLo) / (_ftRampHi - _ftRampLo);
+    if (pr < 0) pr = 0;
+    if (pr > 1) pr = 1;
+    protect[i] = pr;
     depth[i] = d[i];
   }
   return (protect: protect, depth: depth);
@@ -3722,20 +3731,25 @@ cv.Mat _inkColourLift(cv.Mat bgr, {cv.Mat? areas}) {
     tc[c] = math.max(mc * _inkGain, _inkTargetMin).clamp(0.0, _inkTargetMax);
   }
   final out = bgr.clone();
-  final touched = <int>[];
+  // v1.5 Build 2.4.20: a typed list and no clamp() (num); same maths.
+  final touched = Int32List(h * w);
+  var nt = 0;
+  final labels = cc.labels;
   for (var i = 0; i < h * w; i++) {
-    final c = cc.labels[i];
-    if (!coloured[c]) continue;
-    final wt = ((d[i] - 8) / 10).clamp(0.0, 1.0);
+    final c = labels[i];
+    if (c == 0 || !coloured[c]) continue;
+    var wt = (d[i] - 8) / 10;
     if (wt <= 0) continue;
+    if (wt > 1) wt = 1;
     final l = lv[i];
-    final lt = math.max(l, _inkLiftK * l + _inkLiftC);
+    final l2 = _inkLiftK * l + _inkLiftC;
+    final lt = l > l2 ? l : l2;
     av[i] = av[i] * (1 - wt) + ua[c] * tc[c] * wt;
     bv[i] = bv[i] * (1 - wt) + ub[c] * tc[c] * wt;
     lv[i] = l * (1 - wt) + lt * wt;
-    touched.add(i);
+    touched[nt++] = i;
   }
-  if (touched.isEmpty) return out;
+  if (nt == 0) return out;
   final parts = [_matOf(lv, h, w), _matOf(av, h, w), _matOf(bv, h, w)];
   final lab2 = cv.merge(cv.VecMat.fromList(parts));
   for (final m in parts) {
@@ -3745,7 +3759,8 @@ cv.Mat _inkColourLift(cv.Mat bgr, {cv.Mat? areas}) {
   lab2.dispose();
   final f = _floats3(back);
   final o = out.data;
-  for (final i in touched) {
+  for (var t = 0; t < nt; t++) {
+    final i = touched[t];
     for (var c = 0; c < 3; c++) {
       o[i * 3 + c] = (f[i * 3 + c].clamp(0.0, 1.0) * 255 + 0.5).toInt();
     }
@@ -3784,28 +3799,37 @@ const double kCpRegionMax = 0.30;
 /// top 35 % of L, that are not strongly coloured), on every 2nd row and
 /// column. Cream paper or warm light is "paper", not "colour".
 (double, double) paperTint(Float32List l, Float32List a, Float32List b, int w, int h) {
-  final ls = <double>[];
-  final as = <double>[];
-  final bs = <double>[];
+  // v1.5 Build 2.4.20: typed arrays (were growable lists of boxed
+  // doubles: ~0.5 s on the owner's phone per colour page); same values.
+  final n = ((h + 1) ~/ 2) * ((w + 1) ~/ 2);
+  final ls = Float32List(n);
+  final as = Float32List(n);
+  final bs = Float32List(n);
+  var k = 0;
   for (var y = 0; y < h; y += 2) {
     for (var x = 0; x < w; x += 2) {
       final i = y * w + x;
-      ls.add(l[i]);
-      as.add(a[i]);
-      bs.add(b[i]);
+      ls[k] = l[i];
+      as[k] = a[i];
+      bs[k] = b[i];
+      k++;
     }
   }
-  final p65 = _percentileOf(Float32List.fromList(ls), 65);
-  final pa = <double>[];
-  final pb = <double>[];
-  for (var i = 0; i < ls.length; i++) {
-    if (ls[i] >= p65 && math.sqrt(as[i] * as[i] + bs[i] * bs[i]) < 15) {
-      pa.add(as[i]);
-      pb.add(bs[i]);
+  final p65 = _percentileOf(ls, 65);
+  final pa = Float32List(n);
+  final pb = Float32List(n);
+  var m = 0;
+  for (var i = 0; i < n; i++) {
+    final ai = as[i];
+    final bi = bs[i];
+    if (ls[i] >= p65 && math.sqrt(ai * ai + bi * bi) < 15) {
+      pa[m] = ai;
+      pb[m] = bi;
+      m++;
     }
   }
-  if (pa.length < 50) return (0.0, 0.0);
-  return (_percentileOf(Float32List.fromList(pa), 50), _percentileOf(Float32List.fromList(pb), 50));
+  if (m < 50) return (0.0, 0.0);
+  return (_percentileOf(Float32List.sublistView(pa, 0, m), 50), _percentileOf(Float32List.sublistView(pb, 0, m), 50));
 }
 
 /// Reference `colour_areas`: 8-bit BGR, white-balanced, ~500 px in; an
@@ -4151,18 +4175,33 @@ cv.Mat _fillFromAroundBody(cv.Mat img, cv.Mat hole) {
   final sp = strokeProtection(l);
   final l2 = Float32List(h * w);
   final k = Float32List(h * w);
+  // v1.5 Build 2.4.20: no clamp() (num) or record per pixel; same maths.
+  const cSpan = kCpChromaHi - kCpChromaLo;
+  final spDepth = sp.depth;
+  final spProtect = sp.protect;
   for (var i = 0; i < h * w; i++) {
-    final idx = (lv[i] * 10.0 + 0.5).clamp(0.0, 1000.0).toInt();
-    final xc = ((dc[i] - kCpChromaLo) / (kCpChromaHi - kCpChromaLo)).clamp(0.0, 1.0);
+    final li = lv[i];
+    var fi = li * 10.0 + 0.5;
+    if (fi < 0) fi = 0;
+    if (fi > 1000) fi = 1000;
+    final idx = fi.toInt();
+    var xc = (dc[i] - kCpChromaLo) / cSpan;
+    if (xc < 0) xc = 0;
+    if (xc > 1) xc = 1;
     var keep = xc * xc * (3 - 2 * xc);
     if (area != null && area[i] > keep) keep = area[i];
     final st = sTab[idx] * (1 - keep);
-    if (sp.depth[i] > 0) {
-      final s = _protectedL(lv[i], st, sp.protect[i], sp.depth[i]);
-      l2[i] = s.l;
-      k[i] = 1.0 - 0.8 * s.s;
+    final dep = spDepth[i];
+    if (dep > 0) {
+      // [_protectedL], inlined.
+      final sp1 = st * (1 - spProtect[i]);
+      final out = li + sp1 * (100.0 - li);
+      final dc25 = dep > 25.0 ? 25.0 : dep;
+      final boosted = li - _ftBoost * dc25;
+      l2[i] = out < boosted ? out : boosted;
+      k[i] = 1.0 - 0.8 * sp1;
     } else {
-      l2[i] = lv[i] + st * (100.0 - lv[i]);
+      l2[i] = li + st * (100.0 - li);
       k[i] = 1.0 - 0.8 * st;
     }
   }
