@@ -108,6 +108,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cameraTooDark => 'Too dark · tap ⚡ for light';
 
   @override
+  String get cameraGlare => 'Glare on the card · tilt it a little';
+
+  @override
   String get cameraGuideFront => 'Front side';
 
   @override

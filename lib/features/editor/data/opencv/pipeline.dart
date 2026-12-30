@@ -4389,17 +4389,68 @@ const double cardDenoiseMax = 3.0;
 
 /// [idColorFilter] after its denoise, from an already cleaned page.
 cv.Mat idColorFrom(cv.Mat dn) {
-  final wb = grayWorldWb(dn, 0.5);
+  // v1.5 (owner's phone, 30 Dec): shadows evened out first, and the text
+  // a little crisper; the old ID colour with `text_clean_enabled` off.
+  final v15 = DebugSwitches.textClean;
+  final even = v15 ? cardEvenLight(dn) : dn;
+  final wb = grayWorldWb(even, 0.5);
+  if (!identical(even, dn)) even.dispose();
   final cl = claheL(wb, 1.6);
   wb.dispose();
   final sat = saturate(cl, 1.15);
   cl.dispose();
   final lv = levelsL(sat, 1, 99, span: 250);
   sat.dispose();
-  final out = unsharp(lv, 0.6, 1.0);
+  final out = v15 ? unsharp(lv, 0.85, 1.1) : unsharp(lv, 0.6, 1.0);
   lv.dispose();
   return out;
 }
+
+/// The most a card is brightened to take a shadow out ([cardEvenLight]).
+const double kCardShadowMaxGain = 1.6;
+
+/// v1.5 (owner's phone, 30 Dec): a card (or any ID colour page) with its
+/// shadows evened out, colours kept. The brightening the page shadow step
+/// ([shadowFreePage]) would apply, on brightness only (the card's green
+/// stays), smoothed and capped at [kCardShadowMaxGain]: a phone's shadow on
+/// a card needs ~1.5×, while the uncapped step also brightened the photo
+/// on the card 3–5× (a pale sketch). Pictures under [kShadowStepMinEdge]
+/// come back as a copy. A new Mat.
+cv.Mat cardEvenLight(cv.Mat dn) => _part('card_even', () {
+  if (math.max(dn.cols, dn.rows) < kShadowStepMinEdge) return dn.clone();
+  final flat = shadowFreePage(dn);
+  cv.Mat lum(cv.Mat m) {
+    final g = cv.cvtColor(m, cv.COLOR_BGR2GRAY);
+    final f = g.convertTo(cv.MatType.CV_32FC1, beta: 1);
+    g.dispose();
+    return f;
+  }
+
+  final a = lum(dn);
+  final b = lum(flat);
+  flat.dispose();
+  final ratio = cv.divide(b, a);
+  a.dispose();
+  b.dispose();
+  final hi = cv.Mat.fromScalar(ratio.rows, ratio.cols, ratio.type, cv.Scalar.all(kCardShadowMaxGain));
+  final lo = cv.Mat.fromScalar(ratio.rows, ratio.cols, ratio.type, cv.Scalar.all(1));
+  final capped = cv.min(ratio, hi);
+  final gain = cv.max(capped, lo);
+  for (final m in [ratio, hi, lo, capped]) {
+    m.dispose();
+  }
+  final smooth = cv.gaussianBlur(gain, (0, 0), 3);
+  gain.dispose();
+  final g3 = cv.merge(cv.VecMat.fromList([smooth, smooth, smooth]));
+  smooth.dispose();
+  final f = dn.convertTo(cv.MatType.CV_32FC3);
+  final lit = cv.multiply(f, g3);
+  f.dispose();
+  g3.dispose();
+  final out = lit.convertTo(cv.MatType.CV_8UC3);
+  lit.dispose();
+  return out;
+});
 
 /// "B&W print": pure black text on white, for photocopies. Round 9: the
 /// finished Grayscale page thresholded (paper already white, shadow rims
@@ -4657,13 +4708,22 @@ cv.Mat autoV3From(cv.Mat dn, {String? cacheKey}) {
 /// olive smear along the edge of a phone's or a hand's shadow. 8-bit BGR,
 /// a new Mat; [cacheKey] shares the paper background with Colour boost and
 /// Grayscale.
+///
+/// Pictures under [kShadowStepMinEdge] (Enhance's 240 px filter thumbnails)
+/// come back as a copy: the step works at 500 px, so a thumbnail cost more
+/// than a page (0.5–1.7 s each on the owner's Huawei), and a shadow edge
+/// hardly shows at that size.
 cv.Mat shadowFreePage(cv.Mat dn, {String? cacheKey}) => _part('shadow_free', () {
+  if (math.max(dn.cols, dn.rows) < kShadowStepMinEdge) return dn.clone();
   final f = _flatten(dn, cacheKey: cacheKey, protect: true);
   f.colourAreas?.dispose();
   final out = f.flat.convertTo(cv.MatType.CV_8UC3, beta: _trunc);
   f.flat.dispose();
   return out;
 });
+
+/// See [shadowFreePage].
+const int kShadowStepMinEdge = 600;
 
 void _logTextClean(String filter, TextCleanReport r, int ms, {double? colourAreas}) => PerfLog.tagged(
   'ENH',

@@ -37,6 +37,10 @@
   "cameraFlashAuto": "Flash auto",
   "cameraFlashTorch": "Light stays on",
   "cameraTooDark": "Too dark · tap ⚡ for light",
+  "cameraGlare": "Glare on the card · tilt it a little",
+  "@cameraGlare": {
+    "description": "Camera hint in ID card and passport modes when a bright reflection (plastic sleeve, laminate) sits on the card and would hide its text."
+  },
   "cameraGuideFront": "Front side",
   "cameraGuideBack": "Back side",
   "cameraGuidePassport": "Passport data page",

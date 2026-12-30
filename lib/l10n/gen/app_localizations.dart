@@ -274,6 +274,12 @@ abstract class AppLocalizations {
   /// **'Too dark · tap ⚡ for light'**
   String get cameraTooDark;
 
+  /// Camera hint in ID card and passport modes when a bright reflection (plastic sleeve, laminate) sits on the card and would hide its text.
+  ///
+  /// In en, this message translates to:
+  /// **'Glare on the card · tilt it a little'**
+  String get cameraGlare;
+
   /// No description provided for @cameraGuideFront.
   ///
   /// In en, this message translates to:

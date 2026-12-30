@@ -63,6 +63,7 @@ class CameraOverlay extends StatelessWidget {
     this.onMagic,
     this.magicTip = false,
     this.onTooDark,
+    this.glare = false,
     this.flash = CameraFlash.off,
   });
 
@@ -81,6 +82,10 @@ class CameraOverlay extends StatelessWidget {
   /// v1.4 B22-5: the page has been dark for 1 s: "Too dark · tap ⚡ for
   /// light" above the shutter; a tap turns the torch on (null: hidden).
   final VoidCallback? onTooDark;
+
+  /// v1.5: a reflection on the card (ID card / passport modes): "Glare on
+  /// the card · tilt it a little".
+  final bool glare;
 
   /// ⋮: camera settings (P1-6).
   final VoidCallback? onSettings;
@@ -205,6 +210,8 @@ class CameraOverlay extends StatelessWidget {
                 onTap: onTooDark,
                 child: Semantics(button: true, child: _Chip(text: l.cameraTooDark, accent: true)),
               )
+            : glare
+            ? _Chip(key: const ValueKey('glare'), text: l.cameraGlare, accent: true)
             : guide != null
             ? _Chip(text: guide!, level: level)
             : outline != null
@@ -587,7 +594,7 @@ class _ModeStripState extends State<_ModeStrip> {
 /// The hint (or "Page found · hold still") over the modes; with [level], a
 /// small dot that turns green when the phone is flat (P1-5).
 class _Chip extends StatelessWidget {
-  const _Chip({required this.text, this.level, this.accent = false});
+  const _Chip({required this.text, this.level, this.accent = false, super.key});
 
   final String text;
   final double? level;

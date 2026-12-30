@@ -1079,21 +1079,26 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   void _measureDark(Uint8List bytes, int w, int h, int stride, {required bool nv21}) {
     var sum = 0;
     var n = 0;
+    var burnt = 0;
     for (var y = (h * 0.2).toInt(); y < h * 0.8; y += 4) {
       for (var x = (w * 0.2).toInt(); x < w * 0.8; x += 4) {
+        final int v;
         if (nv21) {
           final i = y * stride + x;
           if (i >= bytes.length) continue;
-          sum += bytes[i];
+          v = bytes[i];
         } else {
           final i = y * stride + x * 4;
           if (i + 2 >= bytes.length) continue;
-          sum += (bytes[i] + bytes[i + 1] + bytes[i + 2]) ~/ 3;
+          v = (bytes[i] + bytes[i + 1] + bytes[i + 2]) ~/ 3;
         }
+        sum += v;
+        if (v >= _glareLuma) burnt++;
         n++;
       }
     }
     if (n == 0) return;
+    _measureGlare(burnt / n);
     final luma = sum / n;
     final now = DateTime.now();
     if (luma < _darkLuma) {
@@ -1105,6 +1110,35 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     if (dark != _tooDark && mounted) {
       setState(() => _tooDark = dark);
       if (dark) PerfLog.tagged('CAM', {'too_dark': luma.round()});
+    }
+  }
+
+  // ---- v1.5: "Glare on the card · tilt it a little" ----
+
+  /// A pixel this bright is a reflection: no text survives in it.
+  static const _glareLuma = 250;
+
+  /// Share of the card area burnt out that counts as glare (1.5 %), held
+  /// for [_glareHold].
+  static const _glareShare = 0.015;
+  static const _glareHold = Duration(milliseconds: 600);
+  DateTime? _glareSince;
+  bool _glare = false;
+
+  /// ID card / passport modes only (a plastic sleeve or laminate); a white
+  /// page in Document mode is meant to be bright.
+  void _measureGlare(double share) {
+    final card = mounted && context.read<ScanSessionBloc>().state.rules.aspectRatio != null;
+    final now = DateTime.now();
+    if (card && share >= _glareShare) {
+      _glareSince ??= now;
+    } else {
+      _glareSince = null;
+    }
+    final glare = _glareSince != null && now.difference(_glareSince!) >= _glareHold;
+    if (glare != _glare && mounted) {
+      setState(() => _glare = glare);
+      if (glare) PerfLog.tagged('CAM', {'glare': (share * 100).toStringAsFixed(1)});
     }
   }
 
@@ -2015,6 +2049,7 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
                   onMagic: _magicAllowed ? () => unawaited(_onMagicMode()) : null,
                   magicTip: _magicTip,
                   // B22-5: the torch gives the light; no extra wait.
+                  glare: _glare && !_photo,
                   onTooDark: _tooDark && !_photo && s.flash != CameraFlash.torch
                       ? () => context.read<ScanSessionBloc>().add(const SessionFlashSet(CameraFlash.torch))
                       : null,

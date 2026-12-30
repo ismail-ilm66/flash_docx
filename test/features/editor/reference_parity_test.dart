@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/data/opencv/pipeline.dart' as pipe;
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +16,12 @@ import 'package:path/path.dart' as p;
 /// is under test. Measured on the two owner photos and a plain letter page
 /// (round 5): mean |Δ| ≤ 0.16 levels, p99 ≤ 3 (OCR and B&W print identical).
 /// Limits leave a little headroom; the round 5 plan asks for mean ≤ 3.
+///
+/// v1.5: ID colour evens out shadows first now; these check the reference
+/// filter that `text_clean_enabled` = false brings back.
 void main() {
+  setUp(() => DebugSwitches.textClean = false);
+  tearDown(() => DebugSwitches.textClean = true);
   final refDir = Directory('test/fixtures/reference');
   final names = refDir.existsSync()
       ? refDir
