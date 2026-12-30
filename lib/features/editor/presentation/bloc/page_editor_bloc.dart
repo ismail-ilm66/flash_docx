@@ -433,11 +433,17 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
 
   final Map<String, Timer> _rewarmTimers = {};
 
+  /// How long after the finger lifts an edited page starts rendering.
+  /// v1.5 Build 2.4.10: 0.5 s (was 1.5 s; the owner saw Enhance wait for a
+  /// re-cropped page): a newer crop stops an outdated render even while it
+  /// runs (see PageFinisher), so an early start wastes little.
+  static const rewarmDelay = Duration(milliseconds: 500);
+
   /// Finishes [page] (as it is in a moment) on the background lane after
   /// the user stops editing it, so Enhance finds it done.
   void _rewarmSoon(ScanPage page) {
     _rewarmTimers[page.id]?.cancel();
-    _rewarmTimers[page.id] = Timer(const Duration(milliseconds: 1500), () {
+    _rewarmTimers[page.id] = Timer(rewarmDelay, () {
       _rewarmTimers.remove(page.id);
       final now = state.pages.where((p) => p.id == page.id).firstOrNull;
       if (isClosed || now == null || !PageFinisher.covers(now.edits)) return;
