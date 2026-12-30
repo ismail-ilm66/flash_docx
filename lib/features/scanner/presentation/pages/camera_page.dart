@@ -1167,11 +1167,18 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
   /// card's median ([_measureDark]).
   static const _glareMinLuma = 215;
 
-  /// Share of the card area burnt out that counts as glare (1 %), held
-  /// for [_glareHold].
-  static const _glareShare = 0.01;
+  /// Glare shows when at least [_glareOn] of the card is far brighter
+  /// than its median and its brightest 1 % reach [_glarePeak] (a real
+  /// reflection burns out; a card's own bright print doesn't), held for
+  /// [_glareHold]; it goes once under [_glareOff] for as long. Owner's
+  /// phone, 30 Dec: real reflections read 5–24 % with the top at 238–254;
+  /// a bright card with none 0.3–2.6 % with the top at 219–230.
+  static const _glareOn = 0.03;
+  static const _glareOff = 0.015;
+  static const _glarePeak = 235;
   static const _glareHold = Duration(milliseconds: 600);
   DateTime? _glareSince;
+  DateTime? _glareGoneSince;
   bool _glare = false;
 
   /// Where glare is measured (photo / frame fractions): ID card and
@@ -1200,12 +1207,13 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       _glareLogged = now;
       PerfLog.tagged('CAM', {'glare_share': (share * 100).toStringAsFixed(2), 'card_median': median, 'card_p99': p99, 'glare_cut': cut});
     }
-    if (share >= _glareShare) {
-      _glareSince ??= now;
-    } else {
-      _glareSince = null;
-    }
-    final glare = _glareSince != null && now.difference(_glareSince!) >= _glareHold;
+    final on = share >= _glareOn && (p99 ?? 0) >= _glarePeak;
+    final off = share < _glareOff;
+    _glareSince = on ? (_glareSince ?? now) : null;
+    _glareGoneSince = off ? (_glareGoneSince ?? now) : null;
+    var glare = _glare;
+    if (!_glare && _glareSince != null && now.difference(_glareSince!) >= _glareHold) glare = true;
+    if (_glare && _glareGoneSince != null && now.difference(_glareGoneSince!) >= _glareHold) glare = false;
     if (glare != _glare && mounted) {
       setState(() => _glare = glare);
       if (glare) PerfLog.tagged('CAM', {'glare': (share * 100).toStringAsFixed(1)});
