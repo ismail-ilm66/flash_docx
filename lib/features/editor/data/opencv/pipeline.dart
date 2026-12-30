@@ -4414,12 +4414,12 @@ const double cardDenoiseMin = 2.0;
 const double cardDenoiseMax = 3.0;
 
 /// [idColorFilter] after its denoise, from an already cleaned page.
-cv.Mat idColorFrom(cv.Mat dn, {List<double>? photoBox}) {
+cv.Mat idColorFrom(cv.Mat dn, {List<double>? photoBox, String? cacheKey}) {
   // v1.5 (owner's phone, 30 Dec): shadows evened out first (the card's
   // photo left as it is, [photoBox]), the card's own colour kept and the
   // text a little crisper; the old ID colour with `text_clean_enabled` off.
   final v15 = DebugSwitches.textClean;
-  final even = v15 ? cardEvenLight(dn, photoBox: photoBox) : dn;
+  final even = v15 ? cardEvenLight(dn, photoBox: photoBox, cacheKey: cacheKey) : dn;
   // The grey-world balance assumes the picture averages to grey: on a
   // mostly green card it took the green out ("the card's colour fades").
   // The camera has balanced the light already.
@@ -4454,9 +4454,12 @@ const double kCardShadowMaxGainPhotoKnown = 2.4;
 /// face widened for hair, shoulders and the photo's border) keeps the
 /// brightening of the card around it, so the shadows can be lifted fully
 /// (up to [kCardShadowMaxGainPhotoKnown]) without fading the photo.
-cv.Mat cardEvenLight(cv.Mat dn, {List<double>? photoBox}) => _part('card_even', () {
+///
+/// [cacheKey] names [dn] ([shadowFreePage]'s paper background is then
+/// measured once a page for every filter; owner's phone: 0.5-1.2 s each).
+cv.Mat cardEvenLight(cv.Mat dn, {List<double>? photoBox, String? cacheKey}) => _part('card_even', () {
   if (math.max(dn.cols, dn.rows) < kShadowStepMinEdge) return dn.clone();
-  final flat = shadowFreePage(dn);
+  final flat = shadowFreePage(dn, cacheKey: cacheKey);
   cv.Mat lum(cv.Mat m) {
     final g = cv.cvtColor(m, cv.COLOR_BGR2GRAY);
     final f = g.convertTo(cv.MatType.CV_32FC1, beta: 1);
@@ -4569,13 +4572,17 @@ cv.Mat fdMagicFilter(cv.Mat bgr) {
 }
 
 /// [fdMagicFilter] without its median (a cleaned page is denoised already).
-cv.Mat fdMagicFrom(cv.Mat page) => _part('fd_magic', () {
+///
+/// [cacheKey]: as for Auto, so the paper background is shared between
+/// filters (v1.5 Build 2.4.14: FD Magic measured it again on every switch,
+/// 0.5-1.2 s on the owner's phone).
+cv.Mat fdMagicFrom(cv.Mat page, {String? cacheKey}) => _part('fd_magic', () {
   final sw = Stopwatch()..start();
   // v1.5 P2-8: the text-aware clean (FD Magic look); the 29 Dec reference
   // behind the `text_clean_enabled` switch.
   if (DebugSwitches.textClean) {
     final report = TextCleanReport();
-    final flat = shadowFreePage(page);
+    final flat = shadowFreePage(page, cacheKey: cacheKey);
     final out = textCleanIfPaper(flat, look: TextCleanLook.fdMagic, report: report, judge: page);
     flat.dispose();
     _logTextClean('fd_magic', report, sw.elapsedMilliseconds);
@@ -4902,12 +4909,12 @@ cv.Mat cleanPage(cv.Mat warped, {bool card = false, bool quick = false}) {
 cv.Mat applyFilterFromClean(cv.Mat clean, FilterType filter, {String? cacheKey, List<double>? photoBox}) => switch (filter) {
   FilterType.original => clean.clone(),
   FilterType.auto => autoV3From(clean, cacheKey: cacheKey),
-  FilterType.idColor => idColorFrom(clean, photoBox: photoBox),
+  FilterType.idColor => idColorFrom(clean, photoBox: photoBox, cacheKey: cacheKey),
   FilterType.colorBoost => colorBoostFrom(clean, cacheKey: cacheKey),
   FilterType.grayscale => grayscaleFrom(clean, cacheKey: cacheKey),
   FilterType.bwPrint => bwPrintFrom(clean, cacheKey: cacheKey),
   // B23-2: the cleaned page is denoised already: no median.
-  FilterType.fdMagic => fdMagicFrom(clean),
+  FilterType.fdMagic => fdMagicFrom(clean, cacheKey: cacheKey),
 };
 
 /// Round 11l, P0-45: what [filter] roughly does to a page, for Enhance's
