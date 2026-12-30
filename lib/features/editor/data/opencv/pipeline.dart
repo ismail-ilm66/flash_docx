@@ -3926,15 +3926,19 @@ cv.Mat _fillFromAroundBody(cv.Mat img, cv.Mat hole) {
   }
   // R2-16 §3: σ 50 and σ 120 (very large kernels at 500 px) run on a
   // quarter-size copy and are scaled back up; the result is smooth anyway.
-  cv.Mat blurred(cv.Mat m, double sigma) {
-    if (sigma < 50 || w < 8 || h < 8) return cv.gaussianBlur(m, (0, 0), sigma);
-    final small = cv.resize(m, (w ~/ 4, h ~/ 4), interpolation: cv.INTER_AREA);
-    final b = cv.gaussianBlur(small, (0, 0), sigma / 4);
+  // v1.5 Build 2.4.13: σ 20 too, and σ 8 on a half-size copy (owner's
+  // phone: this step took 0.4-1.1 s, 40-70x the host's 11-15 ms, where
+  // every other step is ~10x).
+  cv.Mat blurred(cv.Mat m, double sigma) => _part('fill_blur', () {
+    final f = sigma >= 20 ? 4 : 2;
+    if (w < 8 * f || h < 8 * f) return cv.gaussianBlur(m, (0, 0), sigma);
+    final small = cv.resize(m, (w ~/ f, h ~/ f), interpolation: cv.INTER_AREA);
+    final b = cv.gaussianBlur(small, (0, 0), sigma / f);
     small.dispose();
     final up = cv.resize(b, (w, h), interpolation: cv.INTER_LINEAR);
     b.dispose();
     return up;
-  }
+  });
 
   for (final sigma in const [8.0, 20.0, 50.0, 120.0]) {
     if (left == 0) break;
