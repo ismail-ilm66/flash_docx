@@ -92,6 +92,12 @@ const double kTextCleanMinPaper = 0.70;
 }
 
 cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paperOnly, TextCleanReport? report, cv.Mat? judge}) {
+  final sw = Stopwatch()..start();
+  void lap(String name) {
+    report?.stages[name] = sw.elapsedMilliseconds;
+    sw.reset();
+  }
+
   final h = bgr.rows;
   final w = bgr.cols;
   final n = h * w;
@@ -104,9 +110,13 @@ cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paper
   bg.dispose();
   final rv = _floats(r, 3);
   // g: the mean of the three ratios.
+  // g: the perceived brightness (luma) of the page over its paper. Stress
+  // test of 30 Dec: with the plain mean of B, G and R a yellow highlighter
+  // (mean ~0.85) counted as ink and FD Magic turned it olive; its luma is
+  // ~0.95, paper-like, while blue and red ink stay dark.
   final g = Float32List(n);
   for (var i = 0, j = 0; i < n; i++, j += 3) {
-    g[i] = (rv[j] + rv[j + 1] + rv[j + 2]) / 3;
+    g[i] = 0.114 * rv[j] + 0.587 * rv[j + 1] + 0.299 * rv[j + 2];
   }
   // Paper level and grain on every 4th pixel of every 4th row.
   final hh = (h + 3) ~/ 4;
@@ -138,7 +148,10 @@ cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paper
       return null;
     }
   }
-  final weakT = med - math.max(0.07, 4.5 * sigma);
+  // Faint print (stress test: faint handwriting broke up): ink from 6 % under
+  // the paper on a clean photo (grain raises it on a noisy one); 5 % also
+  // caught JPEG specks.
+  final weakT = med - math.max(0.06, 4.5 * sigma);
   final inks = <double>[];
   for (var y = (hh * 0.06).toInt(); y < (hh * 0.94).toInt(); y++) {
     for (var x = (ww * 0.06).toInt(); x < (ww * 0.94).toInt(); x++) {
@@ -150,7 +163,9 @@ cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paper
   final strongT = math.min(weakT - 0.04, (ink + med) / 2);
 
   // 2) Ink by hysteresis (a helper: its label planes are freed on return).
+  lap('paper');
   final (inkm, strokes) = _inkByHysteresis(g, h, w, weakT, strongT);
+  lap('ink');
 
   // 3) Colour areas: chroma of the flattened page, worked out natively
   // (no per-pixel Lab planes in Dart).
@@ -168,7 +183,9 @@ cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paper
   final inkGrown = cv.dilate(inkMat, k3, borderValue: _neutralBorder);
   inkMat.dispose();
   final grown = Uint8List.fromList(inkGrown.data);
+  lap('colour');
   final lc = _strokeCores(g, grown, h, w, med);
+  lap('cores');
   final lcMax = med - 0.10;
 
   // 5) Far or soft photos (owner, 30 Dec: a page shot from far away came
@@ -187,6 +204,7 @@ cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paper
     gs = _unsharp(g, h, w, blur > 1.2 ? math.max(look.sharpSigma, blur) : look.sharpSigma, math.min(2.0, look.sharpen + 0.6 * extra));
   }
   report?.blur = blur;
+  lap(blur > 1.3 ? 'deblur' : 'sharpen');
 
   // Soft masks for the blend.
   final grownF = inkGrown.convertTo(cv.MatType.CV_32FC1);
@@ -218,9 +236,13 @@ cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paper
     curve[s] = 0.5 + 0.5 * _tanh(c * (s / steps - mid)) / norm;
   }
 
+  lap('masks');
   final out = Uint8List(n * 3);
   final colour = look.colour;
   final flatColour = look.flatColour;
+  final keepLight = look.keepLight;
+  final fullDark = look.fullDark;
+  final minDark = look.minDark;
   for (var i = 0, j = 0; i < n; i++, j += 3) {
     final mi = mInk[i];
     final mc = mCol[i];
@@ -240,25 +262,29 @@ cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paper
       t = t < 0 ? 0 : (t > 1 ? 1 : t);
       t = curve[(t * steps).round()];
       final d = 1 - core / med;
-      var dark = d / look.fullDark;
-      if (dark < look.minDark) dark = look.minDark;
+      var dark = d / fullDark;
+      if (dark < minDark) dark = minDark;
       if (dark > 1) dark = 1;
       final y = 1 - dark * (1 - t);
-      // Hue kept: each channel darkened in proportion to its own darkness.
-      var dg = 1 - gv * inv;
-      if (dg < 0.05) dg = 0.05;
-      double ch(double rc) {
-        var dn = 1 - rc * inv;
-        dn = dn < 0 ? 0 : (dn > 1 ? 1 : dn);
-        var q = dn / dg;
-        if (q > 3) q = 3;
-        final v = 1 - (1 - y) * q;
-        return y + colour * (v - y);
-      }
-
-      final ib = ch(rv[j]);
-      final ig = ch(rv[j + 1]);
-      final ir = ch(rv[j + 2]);
+      // Coloured ink keeps its colour (stress test: a blue stamp came out
+      // pure blue): its channels are scaled together, never pushed apart,
+      // and much of its own lightness stays.
+      // (Inlined: a closure per pixel cost ~40 ms a page.)
+      final rb = _unit(rv[j] * inv);
+      final rg = _unit(rv[j + 1] * inv);
+      final rr = _unit(rv[j + 2] * inv);
+      var yin = _unit(gv * inv);
+      if (yin < 0.02) yin = 0.02;
+      final hi = rb > rg ? (rb > rr ? rb : rr) : (rg > rr ? rg : rr);
+      final lo = rb < rg ? (rb < rr ? rb : rr) : (rg < rr ? rg : rr);
+      var keep = (hi - lo - 0.08) / 0.15;
+      keep = keep < 0 ? 0 : (keep > 1 ? 1 : keep);
+      keep *= keepLight;
+      final yt = yin > y ? y + keep * (yin - y) : y;
+      final k = yt / yin;
+      final ib = yt + colour * (_unit(rb * k) - yt);
+      final ig = yt + colour * (_unit(rg * k) - yt);
+      final ir = yt + colour * (_unit(rr * k) - yt);
       ob = mi * ib + (1 - mi) * ob;
       og = mi * ig + (1 - mi) * og;
       or = mi * ir + (1 - mi) * or;
@@ -267,6 +293,7 @@ cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paper
     out[j + 1] = _byte(og);
     out[j + 2] = _byte(or);
   }
+  lap('tone');
   report
     ?..ink = ink
     ..strokes = strokes;
@@ -276,10 +303,10 @@ cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paper
 /// The two looks built on [textClean].
 enum TextCleanLook {
   /// Auto: colour kept as it is.
-  auto(curve: 2.4, sharpen: 0.7, fullDark: 0.30, minDark: 0.60, colour: 1.0, flatColour: 1.0),
+  auto(curve: 2.4, sharpen: 0.7, fullDark: 0.26, minDark: 0.72, colour: 1.0, flatColour: 1.0, keepLight: 0.5),
 
   /// FD Magic: half the colour, a little darker and crisper.
-  fdMagic(curve: 3.0, sharpen: 0.9, fullDark: 0.25, minDark: 0.70, colour: 0.5, flatColour: 0.6);
+  fdMagic(curve: 3.0, sharpen: 0.9, fullDark: 0.22, minDark: 0.80, colour: 0.5, flatColour: 0.6, keepLight: 0.4);
 
   const TextCleanLook({
     required this.curve,
@@ -288,7 +315,12 @@ enum TextCleanLook {
     required this.minDark,
     required this.colour,
     required this.flatColour,
+    required this.keepLight,
   });
+
+  /// How much of a coloured stroke's own lightness stays (0: toned like
+  /// black ink, 1: as light as it was).
+  final double keepLight;
 
   /// Steepness of the edge curve (0 = straight ramp).
   final double curve;
@@ -325,6 +357,10 @@ class TextCleanReport {
   /// page shot from far away.
   double blur = 0;
 
+  /// Milliseconds per step (paper, ink, colour, cores, sharpen or deblur,
+  /// masks, tone), for the `[FD-ENH]` line.
+  final Map<String, int> stages = {};
+
   /// The page wasn't plain paper ([textCleanIfPaper]): not cleaned.
   bool skipped = false;
 }
@@ -352,7 +388,8 @@ class TextCleanReport {
     if (g[i] < strongT) has[lab[i]] = 1;
   }
   has[0] = 0;
-  final amin = math.max(3, (n * 2.5e-6).toInt());
+  // Marks under ~5 px (at 1.8 MP) are specks, not print.
+  final amin = math.max(3, (n * 5e-6).toInt());
   var strokes = 0;
   for (var c = 1; c < count; c++) {
     if (has[c] == 1 && st[c * 5 + 4] < amin) has[c] = 0;
@@ -433,11 +470,7 @@ double _edgeBlur(Float32List g, Uint8List rim, Float32List lc, double lcMax, dou
     ratios.add(grad / contrast);
   }
   if (ratios.length <= 500) return 1.0;
-  final a = Float64List.fromList(ratios)..sort();
-  final pos = 0.95 * (a.length - 1);
-  final lo = pos.floor();
-  final hi = math.min(lo + 1, a.length - 1);
-  final slope = a[lo] + (a[hi] - a[lo]) * (pos - lo);
+  final slope = _percentile(Float64List.fromList(ratios), 0.95);
   return (1 / (math.sqrt(2 * math.pi) * math.max(slope, 1e-3))).clamp(0.6, 5.0);
 }
 
@@ -529,10 +562,68 @@ Float32List _floats(cv.Mat m, int channels) {
   return out;
 }
 
+/// numpy's median (the middle value, or the mean of the two middle ones),
+/// exactly, without sorting: selection in linear time.
 double _median(List<double> v) {
-  final a = Float64List.fromList(v)..sort();
-  final m = a.length ~/ 2;
-  return a.length.isOdd ? a[m] : (a[m - 1] + a[m]) / 2;
+  final a = Float64List.fromList(v);
+  final n = a.length;
+  if (n == 0) return 0;
+  final m = n ~/ 2;
+  if (n.isOdd) return _select(a, m);
+  final lo = _select(a, m - 1);
+  return (lo + _minFrom(a, m)) / 2;
+}
+
+/// numpy's linear percentile [q] (0..1) of [a] (reordered), exactly.
+double _percentile(Float64List a, double q) {
+  final pos = q * (a.length - 1);
+  final lo = pos.floor();
+  final x = _select(a, lo);
+  if (lo + 1 >= a.length) return x;
+  return x + (_minFrom(a, lo + 1) - x) * (pos - lo);
+}
+
+/// Reorders [a] so that a[k] is its k-th smallest value (everything left
+/// of it no larger, right no smaller) and returns it (Hoare selection).
+double _select(Float64List a, int k) {
+  var l = 0;
+  var r = a.length - 1;
+  while (r > l) {
+    final pivot = a[(l + r) >> 1];
+    var i = l;
+    var j = r;
+    while (i <= j) {
+      while (a[i] < pivot) {
+        i++;
+      }
+      while (a[j] > pivot) {
+        j--;
+      }
+      if (i <= j) {
+        final t = a[i];
+        a[i] = a[j];
+        a[j] = t;
+        i++;
+        j--;
+      }
+    }
+    if (k <= j) {
+      r = j;
+    } else if (k >= i) {
+      l = i;
+    } else {
+      break;
+    }
+  }
+  return a[k];
+}
+
+double _minFrom(Float64List a, int from) {
+  var m = a[from];
+  for (var i = from + 1; i < a.length; i++) {
+    if (a[i] < m) m = a[i];
+  }
+  return m;
 }
 
 double _tanh(double x) {

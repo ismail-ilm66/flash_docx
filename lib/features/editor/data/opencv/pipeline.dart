@@ -4804,6 +4804,7 @@ void _logTextClean(String filter, TextCleanReport r, int ms, {double? colourArea
     'gate_grain': r.gateGrain?.toStringAsFixed(4) ?? '-',
     'grain': r.sigma.toStringAsFixed(4),
     'text_blur': r.blur.toStringAsFixed(2),
+    if (r.stages.isNotEmpty) 'stages': r.stages.entries.map((e) => '${e.key}:${e.value}').join(','),
     'ink': r.ink.toStringAsFixed(3),
     'strokes': r.strokes,
     if (colourAreas != null) 'colour_areas': colourAreas.toStringAsFixed(2),

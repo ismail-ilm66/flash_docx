@@ -10,8 +10,8 @@ def background(f):
     blur = cv2.GaussianBlur(dil, (0, 0), k*1.5)
     return np.maximum(cv2.resize(blur, (w, h), interpolation=cv2.INTER_LINEAR), 1)
 
-P = dict(curve=2.4, sharpen=0.7, sharp_sigma=1.0, full_dark=0.30, min_dark=0.60, colour=1.0, flat_colour=1.0, chroma_t=14, deconv=8, mid_shift=0.20)
-MAGIC = dict(curve=3.0, sharpen=0.9, full_dark=0.25, min_dark=0.70, colour=0.5, flat_colour=0.6)
+P = dict(curve=2.4, sharpen=0.7, sharp_sigma=1.0, full_dark=0.26, min_dark=0.72, colour=1.0, flat_colour=1.0, chroma_t=14, deconv=8, mid_shift=0.20, luma=True, weak_floor=0.06, strong_gap=0.04, amin=5e-6, ink_colour='ratio', keep_light=0.5)
+MAGIC = dict(curve=3.0, sharpen=0.9, full_dark=0.22, min_dark=0.80, colour=0.5, flat_colour=0.6, keep_light=0.4)
 
 MAX_GRAIN = 0.040   # measured at <= 1000 px: paper pages <= 0.038; card on granite / product box >= 0.042
 GATE_EDGE = 1000
@@ -40,21 +40,21 @@ def clean(bgr, debug=None, **kw):
     f = bgr.astype(np.float32)
     h, w = f.shape[:2]
     r = f / background(f)                       # paper ~1
-    g = r.mean(axis=2)
+    g = (0.114*r[..., 0] + 0.587*r[..., 1] + 0.299*r[..., 2]) if p['luma'] else r.mean(axis=2)
     sub = g[::4, ::4]
     paper = sub[sub > 0.85]
     med = float(np.median(paper)) if paper.size > 1000 else 1.0
     sigma = float(1.4826*np.median(np.abs(paper-med))) if paper.size > 1000 else 0.02
     # 1) ink mask by hysteresis: weak pixels count only when joined to a strong one
-    weak_t = med - max(0.07, 4.5*sigma)
+    weak_t = med - max(p['weak_floor'], 4.5*sigma)
     inner = sub[int(sub.shape[0]*.06):int(sub.shape[0]*.94), int(sub.shape[1]*.06):int(sub.shape[1]*.94)]
     inks = inner[inner < weak_t]
     ink = float(np.median(inks)) if inks.size > 300 else med-0.35
-    strong_t = min(weak_t - 0.04, (ink + med)/2)
+    strong_t = min(weak_t - p['strong_gap'], (ink + med)/2)
     weak = (g < weak_t).astype(np.uint8)
     n, lab, st, _ = cv2.connectedComponentsWithStats(weak, connectivity=8)
     has = np.zeros(n, bool); has[np.unique(lab[g < strong_t])] = True; has[0] = False
-    amin = max(3, int(h*w*2.5e-6))
+    amin = max(3, int(h*w*p.get('amin', 2.5e-6)))
     keep = has & (st[:, 4] >= amin)
     inkm = keep[lab].astype(np.uint8)
     # 2) colour areas (highlighter, stamps, coloured print) not already ink
@@ -110,12 +110,24 @@ def clean(bgr, debug=None, **kw):
     d = 1 - lc/med                               # stroke contrast on the page
     dark = np.clip(d/p['full_dark'], p['min_dark'], 1.0)
     y_ink = 1 - dark*(1 - t)                     # 0..1 output brightness of ink
-    # hue kept: each channel darkened in proportion to its own darkness
-    dn = np.clip(1 - r/med, 0, 1)
-    dg = np.maximum(1 - g/med, 0.05)[..., None]
-    ink_rgb = 1 - (1 - y_ink)[..., None]*np.clip(dn/dg, 0, 3)
-    grey = y_ink[..., None]
-    ink_rgb = grey + p['colour']*(ink_rgb - grey)
+    if p['ink_colour'] == 'ratio':
+        # coloured ink keeps its colour: the channels are scaled together
+        # (no channel pushed to 0 or 1) and much of its own lightness stays
+        rn = np.clip(r/med, 0, 1)
+        yin = np.clip(g/med, 0.02, 1)
+        sat = rn.max(axis=2) - rn.min(axis=2)
+        keep = np.clip((sat - 0.08)/0.15, 0, 1) * p['keep_light']
+        y_t = y_ink + keep*np.maximum(yin - y_ink, 0)
+        col = np.clip(rn*(y_t/yin)[..., None], 0, 1)
+        grey = y_t[..., None]
+        ink_rgb = grey + p['colour']*(col - grey)
+    else:
+        # hue kept: each channel darkened in proportion to its own darkness
+        dn = np.clip(1 - r/med, 0, 1)
+        dg = np.maximum(1 - g/med, 0.05)[..., None]
+        ink_rgb = 1 - (1 - y_ink)[..., None]*np.clip(dn/dg, 0, 3)
+        grey = y_ink[..., None]
+        ink_rgb = grey + p['colour']*(ink_rgb - grey)
     flat = np.clip(r/med, 0, 1)                  # colour areas: just flattened
     fg = flat.mean(axis=2, keepdims=True)
     flat = fg + p['flat_colour']*(flat - fg)
