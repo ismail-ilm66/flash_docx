@@ -925,7 +925,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get homeDraftContinue => 'Open';
+  String get homeDraftContinue => 'Continue';
+
+  @override
+  String get homeDraftSubtitle => 'Pick up where you left off';
 
   @override
   String keepPagesTitle(int count) {

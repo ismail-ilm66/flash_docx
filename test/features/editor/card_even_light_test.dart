@@ -54,4 +54,25 @@ void main() {
       m.dispose();
     }
   });
+
+  test('with the photo found, the shadow is lifted fully and the photo is not', () {
+    // A dark "photo" (face) on the right, in the light; the shadow on the left.
+    final card = shadowedCard(0.4);
+    cv.rectangle(card, cv.Rect(900, 200, 180, 260), cv.Scalar(70, 75, 70), thickness: -1);
+    // Face box: the middle of that photo.
+    const box = [920 / 1200, 260 / 760, 1060 / 1200, 400 / 760];
+    final out = pipe.cardEvenLight(card, photoBox: box);
+    final photoBefore = card.atPixel(330, 990)[1];
+    final photoAfter = out.atPixel(330, 990)[1];
+    // Only the light lift of the card around it (~1.1x), never the 2.4x its
+    // own dark areas would get.
+    expect(photoAfter / photoBefore, lessThan(1.2), reason: 'the photo keeps its tone');
+    final shadowBefore = card.atPixel(650, 150)[1];
+    final shadowAfter = out.atPixel(650, 150)[1];
+    final lit = out.atPixel(650, 700)[1];
+    expect(shadowAfter, greaterThan(shadowBefore + 60), reason: 'lifted further than the 1.6x cap');
+    expect((shadowAfter - lit).abs(), lessThan(30));
+    card.dispose();
+    out.dispose();
+  });
 }

@@ -248,6 +248,22 @@ class PreparePages {
     return found;
   }
 
+  /// v1.5: the face on a card page's crop image ([x0, y0, x1, y1]
+  /// fractions of it), for ID colour to lift shadows around the photo
+  /// without fading it; null when there's none or no face detection.
+  Future<List<double>?> photoBoxOnPage(String pageId, String cropImage) async {
+    final faces = _faces;
+    if (faces == null) return null;
+    final sw = Stopwatch()..start();
+    final box = await faces.faceBoxOnImage(cropImage);
+    PerfLog.tagged('PAGE', {
+      'id': PerfLog.shortId(pageId),
+      'photo_box': box == null ? 'none' : box.map((v) => v.toStringAsFixed(2)).join(','),
+      'ms': sw.elapsedMilliseconds,
+    });
+    return box;
+  }
+
   /// P0-1: ID / passport cards end up landscape. Round 11c: text
   /// recognition never runs while scanning, so 0° vs 180° is no longer
   /// guessed by reading the card; the user turns an upside-down card.

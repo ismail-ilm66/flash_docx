@@ -47,6 +47,9 @@ _PageEdits _$PageEditsFromJson(Map<String, dynamic> json) => _PageEdits(
   fingerMaskPath: json['fingerMaskPath'] as String?,
   penMarks: json['penMarks'] as bool? ?? false,
   blurry: json['blurry'] as bool? ?? false,
+  photoBox: (json['photoBox'] as List<dynamic>?)
+      ?.map((e) => (e as num).toDouble())
+      .toList(),
 );
 
 Map<String, dynamic> _$PageEditsToJson(_PageEdits instance) =>
@@ -69,6 +72,7 @@ Map<String, dynamic> _$PageEditsToJson(_PageEdits instance) =>
       'fingerMaskPath': instance.fingerMaskPath,
       'penMarks': instance.penMarks,
       'blurry': instance.blurry,
+      'photoBox': instance.photoBox,
     };
 
 const _$FilterTypeEnumMap = {

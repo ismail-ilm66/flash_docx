@@ -1711,8 +1711,14 @@ abstract class AppLocalizations {
   /// No description provided for @homeDraftContinue.
   ///
   /// In en, this message translates to:
-  /// **'Open'**
+  /// **'Continue'**
   String get homeDraftContinue;
+
+  /// Second line of the Home card offering a scan that was not saved (the app was closed or crashed).
+  ///
+  /// In en, this message translates to:
+  /// **'Pick up where you left off'**
+  String get homeDraftSubtitle;
 
   /// No description provided for @keepPagesTitle.
   ///

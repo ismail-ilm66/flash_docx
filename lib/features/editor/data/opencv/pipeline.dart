@@ -4375,10 +4375,10 @@ double _percentileOf(Float32List values, double p) {
 
 /// "ID colour" (default in ID / passport): no background whitening — a card
 /// is not white paper. Clean, sharp, true colours.
-cv.Mat idColorFilter(cv.Mat bgr) {
+cv.Mat idColorFilter(cv.Mat bgr, {List<double>? photoBox}) {
   // Cards have fine guilloche print and small text: denoise capped low.
   final dn = denoise(bgr, minH: cardDenoiseMin, maxH: cardDenoiseMax);
-  final out = idColorFrom(dn);
+  final out = idColorFrom(dn, photoBox: photoBox);
   dn.dispose();
   return out;
 }
@@ -4388,16 +4388,20 @@ const double cardDenoiseMin = 2.0;
 const double cardDenoiseMax = 3.0;
 
 /// [idColorFilter] after its denoise, from an already cleaned page.
-cv.Mat idColorFrom(cv.Mat dn) {
-  // v1.5 (owner's phone, 30 Dec): shadows evened out first, and the text
-  // a little crisper; the old ID colour with `text_clean_enabled` off.
+cv.Mat idColorFrom(cv.Mat dn, {List<double>? photoBox}) {
+  // v1.5 (owner's phone, 30 Dec): shadows evened out first (the card's
+  // photo left as it is, [photoBox]), the card's own colour kept and the
+  // text a little crisper; the old ID colour with `text_clean_enabled` off.
   final v15 = DebugSwitches.textClean;
-  final even = v15 ? cardEvenLight(dn) : dn;
-  final wb = grayWorldWb(even, 0.5);
-  if (!identical(even, dn)) even.dispose();
+  final even = v15 ? cardEvenLight(dn, photoBox: photoBox) : dn;
+  // The grey-world balance assumes the picture averages to grey: on a
+  // mostly green card it took the green out ("the card's colour fades").
+  // The camera has balanced the light already.
+  final wb = v15 ? even : grayWorldWb(even, 0.5);
+  if (!identical(even, dn) && !identical(even, wb)) even.dispose();
   final cl = claheL(wb, 1.6);
-  wb.dispose();
-  final sat = saturate(cl, 1.15);
+  if (!identical(wb, dn)) wb.dispose();
+  final sat = saturate(cl, v15 ? 1.25 : 1.15);
   cl.dispose();
   final lv = levelsL(sat, 1, 99, span: 250);
   sat.dispose();
@@ -4406,8 +4410,11 @@ cv.Mat idColorFrom(cv.Mat dn) {
   return out;
 }
 
-/// The most a card is brightened to take a shadow out ([cardEvenLight]).
+/// The most a card is brightened to take a shadow out ([cardEvenLight])
+/// when the photo on it wasn't found; with its photo found (and left
+/// alone), [kCardShadowMaxGainPhotoKnown].
 const double kCardShadowMaxGain = 1.6;
+const double kCardShadowMaxGainPhotoKnown = 2.4;
 
 /// v1.5 (owner's phone, 30 Dec): a card (or any ID colour page) with its
 /// shadows evened out, colours kept. The brightening the page shadow step
@@ -4416,7 +4423,12 @@ const double kCardShadowMaxGain = 1.6;
 /// a card needs ~1.5×, while the uncapped step also brightened the photo
 /// on the card 3–5× (a pale sketch). Pictures under [kShadowStepMinEdge]
 /// come back as a copy. A new Mat.
-cv.Mat cardEvenLight(cv.Mat dn) => _part('card_even', () {
+///
+/// [photoBox] ([PageEdits.photoBox]): the face on the card. Its photo (the
+/// face widened for hair, shoulders and the photo's border) keeps the
+/// brightening of the card around it, so the shadows can be lifted fully
+/// (up to [kCardShadowMaxGainPhotoKnown]) without fading the photo.
+cv.Mat cardEvenLight(cv.Mat dn, {List<double>? photoBox}) => _part('card_even', () {
   if (math.max(dn.cols, dn.rows) < kShadowStepMinEdge) return dn.clone();
   final flat = shadowFreePage(dn);
   cv.Mat lum(cv.Mat m) {
@@ -4432,13 +4444,16 @@ cv.Mat cardEvenLight(cv.Mat dn) => _part('card_even', () {
   final ratio = cv.divide(b, a);
   a.dispose();
   b.dispose();
-  final hi = cv.Mat.fromScalar(ratio.rows, ratio.cols, ratio.type, cv.Scalar.all(kCardShadowMaxGain));
+  final photo = photoBox != null && photoBox.length == 4 ? _photoArea(photoBox, dn.cols, dn.rows) : null;
+  final cap = photo != null ? kCardShadowMaxGainPhotoKnown : kCardShadowMaxGain;
+  final hi = cv.Mat.fromScalar(ratio.rows, ratio.cols, ratio.type, cv.Scalar.all(cap));
   final lo = cv.Mat.fromScalar(ratio.rows, ratio.cols, ratio.type, cv.Scalar.all(1));
   final capped = cv.min(ratio, hi);
   final gain = cv.max(capped, lo);
   for (final m in [ratio, hi, lo, capped]) {
     m.dispose();
   }
+  if (photo != null) _holdPhotoGain(gain, photo);
   final smooth = cv.gaussianBlur(gain, (0, 0), 3);
   gain.dispose();
   final g3 = cv.merge(cv.VecMat.fromList([smooth, smooth, smooth]));
@@ -4725,6 +4740,60 @@ cv.Mat shadowFreePage(cv.Mat dn, {String? cacheKey}) => _part('shadow_free', () 
 /// See [shadowFreePage].
 const int kShadowStepMinEdge = 600;
 
+/// The card photo around a face box ([x0, y0, x1, y1] fractions): widened
+/// 0.6 face-widths each side, 0.8 face-heights up (hair) and 1.3 down
+/// (shoulders), in pixels of a [w] × [h] page.
+cv.Rect? _photoArea(List<double> f, int w, int h) {
+  final fw = (f[2] - f[0]) * w;
+  final fh = (f[3] - f[1]) * h;
+  if (fw < 4 || fh < 4) return null;
+  final x0 = (f[0] * w - 0.6 * fw).clamp(0, w - 1).floor();
+  final x1 = (f[2] * w + 0.6 * fw).clamp(1, w).ceil();
+  final y0 = (f[1] * h - 0.8 * fh).clamp(0, h - 1).floor();
+  final y1 = (f[3] * h + 1.3 * fh).clamp(1, h).ceil();
+  if (x1 - x0 < 4 || y1 - y0 < 4) return null;
+  return cv.Rect(x0, y0, x1 - x0, y1 - y0);
+}
+
+/// [gain] (1-channel float, in place) inside [r] filled in smoothly from
+/// the gain around it (inpainted on a 1/4 copy) and blended in over a soft
+/// edge: the photo gets the light of the card around it, never a
+/// brightening of its own dark areas, and no patch shows.
+void _holdPhotoGain(cv.Mat gain, cv.Rect r) {
+  final w = gain.cols;
+  final h = gain.rows;
+  final sw = math.max(8, (w / 4).round());
+  final sh = math.max(8, (h / 4).round());
+  final small = cv.resize(gain, (sw, sh), interpolation: cv.INTER_AREA);
+  final g8 = small.convertTo(cv.MatType.CV_8UC1, alpha: 60);
+  small.dispose();
+  final mask = cv.Mat.zeros(sh, sw, cv.MatType.CV_8UC1);
+  final rx = (r.x * sw / w).floor();
+  final ry = (r.y * sh / h).floor();
+  final rw = math.max(1, (r.width * sw / w).ceil());
+  final rh = math.max(1, (r.height * sh / h).ceil());
+  cv.rectangle(mask, cv.Rect(rx, ry, math.min(rw, sw - rx), math.min(rh, sh - ry)), cv.Scalar.all(255), thickness: -1);
+  final filled8 = cv.inpaint(g8, mask, math.max(3, (math.min(rw, rh) * 0.25).round()).toDouble(), cv.INPAINT_TELEA);
+  g8.dispose();
+  final filledS = filled8.convertTo(cv.MatType.CV_32FC1, alpha: 1 / 60);
+  filled8.dispose();
+  final filled = cv.resize(filledS, (w, h), interpolation: cv.INTER_LINEAR);
+  filledS.dispose();
+  final maskF = cv.resize(mask, (w, h), interpolation: cv.INTER_LINEAR).convertTo(cv.MatType.CV_32FC1, alpha: 1 / 255);
+  mask.dispose();
+  final soft = cv.gaussianBlur(maskF, (0, 0), math.max(2.0, math.min(r.width, r.height) * 0.08));
+  maskF.dispose();
+  final gv = gain.data.buffer.asFloat32List(gain.data.offsetInBytes, w * h);
+  final fv = filled.data.buffer.asFloat32List(filled.data.offsetInBytes, w * h);
+  final mv = soft.data.buffer.asFloat32List(soft.data.offsetInBytes, w * h);
+  for (var i = 0; i < w * h; i++) {
+    final m = mv[i];
+    if (m > 0.002) gv[i] = m * fv[i] + (1 - m) * gv[i];
+  }
+  filled.dispose();
+  soft.dispose();
+}
+
 void _logTextClean(String filter, TextCleanReport r, int ms, {double? colourAreas}) => PerfLog.tagged(
   'ENH',
   {
@@ -4746,10 +4815,10 @@ void _logTextClean(String filter, TextCleanReport r, int ms, {double? colourArea
 /// Filters whose Enhance result is cached between renders (the Auto look).
 bool usesAutoBase(FilterType f) => f == FilterType.auto;
 
-cv.Mat applyFilter(cv.Mat bgr, FilterType filter) => switch (filter) {
+cv.Mat applyFilter(cv.Mat bgr, FilterType filter, {List<double>? photoBox}) => switch (filter) {
   FilterType.original => bgr.clone(),
   FilterType.auto => _autoV3Filter(bgr),
-  FilterType.idColor => idColorFilter(bgr),
+  FilterType.idColor => idColorFilter(bgr, photoBox: photoBox),
   FilterType.colorBoost => colorBoostFilter(bgr),
   FilterType.grayscale => grayscaleFilter(bgr),
   FilterType.bwPrint => bwPrintFilter(bgr),
@@ -4782,10 +4851,10 @@ cv.Mat cleanPage(cv.Mat warped, {bool card = false, bool quick = false}) {
 /// [filter] on a cleaned page: the filter's own steps without its
 /// denoise. `original` isn't a cleaned look (it's the raw page): callers
 /// render it from the original instead; here it is just a copy.
-cv.Mat applyFilterFromClean(cv.Mat clean, FilterType filter, {String? cacheKey}) => switch (filter) {
+cv.Mat applyFilterFromClean(cv.Mat clean, FilterType filter, {String? cacheKey, List<double>? photoBox}) => switch (filter) {
   FilterType.original => clean.clone(),
   FilterType.auto => autoV3From(clean, cacheKey: cacheKey),
-  FilterType.idColor => idColorFrom(clean),
+  FilterType.idColor => idColorFrom(clean, photoBox: photoBox),
   FilterType.colorBoost => colorBoostFrom(clean, cacheKey: cacheKey),
   FilterType.grayscale => grayscaleFrom(clean, cacheKey: cacheKey),
   FilterType.bwPrint => bwPrintFrom(clean, cacheKey: cacheKey),
@@ -4959,7 +5028,7 @@ cv.Mat renderEdits(String path, PageEdits edits, {int? maxLongEdge, bool preview
   // Update 2, U2-21: never on the crop-only placeholder.
   final cropped = previewDecode ? cropped0 : penMarksPass(cropped0, edits);
   if (!identical(cropped, cropped0)) cropped0.dispose();
-  final filtered = applyFilter(cropped, edits.filter);
+  final filtered = applyFilter(cropped, edits.filter, photoBox: edits.currentPhotoBox);
   cropped.dispose();
   timer?.lap('filter ${edits.filter.name}');
   return finishEdits(filtered, edits, timer: timer);
@@ -5213,7 +5282,7 @@ cv.Mat renderFromClean(
     throw const JobAborted('load');
   }
   final penned = penMarksPass(sized, edits);
-  final filtered = applyFilterFromClean(penned, edits.filter, cacheKey: '$basePath@${penned.cols}${edits.penMarks ? '#pen' : ''}');
+  final filtered = applyFilterFromClean(penned, edits.filter, cacheKey: '$basePath@${penned.cols}${edits.penMarks ? '#pen' : ''}', photoBox: edits.currentPhotoBox);
   if (!identical(penned, sized)) penned.dispose();
   sized.dispose();
   timer?.lap('filter ${edits.filter.name}');
@@ -6628,7 +6697,7 @@ cv.Mat _renderLook(
   if (!identical(work, work0)) work0.dispose();
   try {
     if (autoBasePath == null || !usesAutoBase(edits.filter)) {
-      final out = applyFilter(work, edits.filter);
+      final out = applyFilter(work, edits.filter, photoBox: edits.currentPhotoBox);
       timer?.lap('filter ${edits.filter.name}');
       return out;
     }
@@ -6718,7 +6787,7 @@ cv.Mat _renderLookFromClean(
   final key = '$cleanPreviewPath${edits.penMarks ? '#pen' : ''}';
   try {
     if (autoPath == null || !usesAutoBase(edits.filter)) {
-      final out = applyFilterFromClean(page, edits.filter, cacheKey: key);
+      final out = applyFilterFromClean(page, edits.filter, cacheKey: key, photoBox: edits.currentPhotoBox);
       timer?.lap('filter ${edits.filter.name}');
       return out;
     }

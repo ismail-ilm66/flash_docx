@@ -45,7 +45,11 @@ mixin _$PageEdits {
  bool get penMarks;/// v1.4 B11-3: the camera photo looked blurry (the phone moved), so
 /// Auto takes its gentle setting: no extra sharpening and a softer
 /// black point, so smeared text turns grey, never into black blobs.
- bool get blurry;
+ bool get blurry;/// v1.5 (owner's phone, 30 Dec): the face on an ID card or passport
+/// page, as [x0, y0, x1, y1] fractions of the cropped, turned page
+/// (ML Kit on its crop). ID colour lifts shadows off the card without
+/// lifting the photo around this face; null: none found or not looked.
+ List<double>? get photoBox;
 /// Create a copy of PageEdits
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -58,16 +62,16 @@ $PageEditsCopyWith<PageEdits> get copyWith => _$PageEditsCopyWithImpl<PageEdits>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is PageEdits&&(identical(other.crop, crop) || other.crop == crop)&&(identical(other.quarterTurns, quarterTurns) || other.quarterTurns == quarterTurns)&&(identical(other.filter, filter) || other.filter == filter)&&(identical(other.brightness, brightness) || other.brightness == brightness)&&(identical(other.contrast, contrast) || other.contrast == contrast)&&(identical(other.outputAspect, outputAspect) || other.outputAspect == outputAspect)&&const DeepCollectionEquality().equals(other.overlays, overlays)&&(identical(other.photoWidthMm, photoWidthMm) || other.photoWidthMm == photoWidthMm)&&(identical(other.photoHeightMm, photoHeightMm) || other.photoHeightMm == photoHeightMm)&&(identical(other.photoBackground, photoBackground) || other.photoBackground == photoBackground)&&(identical(other.backgroundMaskPath, backgroundMaskPath) || other.backgroundMaskPath == backgroundMaskPath)&&(identical(other.photoEnhance, photoEnhance) || other.photoEnhance == photoEnhance)&&const DeepCollectionEquality().equals(other.faceBox, faceBox)&&(identical(other.cornersFixed, cornersFixed) || other.cornersFixed == cornersFixed)&&(identical(other.fingersRemoved, fingersRemoved) || other.fingersRemoved == fingersRemoved)&&(identical(other.fingerMaskPath, fingerMaskPath) || other.fingerMaskPath == fingerMaskPath)&&(identical(other.penMarks, penMarks) || other.penMarks == penMarks)&&(identical(other.blurry, blurry) || other.blurry == blurry));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is PageEdits&&(identical(other.crop, crop) || other.crop == crop)&&(identical(other.quarterTurns, quarterTurns) || other.quarterTurns == quarterTurns)&&(identical(other.filter, filter) || other.filter == filter)&&(identical(other.brightness, brightness) || other.brightness == brightness)&&(identical(other.contrast, contrast) || other.contrast == contrast)&&(identical(other.outputAspect, outputAspect) || other.outputAspect == outputAspect)&&const DeepCollectionEquality().equals(other.overlays, overlays)&&(identical(other.photoWidthMm, photoWidthMm) || other.photoWidthMm == photoWidthMm)&&(identical(other.photoHeightMm, photoHeightMm) || other.photoHeightMm == photoHeightMm)&&(identical(other.photoBackground, photoBackground) || other.photoBackground == photoBackground)&&(identical(other.backgroundMaskPath, backgroundMaskPath) || other.backgroundMaskPath == backgroundMaskPath)&&(identical(other.photoEnhance, photoEnhance) || other.photoEnhance == photoEnhance)&&const DeepCollectionEquality().equals(other.faceBox, faceBox)&&(identical(other.cornersFixed, cornersFixed) || other.cornersFixed == cornersFixed)&&(identical(other.fingersRemoved, fingersRemoved) || other.fingersRemoved == fingersRemoved)&&(identical(other.fingerMaskPath, fingerMaskPath) || other.fingerMaskPath == fingerMaskPath)&&(identical(other.penMarks, penMarks) || other.penMarks == penMarks)&&(identical(other.blurry, blurry) || other.blurry == blurry)&&const DeepCollectionEquality().equals(other.photoBox, photoBox));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,crop,quarterTurns,filter,brightness,contrast,outputAspect,const DeepCollectionEquality().hash(overlays),photoWidthMm,photoHeightMm,photoBackground,backgroundMaskPath,photoEnhance,const DeepCollectionEquality().hash(faceBox),cornersFixed,fingersRemoved,fingerMaskPath,penMarks,blurry);
+int get hashCode => Object.hashAll([runtimeType,crop,quarterTurns,filter,brightness,contrast,outputAspect,const DeepCollectionEquality().hash(overlays),photoWidthMm,photoHeightMm,photoBackground,backgroundMaskPath,photoEnhance,const DeepCollectionEquality().hash(faceBox),cornersFixed,fingersRemoved,fingerMaskPath,penMarks,blurry,const DeepCollectionEquality().hash(photoBox)]);
 
 @override
 String toString() {
-  return 'PageEdits(crop: $crop, quarterTurns: $quarterTurns, filter: $filter, brightness: $brightness, contrast: $contrast, outputAspect: $outputAspect, overlays: $overlays, photoWidthMm: $photoWidthMm, photoHeightMm: $photoHeightMm, photoBackground: $photoBackground, backgroundMaskPath: $backgroundMaskPath, photoEnhance: $photoEnhance, faceBox: $faceBox, cornersFixed: $cornersFixed, fingersRemoved: $fingersRemoved, fingerMaskPath: $fingerMaskPath, penMarks: $penMarks, blurry: $blurry)';
+  return 'PageEdits(crop: $crop, quarterTurns: $quarterTurns, filter: $filter, brightness: $brightness, contrast: $contrast, outputAspect: $outputAspect, overlays: $overlays, photoWidthMm: $photoWidthMm, photoHeightMm: $photoHeightMm, photoBackground: $photoBackground, backgroundMaskPath: $backgroundMaskPath, photoEnhance: $photoEnhance, faceBox: $faceBox, cornersFixed: $cornersFixed, fingersRemoved: $fingersRemoved, fingerMaskPath: $fingerMaskPath, penMarks: $penMarks, blurry: $blurry, photoBox: $photoBox)';
 }
 
 
@@ -78,7 +82,7 @@ abstract mixin class $PageEditsCopyWith<$Res>  {
   factory $PageEditsCopyWith(PageEdits value, $Res Function(PageEdits) _then) = _$PageEditsCopyWithImpl;
 @useResult
 $Res call({
- Quad? crop, int quarterTurns, FilterType filter, double brightness, double contrast, double? outputAspect, List<PageOverlay> overlays, double? photoWidthMm, double? photoHeightMm,@JsonKey(unknownEnumValue: PhotoBackground.darkBlue) PhotoBackground photoBackground, String? backgroundMaskPath,@JsonKey(unknownEnumValue: PhotoEnhance.natural) PhotoEnhance photoEnhance, List<double>? faceBox,@JsonKey(defaultValue: true) bool cornersFixed, bool fingersRemoved, String? fingerMaskPath, bool penMarks, bool blurry
+ Quad? crop, int quarterTurns, FilterType filter, double brightness, double contrast, double? outputAspect, List<PageOverlay> overlays, double? photoWidthMm, double? photoHeightMm,@JsonKey(unknownEnumValue: PhotoBackground.darkBlue) PhotoBackground photoBackground, String? backgroundMaskPath,@JsonKey(unknownEnumValue: PhotoEnhance.natural) PhotoEnhance photoEnhance, List<double>? faceBox,@JsonKey(defaultValue: true) bool cornersFixed, bool fingersRemoved, String? fingerMaskPath, bool penMarks, bool blurry, List<double>? photoBox
 });
 
 
@@ -95,7 +99,7 @@ class _$PageEditsCopyWithImpl<$Res>
 
 /// Create a copy of PageEdits
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? crop = freezed,Object? quarterTurns = null,Object? filter = null,Object? brightness = null,Object? contrast = null,Object? outputAspect = freezed,Object? overlays = null,Object? photoWidthMm = freezed,Object? photoHeightMm = freezed,Object? photoBackground = null,Object? backgroundMaskPath = freezed,Object? photoEnhance = null,Object? faceBox = freezed,Object? cornersFixed = null,Object? fingersRemoved = null,Object? fingerMaskPath = freezed,Object? penMarks = null,Object? blurry = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? crop = freezed,Object? quarterTurns = null,Object? filter = null,Object? brightness = null,Object? contrast = null,Object? outputAspect = freezed,Object? overlays = null,Object? photoWidthMm = freezed,Object? photoHeightMm = freezed,Object? photoBackground = null,Object? backgroundMaskPath = freezed,Object? photoEnhance = null,Object? faceBox = freezed,Object? cornersFixed = null,Object? fingersRemoved = null,Object? fingerMaskPath = freezed,Object? penMarks = null,Object? blurry = null,Object? photoBox = freezed,}) {
   return _then(_self.copyWith(
 crop: freezed == crop ? _self.crop : crop // ignore: cast_nullable_to_non_nullable
 as Quad?,quarterTurns: null == quarterTurns ? _self.quarterTurns : quarterTurns // ignore: cast_nullable_to_non_nullable
@@ -115,7 +119,8 @@ as bool,fingersRemoved: null == fingersRemoved ? _self.fingersRemoved : fingersR
 as bool,fingerMaskPath: freezed == fingerMaskPath ? _self.fingerMaskPath : fingerMaskPath // ignore: cast_nullable_to_non_nullable
 as String?,penMarks: null == penMarks ? _self.penMarks : penMarks // ignore: cast_nullable_to_non_nullable
 as bool,blurry: null == blurry ? _self.blurry : blurry // ignore: cast_nullable_to_non_nullable
-as bool,
+as bool,photoBox: freezed == photoBox ? _self.photoBox : photoBox // ignore: cast_nullable_to_non_nullable
+as List<double>?,
   ));
 }
 /// Create a copy of PageEdits
@@ -139,7 +144,7 @@ $QuadCopyWith<$Res>? get crop {
 @JsonSerializable()
 
 class _PageEdits extends PageEdits {
-  const _PageEdits({this.crop, this.quarterTurns = 0, this.filter = FilterType.auto, this.brightness = 0, this.contrast = 0, this.outputAspect, final  List<PageOverlay> overlays = const <PageOverlay>[], this.photoWidthMm, this.photoHeightMm, @JsonKey(unknownEnumValue: PhotoBackground.darkBlue) this.photoBackground = PhotoBackground.original, this.backgroundMaskPath, @JsonKey(unknownEnumValue: PhotoEnhance.natural) this.photoEnhance = PhotoEnhance.off, final  List<double>? faceBox, @JsonKey(defaultValue: true) this.cornersFixed = false, this.fingersRemoved = false, this.fingerMaskPath, this.penMarks = false, this.blurry = false}): _overlays = overlays,_faceBox = faceBox,super._();
+  const _PageEdits({this.crop, this.quarterTurns = 0, this.filter = FilterType.auto, this.brightness = 0, this.contrast = 0, this.outputAspect, final  List<PageOverlay> overlays = const <PageOverlay>[], this.photoWidthMm, this.photoHeightMm, @JsonKey(unknownEnumValue: PhotoBackground.darkBlue) this.photoBackground = PhotoBackground.original, this.backgroundMaskPath, @JsonKey(unknownEnumValue: PhotoEnhance.natural) this.photoEnhance = PhotoEnhance.off, final  List<double>? faceBox, @JsonKey(defaultValue: true) this.cornersFixed = false, this.fingersRemoved = false, this.fingerMaskPath, this.penMarks = false, this.blurry = false, final  List<double>? photoBox}): _overlays = overlays,_faceBox = faceBox,_photoBox = photoBox,super._();
   factory _PageEdits.fromJson(Map<String, dynamic> json) => _$PageEditsFromJson(json);
 
 /// null = full image.
@@ -208,6 +213,23 @@ class _PageEdits extends PageEdits {
 /// Auto takes its gentle setting: no extra sharpening and a softer
 /// black point, so smeared text turns grey, never into black blobs.
 @override@JsonKey() final  bool blurry;
+/// v1.5 (owner's phone, 30 Dec): the face on an ID card or passport
+/// page, as [x0, y0, x1, y1] fractions of the cropped, turned page
+/// (ML Kit on its crop). ID colour lifts shadows off the card without
+/// lifting the photo around this face; null: none found or not looked.
+ final  List<double>? _photoBox;
+/// v1.5 (owner's phone, 30 Dec): the face on an ID card or passport
+/// page, as [x0, y0, x1, y1] fractions of the cropped, turned page
+/// (ML Kit on its crop). ID colour lifts shadows off the card without
+/// lifting the photo around this face; null: none found or not looked.
+@override List<double>? get photoBox {
+  final value = _photoBox;
+  if (value == null) return null;
+  if (_photoBox is EqualUnmodifiableListView) return _photoBox;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(value);
+}
+
 
 /// Create a copy of PageEdits
 /// with the given fields replaced by the non-null parameter values.
@@ -222,16 +244,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _PageEdits&&(identical(other.crop, crop) || other.crop == crop)&&(identical(other.quarterTurns, quarterTurns) || other.quarterTurns == quarterTurns)&&(identical(other.filter, filter) || other.filter == filter)&&(identical(other.brightness, brightness) || other.brightness == brightness)&&(identical(other.contrast, contrast) || other.contrast == contrast)&&(identical(other.outputAspect, outputAspect) || other.outputAspect == outputAspect)&&const DeepCollectionEquality().equals(other._overlays, _overlays)&&(identical(other.photoWidthMm, photoWidthMm) || other.photoWidthMm == photoWidthMm)&&(identical(other.photoHeightMm, photoHeightMm) || other.photoHeightMm == photoHeightMm)&&(identical(other.photoBackground, photoBackground) || other.photoBackground == photoBackground)&&(identical(other.backgroundMaskPath, backgroundMaskPath) || other.backgroundMaskPath == backgroundMaskPath)&&(identical(other.photoEnhance, photoEnhance) || other.photoEnhance == photoEnhance)&&const DeepCollectionEquality().equals(other._faceBox, _faceBox)&&(identical(other.cornersFixed, cornersFixed) || other.cornersFixed == cornersFixed)&&(identical(other.fingersRemoved, fingersRemoved) || other.fingersRemoved == fingersRemoved)&&(identical(other.fingerMaskPath, fingerMaskPath) || other.fingerMaskPath == fingerMaskPath)&&(identical(other.penMarks, penMarks) || other.penMarks == penMarks)&&(identical(other.blurry, blurry) || other.blurry == blurry));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _PageEdits&&(identical(other.crop, crop) || other.crop == crop)&&(identical(other.quarterTurns, quarterTurns) || other.quarterTurns == quarterTurns)&&(identical(other.filter, filter) || other.filter == filter)&&(identical(other.brightness, brightness) || other.brightness == brightness)&&(identical(other.contrast, contrast) || other.contrast == contrast)&&(identical(other.outputAspect, outputAspect) || other.outputAspect == outputAspect)&&const DeepCollectionEquality().equals(other._overlays, _overlays)&&(identical(other.photoWidthMm, photoWidthMm) || other.photoWidthMm == photoWidthMm)&&(identical(other.photoHeightMm, photoHeightMm) || other.photoHeightMm == photoHeightMm)&&(identical(other.photoBackground, photoBackground) || other.photoBackground == photoBackground)&&(identical(other.backgroundMaskPath, backgroundMaskPath) || other.backgroundMaskPath == backgroundMaskPath)&&(identical(other.photoEnhance, photoEnhance) || other.photoEnhance == photoEnhance)&&const DeepCollectionEquality().equals(other._faceBox, _faceBox)&&(identical(other.cornersFixed, cornersFixed) || other.cornersFixed == cornersFixed)&&(identical(other.fingersRemoved, fingersRemoved) || other.fingersRemoved == fingersRemoved)&&(identical(other.fingerMaskPath, fingerMaskPath) || other.fingerMaskPath == fingerMaskPath)&&(identical(other.penMarks, penMarks) || other.penMarks == penMarks)&&(identical(other.blurry, blurry) || other.blurry == blurry)&&const DeepCollectionEquality().equals(other._photoBox, _photoBox));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,crop,quarterTurns,filter,brightness,contrast,outputAspect,const DeepCollectionEquality().hash(_overlays),photoWidthMm,photoHeightMm,photoBackground,backgroundMaskPath,photoEnhance,const DeepCollectionEquality().hash(_faceBox),cornersFixed,fingersRemoved,fingerMaskPath,penMarks,blurry);
+int get hashCode => Object.hashAll([runtimeType,crop,quarterTurns,filter,brightness,contrast,outputAspect,const DeepCollectionEquality().hash(_overlays),photoWidthMm,photoHeightMm,photoBackground,backgroundMaskPath,photoEnhance,const DeepCollectionEquality().hash(_faceBox),cornersFixed,fingersRemoved,fingerMaskPath,penMarks,blurry,const DeepCollectionEquality().hash(_photoBox)]);
 
 @override
 String toString() {
-  return 'PageEdits(crop: $crop, quarterTurns: $quarterTurns, filter: $filter, brightness: $brightness, contrast: $contrast, outputAspect: $outputAspect, overlays: $overlays, photoWidthMm: $photoWidthMm, photoHeightMm: $photoHeightMm, photoBackground: $photoBackground, backgroundMaskPath: $backgroundMaskPath, photoEnhance: $photoEnhance, faceBox: $faceBox, cornersFixed: $cornersFixed, fingersRemoved: $fingersRemoved, fingerMaskPath: $fingerMaskPath, penMarks: $penMarks, blurry: $blurry)';
+  return 'PageEdits(crop: $crop, quarterTurns: $quarterTurns, filter: $filter, brightness: $brightness, contrast: $contrast, outputAspect: $outputAspect, overlays: $overlays, photoWidthMm: $photoWidthMm, photoHeightMm: $photoHeightMm, photoBackground: $photoBackground, backgroundMaskPath: $backgroundMaskPath, photoEnhance: $photoEnhance, faceBox: $faceBox, cornersFixed: $cornersFixed, fingersRemoved: $fingersRemoved, fingerMaskPath: $fingerMaskPath, penMarks: $penMarks, blurry: $blurry, photoBox: $photoBox)';
 }
 
 
@@ -242,7 +264,7 @@ abstract mixin class _$PageEditsCopyWith<$Res> implements $PageEditsCopyWith<$Re
   factory _$PageEditsCopyWith(_PageEdits value, $Res Function(_PageEdits) _then) = __$PageEditsCopyWithImpl;
 @override @useResult
 $Res call({
- Quad? crop, int quarterTurns, FilterType filter, double brightness, double contrast, double? outputAspect, List<PageOverlay> overlays, double? photoWidthMm, double? photoHeightMm,@JsonKey(unknownEnumValue: PhotoBackground.darkBlue) PhotoBackground photoBackground, String? backgroundMaskPath,@JsonKey(unknownEnumValue: PhotoEnhance.natural) PhotoEnhance photoEnhance, List<double>? faceBox,@JsonKey(defaultValue: true) bool cornersFixed, bool fingersRemoved, String? fingerMaskPath, bool penMarks, bool blurry
+ Quad? crop, int quarterTurns, FilterType filter, double brightness, double contrast, double? outputAspect, List<PageOverlay> overlays, double? photoWidthMm, double? photoHeightMm,@JsonKey(unknownEnumValue: PhotoBackground.darkBlue) PhotoBackground photoBackground, String? backgroundMaskPath,@JsonKey(unknownEnumValue: PhotoEnhance.natural) PhotoEnhance photoEnhance, List<double>? faceBox,@JsonKey(defaultValue: true) bool cornersFixed, bool fingersRemoved, String? fingerMaskPath, bool penMarks, bool blurry, List<double>? photoBox
 });
 
 
@@ -259,7 +281,7 @@ class __$PageEditsCopyWithImpl<$Res>
 
 /// Create a copy of PageEdits
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? crop = freezed,Object? quarterTurns = null,Object? filter = null,Object? brightness = null,Object? contrast = null,Object? outputAspect = freezed,Object? overlays = null,Object? photoWidthMm = freezed,Object? photoHeightMm = freezed,Object? photoBackground = null,Object? backgroundMaskPath = freezed,Object? photoEnhance = null,Object? faceBox = freezed,Object? cornersFixed = null,Object? fingersRemoved = null,Object? fingerMaskPath = freezed,Object? penMarks = null,Object? blurry = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? crop = freezed,Object? quarterTurns = null,Object? filter = null,Object? brightness = null,Object? contrast = null,Object? outputAspect = freezed,Object? overlays = null,Object? photoWidthMm = freezed,Object? photoHeightMm = freezed,Object? photoBackground = null,Object? backgroundMaskPath = freezed,Object? photoEnhance = null,Object? faceBox = freezed,Object? cornersFixed = null,Object? fingersRemoved = null,Object? fingerMaskPath = freezed,Object? penMarks = null,Object? blurry = null,Object? photoBox = freezed,}) {
   return _then(_PageEdits(
 crop: freezed == crop ? _self.crop : crop // ignore: cast_nullable_to_non_nullable
 as Quad?,quarterTurns: null == quarterTurns ? _self.quarterTurns : quarterTurns // ignore: cast_nullable_to_non_nullable
@@ -279,7 +301,8 @@ as bool,fingersRemoved: null == fingersRemoved ? _self.fingersRemoved : fingersR
 as bool,fingerMaskPath: freezed == fingerMaskPath ? _self.fingerMaskPath : fingerMaskPath // ignore: cast_nullable_to_non_nullable
 as String?,penMarks: null == penMarks ? _self.penMarks : penMarks // ignore: cast_nullable_to_non_nullable
 as bool,blurry: null == blurry ? _self.blurry : blurry // ignore: cast_nullable_to_non_nullable
-as bool,
+as bool,photoBox: freezed == photoBox ? _self._photoBox : photoBox // ignore: cast_nullable_to_non_nullable
+as List<double>?,
   ));
 }
 

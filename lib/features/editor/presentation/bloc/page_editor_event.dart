@@ -36,6 +36,15 @@ class EditorFaceFound extends PageEditorEvent {
   final String pageId;
 }
 
+/// v1.5: the photo on the card page [pageId], found on its crop with
+/// [geometrySig] ([PageEdits.photoBox]).
+class EditorPhotoBoxFound extends PageEditorEvent {
+  const EditorPhotoBoxFound(this.pageId, this.box, this.geometrySig);
+  final String pageId;
+  final List<double> box;
+  final double geometrySig;
+}
+
 /// Round 11, P1-11: look for fingers on the page with [pageId] (Enhance).
 class EditorFingersRequested extends PageEditorEvent {
   const EditorFingersRequested(this.pageId);

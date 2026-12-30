@@ -10,6 +10,11 @@ abstract interface class FaceLocator {
   /// 600 px crop; R2-16 §2a: no render of its own) the largest face covers;
   /// null when there is none.
   Future<double?> faceShareOnImage(String imagePath);
+
+  /// v1.5: the largest face on the page image at [imagePath] (its existing
+  /// crop, as [faceShareOnImage]), as [x0, y0, x1, y1] fractions of it;
+  /// null when there is none.
+  Future<List<double>?> faceBoxOnImage(String imagePath);
 }
 
 /// R2-10 B: Document pages that open on ID colour because a face (a

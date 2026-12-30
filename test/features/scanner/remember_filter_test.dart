@@ -24,6 +24,9 @@ class _Faces implements FaceLocator {
   Future<List<double>?> faceBox(String photoPath) async => null;
   @override
   Future<double?> faceShareOnImage(String imagePath) async => share;
+
+  @override
+  Future<List<double>?> faceBoxOnImage(String imagePath) async => null;
 }
 
 class _Paths extends PathProviderPlatform with MockPlatformInterfaceMixin {

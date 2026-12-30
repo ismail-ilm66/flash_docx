@@ -102,6 +102,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     on<EditorStripThumbsRequested>(_onStripThumbs, transformer: droppable());
     on<EditorFingersRequested>(_onFingersRequested);
     on<EditorFaceFound>(_onFaceFound);
+    on<EditorPhotoBoxFound>(_onPhotoBoxFound);
     on<EditorFingersRemoved>(_onFingersRemoved);
     on<EditorFingersChipHidden>((_, emit) => emit(state.copyWith(clearFingersUndo: true)));
     // Imports never passed the camera: their draft starts here.
@@ -836,6 +837,7 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
     }
     add(EditorFingersRequested(cur.id));
     _checkFace(cur);
+    _checkPhotoBox(cur);
     await _prefetchNeighbours(emit);
   }
 
@@ -856,6 +858,39 @@ class PageEditorBloc extends Bloc<PageEditorEvent, PageEditorState> {
         debugPrint('[editor] face check: $err');
       }
     }());
+  }
+
+  final Set<String> _photoChecked = {};
+
+  /// v1.5 (owner's phone, 30 Dec): where the photo is on an ID colour page
+  /// (a card or passport), once per crop and turn, when Enhance first shows
+  /// it: ML Kit on its crop, after its image is on screen. ID colour then
+  /// lifts shadows off the card without fading the photo.
+  void _checkPhotoBox(ScanPage cur) {
+    if (cur.edits.filter != FilterType.idColor || cur.edits.currentPhotoBox != null) return;
+    final sig = cur.edits.geometrySig;
+    if (!_photoChecked.add('${cur.id}@$sig')) return;
+    unawaited(() async {
+      try {
+        final crop = state.quickFor(cur) ?? await _previews.quick(cur, priority: JobPriority.background);
+        final box = await _prepare.photoBoxOnPage(cur.id, crop);
+        if (box != null && !isClosed) add(EditorPhotoBoxFound(cur.id, box, sig));
+      } on Object catch (err) {
+        debugPrint('[editor] photo box: $err');
+      }
+    }());
+  }
+
+  void _onPhotoBoxFound(EditorPhotoBoxFound e, Emitter<PageEditorState> emit) {
+    final i = state.pages.indexWhere((p) => p.id == e.pageId);
+    if (i < 0) return;
+    final page = state.pages[i];
+    // The crop or turn changed meanwhile: that box no longer fits.
+    if ((page.edits.geometrySig - e.geometrySig).abs() > 1e-5) return;
+    final pages = [...state.pages];
+    pages[i] = page.withEdits(page.edits.copyWith(photoBox: [...e.box, e.geometrySig]));
+    emit(state.copyWith(pages: pages));
+    if (i == state.index) add(const EditorPreviewRequested());
   }
 
   void _onFaceFound(EditorFaceFound e, Emitter<PageEditorState> emit) {

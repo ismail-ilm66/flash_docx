@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flash_dox/app/router/routes.dart';
 import 'package:flash_dox/app/theme/app_tokens.dart';
@@ -36,49 +37,91 @@ class DraftCard extends StatelessWidget {
         final c = context.colors;
         final l = context.l10n;
         final n = draft.pages.length;
+        final first = draft.pages.isEmpty ? null : File(draft.pages.first.originalPath);
+        // v1.5 (owner, 30 Dec: the round "Open" button looked odd): the first
+        // page small on the left, the title and a line, then Discard and
+        // Continue side by side at equal width, as Home's other cards.
         return Padding(
-          padding: const EdgeInsets.only(bottom: Space.x5),
+          padding: const EdgeInsets.only(bottom: Space.x4),
           child: Material(
+            key: const ValueKey('draft-card'),
             color: c.surface,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: c.border)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: c.border)),
+            clipBehavior: Clip.antiAlias,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(Space.x4, Space.x3, Space.x2, Space.x2),
+              padding: const EdgeInsets.all(Space.x3),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
                     children: [
                       Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(color: c.accentSoft, borderRadius: BorderRadius.circular(10)),
-                        alignment: Alignment.center,
-                        child: AppIcon(AppIcons.document, size: 18, color: c.accentText),
+                        width: 40,
+                        height: 50,
+                        decoration: BoxDecoration(
+                          color: c.accentSoft,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: c.border),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: first != null && first.existsSync()
+                            ? Image.file(first, fit: BoxFit.cover, cacheWidth: 120, gaplessPlayback: true)
+                            : Center(child: AppIcon(AppIcons.document, size: 18, color: c.accentText)),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: Space.x3),
                       Expanded(
-                        child: Text(
-                          l.homeDraftTitle(n),
-                          style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l.homeDraftTitle(n),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w700, height: 1.2),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              l.homeDraftSubtitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.text.bodySmall?.copyWith(color: c.muted),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: Space.x1),
+                  const SizedBox(height: Space.x3),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      TextButton(
-                        onPressed: () => _discard(context, n),
-                        style: TextButton.styleFrom(foregroundColor: c.danger),
-                        child: Text(l.discardScan),
+                      Expanded(
+                        child: OutlinedButton(
+                          key: const ValueKey('draft-discard'),
+                          onPressed: () => _discard(context, n),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: c.danger,
+                            side: BorderSide(color: c.border),
+                            minimumSize: const Size(0, 44),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            textStyle: context.text.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          child: FitText(l.discardScan, maxLines: 1),
+                        ),
                       ),
-                      const SizedBox(width: Space.x1),
-                      PrimaryButton(
-                        label: l.homeDraftContinue,
-                        expand: false,
-                        dense: true,
-                        onPressed: () => _continue(context),
+                      const SizedBox(width: Space.x2),
+                      Expanded(
+                        child: FilledButton(
+                          key: const ValueKey('draft-continue'),
+                          onPressed: () => _continue(context),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: c.accent,
+                            foregroundColor: c.onAccent,
+                            minimumSize: const Size(0, 44),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            textStyle: context.text.labelLarge?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                          child: FitText(l.homeDraftContinue, maxLines: 1),
+                        ),
                       ),
                     ],
                   ),

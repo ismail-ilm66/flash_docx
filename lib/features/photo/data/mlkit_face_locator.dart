@@ -46,6 +46,32 @@ class MlKitFaceLocator implements FaceLocator {
   }
 
   @override
+  Future<List<double>?> faceBoxOnImage(String imagePath) async {
+    if (!_available) return null;
+    final detector = FaceDetector(options: FaceDetectorOptions(minFaceSize: 0.05));
+    try {
+      final size = pipe.jpegSize(imagePath) ?? await _processor.imageSize(imagePath);
+      final faces = await detector.processImage(InputImage.fromFilePath(imagePath));
+      if (faces.isEmpty || size.width <= 0 || size.height <= 0) return null;
+      final r = faces.map((f) => f.boundingBox).reduce((a, b) => a.width * a.height >= b.width * b.height ? a : b);
+      return [
+        (r.left / size.width).clamp(0.0, 1.0),
+        (r.top / size.height).clamp(0.0, 1.0),
+        (r.right / size.width).clamp(0.0, 1.0),
+        (r.bottom / size.height).clamp(0.0, 1.0),
+      ];
+    } on MissingPluginException {
+      _available = false;
+      return null;
+    } on Object catch (e) {
+      debugPrint('[face] card photo box failed: $e');
+      return null;
+    } finally {
+      await detector.close().catchError((_) {});
+    }
+  }
+
+  @override
   Future<List<double>?> faceBox(String photoPath) async {
     if (!_available) return null;
     final small = _files.newCapturePath('face_${newId()}');

@@ -454,7 +454,11 @@
       }
     }
   },
-  "homeDraftContinue": "Open",
+  "homeDraftContinue": "Continue",
+  "homeDraftSubtitle": "Pick up where you left off",
+  "@homeDraftSubtitle": {
+    "description": "Second line of the Home card offering a scan that was not saved (the app was closed or crashed)."
+  },
   "keepPagesTitle": "{count, plural, =1{Keep your page?} other{Keep your {count} pages?}}",
   "@keepPagesTitle": {
     "placeholders": {

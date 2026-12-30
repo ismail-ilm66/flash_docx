@@ -17,6 +17,7 @@ import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
 import 'package:flash_dox/features/photo/domain/background_segmenter.dart';
 import 'package:flash_dox/features/photo/presentation/photo_crop_page.dart';
+import 'package:flash_dox/features/scanner/data/draft_service.dart';
 import 'package:flash_dox/features/scanner/domain/entities/scan_mode_rules.dart';
 import 'package:flash_dox/features/scanner/presentation/widgets/camera_overlay.dart';
 import 'package:flash_dox/features/settings/presentation/cubit/theme_cubit.dart';
@@ -175,6 +176,27 @@ void main() {
     await real(tester, rounds: 10);
     await shot(tester, 'home_search');
     await close(tester);
+  });
+
+  testWidgets('home with an unsaved scan (v1.5): the draft card', (tester) async {
+    final photo = File(p.join(tmp.path, 'draft_page.jpg'));
+    final m = cv.Mat.fromScalar(400, 300, cv.MatType.CV_8UC3, cv.Scalar(235, 238, 240));
+    for (var y = 60; y < 340; y += 24) {
+      cv.rectangle(m, cv.Rect(40, y, 220, 6), cv.Scalar.all(60), thickness: -1);
+    }
+    cv.imwrite(photo.path, m);
+    m.dispose();
+    getIt<DraftService>().pending.value = ScanDraft(ScanMode.document, [
+      ScanPage(id: 'd1', documentId: '', originalPath: photo.path, edits: const PageEdits(), order: 0),
+      ScanPage(id: 'd2', documentId: '', originalPath: photo.path, edits: const PageEdits(), order: 1),
+    ]);
+    for (final (theme, name) in [(ThemeMode.light, 'home_draft_light'), (ThemeMode.dark, 'home_draft_dark')]) {
+      await pumpApp(tester, Routes.home, theme: theme);
+      await real(tester, rounds: 20);
+      await shot(tester, name);
+      await close(tester);
+    }
+    getIt<DraftService>().pending.value = null;
   });
 
   testWidgets('home with Flash Magic (v1.5 P4-10): Scan and Magic on one row', (tester) async {

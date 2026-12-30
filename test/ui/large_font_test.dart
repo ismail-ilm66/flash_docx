@@ -85,6 +85,9 @@ class _NoFace implements FaceLocator {
 
   @override
   Future<double?> faceShareOnImage(String imagePath) async => null;
+
+  @override
+  Future<List<double>?> faceBoxOnImage(String imagePath) async => null;
 }
 
 /// Answers what the passport photo screens ask; the rest stays pending.

@@ -72,8 +72,32 @@ abstract class PageEdits with _$PageEdits {
     /// Auto takes its gentle setting: no extra sharpening and a softer
     /// black point, so smeared text turns grey, never into black blobs.
     @Default(false) bool blurry,
+
+    /// v1.5 (owner's phone, 30 Dec): the face on an ID card or passport
+    /// page, as [x0, y0, x1, y1] fractions of the cropped, turned page
+    /// (ML Kit on its crop), then the [geometrySig] it was found on. ID
+    /// colour lifts shadows off the card without lifting the photo around
+    /// this face; null: none found or not looked. See [currentPhotoBox].
+    List<double>? photoBox,
   }) = _PageEdits;
   const PageEdits._();
+
+  /// v1.5: the crop and turn as one number, the same on every run (the
+  /// [photoBox] is only good for the crop and turn it was found on).
+  double get geometrySig {
+    final q = crop ?? Quad.full();
+    final v = q.tl.x + 3 * q.tl.y + 5 * q.tr.x + 7 * q.tr.y + 11 * q.br.x + 13 * q.br.y + 17 * q.bl.x + 19 * q.bl.y +
+        23 * normalizedTurns + 29 * (outputAspect ?? 0);
+    return (v * 1e6).roundToDouble() / 1e6;
+  }
+
+  /// [photoBox] while it still fits the page (its crop and turn haven't
+  /// changed since it was found), as [x0, y0, x1, y1]; else null.
+  List<double>? get currentPhotoBox {
+    final b = photoBox;
+    if (b == null || b.length != 5 || (b[4] - geometrySig).abs() > 1e-5) return null;
+    return b.sublist(0, 4);
+  }
 
   factory PageEdits.fromJson(Map<String, dynamic> json) =>
       _$PageEditsFromJson(json);
