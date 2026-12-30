@@ -49,9 +49,11 @@ void main() {
   test('Auto on a text page goes through the text clean', () {
     final img = cv.imread(bases.first);
     final viaApp = pipe.applyFilterFromClean(img, FilterType.auto);
-    final direct = textClean(img);
+    // v1.5: shadows out first (the R2 Auto's step), then the text clean.
+    final flat = pipe.shadowFreePage(img);
+    final direct = textClean(flat);
     expect(mad(viaApp, direct), lessThan(0.01));
-    for (final m in [img, viaApp, direct]) {
+    for (final m in [img, viaApp, flat, direct]) {
       m.dispose();
     }
   });

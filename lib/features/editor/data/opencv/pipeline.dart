@@ -4472,7 +4472,9 @@ cv.Mat fdMagicFrom(cv.Mat page) => _part('fd_magic', () {
   // behind the `text_clean_enabled` switch.
   if (DebugSwitches.textClean) {
     final report = TextCleanReport();
-    final out = textCleanIfPaper(page, look: TextCleanLook.fdMagic, report: report);
+    final flat = shadowFreePage(page);
+    final out = textCleanIfPaper(flat, look: TextCleanLook.fdMagic, report: report, judge: page);
+    flat.dispose();
     _logTextClean('fd_magic', report, sw.elapsedMilliseconds);
     // Not plain paper (a photo, a card on stone): the 29 Dec FD Magic.
     if (out != null) return out;
@@ -4636,7 +4638,9 @@ cv.Mat autoV3From(cv.Mat dn, {String? cacheKey}) {
   final out = _part('text_clean', () {
     final sw = Stopwatch()..start();
     final report = TextCleanReport();
-    final out = textCleanIfPaper(dn, report: report);
+    final flat = shadowFreePage(dn, cacheKey: cacheKey);
+    final out = textCleanIfPaper(flat, report: report, judge: dn);
+    flat.dispose();
     _logTextClean('auto', report, sw.elapsedMilliseconds, colourAreas: share);
     return out;
   });
@@ -4644,6 +4648,22 @@ cv.Mat autoV3From(cv.Mat dn, {String? cacheKey}) {
   // Auto, which keeps pictures as pictures.
   return out ?? autoFrom(dn, cacheKey: cacheKey, protect: true);
 }
+
+/// v1.5 (owner's phone, 30 Dec): the page with its shadows taken out by the
+/// R2 Auto's own step ([_flatten], colour areas protected): each dark area
+/// is judged by its outline (a soft-edged shadow is divided out, a crisp
+/// object kept) and the bands along hard shadow edges are repaired. The
+/// text clean's own background is a blurred max filter, which left an
+/// olive smear along the edge of a phone's or a hand's shadow. 8-bit BGR,
+/// a new Mat; [cacheKey] shares the paper background with Colour boost and
+/// Grayscale.
+cv.Mat shadowFreePage(cv.Mat dn, {String? cacheKey}) => _part('shadow_free', () {
+  final f = _flatten(dn, cacheKey: cacheKey, protect: true);
+  f.colourAreas?.dispose();
+  final out = f.flat.convertTo(cv.MatType.CV_8UC3, beta: _trunc);
+  f.flat.dispose();
+  return out;
+});
 
 void _logTextClean(String filter, TextCleanReport r, int ms, {double? colourAreas}) => PerfLog.tagged(
   'ENH',

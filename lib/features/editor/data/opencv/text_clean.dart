@@ -30,8 +30,12 @@ import 'package:opencv_dart/opencv.dart' as cv;
 /// covered by pictures returns null (callers keep their old filter): the
 /// ink tone would turn faces and hands into blobs (re-verification of
 /// 30 Dec).
-cv.Mat? textCleanIfPaper(cv.Mat bgr, {TextCleanLook look = TextCleanLook.auto, TextCleanReport? report}) =>
-    _textClean(bgr, look: look, report: report, paperOnly: true);
+///
+/// [judge] is the page the check looks at when [bgr] was already changed
+/// (shadows taken out evens out stone and card textures too): the page as
+/// it was photographed.
+cv.Mat? textCleanIfPaper(cv.Mat bgr, {TextCleanLook look = TextCleanLook.auto, TextCleanReport? report, cv.Mat? judge}) =>
+    _textClean(bgr, look: look, report: report, paperOnly: true, judge: judge);
 
 /// [textCleanIfPaper] without the paper check.
 cv.Mat textClean(cv.Mat bgr, {TextCleanLook look = TextCleanLook.auto, TextCleanReport? report}) =>
@@ -87,7 +91,7 @@ const double kTextCleanMinPaper = 0.70;
   return (1.4826 * _median([for (final v in paper) (v - med).abs()]), share);
 }
 
-cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paperOnly, TextCleanReport? report}) {
+cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paperOnly, TextCleanReport? report, cv.Mat? judge}) {
   final h = bgr.rows;
   final w = bgr.cols;
   final n = h * w;
@@ -124,7 +128,7 @@ cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paper
     ?..paper = med
     ..sigma = sigma;
   if (paperOnly) {
-    final (grain, share) = _paperCheck(bgr);
+    final (grain, share) = _paperCheck(judge ?? bgr);
     report
       ?..gateGrain = grain
       ..paperShare = share;
