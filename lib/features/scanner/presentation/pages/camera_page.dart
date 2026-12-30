@@ -1102,18 +1102,41 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     // part of the frame, and its reflection was too small a share of it.
     final card = _glareArea();
     if (card != null) {
+      // v1.5: relative to the card itself. Preview frames are toned down
+      // from the saved photo: a reflection that burns the photo out may
+      // peak at ~230 in the preview. A spot far brighter than the card's
+      // own typical brightness is glare.
+      final hist = List<int>.filled(256, 0);
       var cn = 0;
-      var burnt = 0;
       final step = math.max(1, ((card.width * w) / 80).floor());
       for (var y = (card.top * h).floor(); y < card.bottom * h; y += step) {
         for (var x = (card.left * w).floor(); x < card.right * w; x += step) {
           final v = at(x, y);
           if (v < 0) continue;
-          if (v >= _glareLuma) burnt++;
+          hist[v]++;
           cn++;
         }
       }
-      _measureGlare(cn == 0 ? 0 : burnt / cn);
+      if (cn > 0) {
+        int pct(double q) {
+          var acc = 0;
+          for (var v = 0; v < 256; v++) {
+            acc += hist[v];
+            if (acc >= cn * q) return v;
+          }
+          return 255;
+        }
+
+        final median = pct(0.5);
+        final cut = math.max(_glareMinLuma, median + ((255 - median) * 0.6).round());
+        var burnt = 0;
+        for (var v = cut; v < 256; v++) {
+          burnt += hist[v];
+        }
+        _measureGlare(burnt / cn, median: median, p99: pct(0.99), cut: cut);
+      } else {
+        _measureGlare(0);
+      }
     } else {
       _measureGlare(0);
     }
@@ -1133,8 +1156,9 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
 
   // ---- v1.5: "Glare on the card · tilt it a little" ----
 
-  /// A pixel this bright is a reflection: no text survives in it.
-  static const _glareLuma = 250;
+  /// A glare pixel is at least this bright, and far brighter than the
+  /// card's median ([_measureDark]).
+  static const _glareMinLuma = 215;
 
   /// Share of the card area burnt out that counts as glare (1 %), held
   /// for [_glareHold].
@@ -1161,13 +1185,13 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
 
   DateTime? _glareLogged;
 
-  void _measureGlare(double share) {
+  void _measureGlare(double share, {int? median, int? p99, int? cut}) {
     final now = DateTime.now();
-    // What the live frames really show, to tune the threshold from logs
-    // (preview frames clip differently from the saved photo).
-    if (share >= 0.002 && (_glareLogged == null || now.difference(_glareLogged!) >= const Duration(seconds: 2))) {
+    // What the live frames really show on the card, every 2 s in card
+    // modes, to tune the threshold from logs.
+    if (median != null && (_glareLogged == null || now.difference(_glareLogged!) >= const Duration(seconds: 2))) {
       _glareLogged = now;
-      PerfLog.tagged('CAM', {'glare_share': (share * 100).toStringAsFixed(2)});
+      PerfLog.tagged('CAM', {'glare_share': (share * 100).toStringAsFixed(2), 'card_median': median, 'card_p99': p99, 'glare_cut': cut});
     }
     if (share >= _glareShare) {
       _glareSince ??= now;
