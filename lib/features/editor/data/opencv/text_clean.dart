@@ -37,6 +37,20 @@ import 'package:opencv_dart/opencv.dart' as cv;
 cv.Mat? textCleanIfPaper(cv.Mat bgr, {TextCleanLook look = TextCleanLook.auto, TextCleanReport? report, cv.Mat? judge}) =>
     _textClean(bgr, look: look, report: report, paperOnly: true, judge: judge);
 
+/// The plain-paper check of [textCleanIfPaper] alone, on [judge] (the page
+/// as photographed): true when the text clean applies. v1.5 Build 2.4.15:
+/// asked before the shadow step, which a picture never needs (owner's
+/// phone: up to 4 s thrown away on a page that then took the R2 path).
+bool textCleanApplies(cv.Mat judge, {TextCleanReport? report}) {
+  final (grain, share) = _paperCheck(judge);
+  report
+    ?..gateGrain = grain
+    ..paperShare = share;
+  final ok = !((grain != null && grain > kTextCleanMaxGrain) || share < kTextCleanMinPaper);
+  if (!ok) report?.skipped = true;
+  return ok;
+}
+
 /// [textCleanIfPaper] without the paper check.
 cv.Mat textClean(cv.Mat bgr, {TextCleanLook look = TextCleanLook.auto, TextCleanReport? report}) =>
     _textClean(bgr, look: look, report: report, paperOnly: false)!;

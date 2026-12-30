@@ -4582,9 +4582,12 @@ cv.Mat fdMagicFrom(cv.Mat page, {String? cacheKey}) => _part('fd_magic', () {
   // behind the `text_clean_enabled` switch.
   if (DebugSwitches.textClean) {
     final report = TextCleanReport();
-    final flat = shadowFreePage(page, cacheKey: cacheKey);
-    final out = textCleanIfPaper(flat, look: TextCleanLook.fdMagic, report: report, judge: page);
-    flat.dispose();
+    cv.Mat? out;
+    if (textCleanApplies(page, report: report)) {
+      final flat = shadowFreePage(page, cacheKey: cacheKey);
+      out = textClean(flat, look: TextCleanLook.fdMagic, report: report);
+      flat.dispose();
+    }
     _logTextClean('fd_magic', report, sw.elapsedMilliseconds);
     // Not plain paper (a photo, a card on stone): the 29 Dec FD Magic.
     if (out != null) return out;
@@ -4753,9 +4756,15 @@ cv.Mat autoV3From(cv.Mat dn, {String? cacheKey, TextCleanLook look = TextCleanLo
   final out = _part('text_clean', () {
     final sw = Stopwatch()..start();
     final report = TextCleanReport();
+    // Pictures (not plain paper) are known before the shadow step.
+    if (!textCleanApplies(dn, report: report)) {
+      areas.dispose();
+      _logTextClean(look == TextCleanLook.colorBoost ? 'color_boost' : 'auto', report, sw.elapsedMilliseconds, colourAreas: share);
+      return null;
+    }
     final flat = shadowFreePage(dn, cacheKey: cacheKey, areas: areas);
     areas.dispose();
-    final out = textCleanIfPaper(flat, look: look, report: report, judge: dn);
+    final out = textClean(flat, look: look, report: report);
     flat.dispose();
     _logTextClean(look == TextCleanLook.colorBoost ? 'color_boost' : 'auto', report, sw.elapsedMilliseconds, colourAreas: share);
     return out;
