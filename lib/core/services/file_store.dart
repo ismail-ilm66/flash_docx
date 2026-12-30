@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/utils/id.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
@@ -253,7 +254,8 @@ class FileStore {
   String resultKey(String originalPath, PageEdits edits) {
     final f = File(originalPath);
     final st = f.existsSync() ? f.statSync() : null;
-    return stableKey('r$renderVersion|${st?.size}|${st?.modified.microsecondsSinceEpoch}|${jsonEncode(edits.toJson())}');
+    // v1.5: the Remote Config switch back to the old Auto changes the look.
+    return stableKey('r$renderVersion${DebugSwitches.textClean ? '' : 'old'}|${st?.size}|${st?.modified.microsecondsSinceEpoch}|${jsonEncode(edits.toJson())}');
   }
 
   /// R2-01: a saved page whose images are missing shows its crop (no
@@ -458,10 +460,11 @@ class FileStore {
   /// 11f / reference round 12: shadows, specks, coloured borders; 11, R2-10:
   /// colour protection on Auto and Colour boost; 12, R2-03 / R2-04: faint
   /// text protection, ink colour lift; 13, owner's 20 Dec reference: colour
-  /// areas filled by blur instead of inpaint). R2-01:
+  /// areas filled by blur instead of inpaint; 14, v1.5: Auto and FD Magic
+  /// clean text and background apart). R2-01:
   /// part of [resultKey] only. Saved pages keep the look they were made
   /// with until the user edits them; nothing is deleted on an update.
-  static const int renderVersion = 13;
+  static const int renderVersion = 14;
 
   /// Export temp + the documents' export page caches (Settings → Clear
   /// temp). R2-01: the pages' display images and thumbnails stay: they

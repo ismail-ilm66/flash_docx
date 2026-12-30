@@ -488,16 +488,29 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
               sliver: SliverList.list(
                 children: [
                   DraftCard(drafts: getIt<DraftService>()),
-                  _ScanCard(onTap: () => _scan(context, ScanMode.document)),
-                  // v1.4 B2-2: Flash Magic, only where it's offered (else
-                  // Home is exactly as before).
-                  if (getIt<EdgeModelsService>().magicAvailable) ...[
-                    const SizedBox(height: 10),
-                    _MagicCard(
-                      fresh: getIt<PrefsService>().showMagicNew(DateTime.now()),
-                      onTap: () => _scan(context, ScanMode.document, magic: true),
-                    ),
-                  ],
+                  // v1.5 P4-10: where Flash Magic is offered, Scan and Magic
+                  // share one row of equal cards (Scan the wider, amber one;
+                  // Magic beside it) instead of two stacked bars. Elsewhere
+                  // the Scan card as before.
+                  if (getIt<EdgeModelsService>().magicAvailable)
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(flex: 3, child: _ScanTile(onTap: () => _scan(context, ScanMode.document))),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 2,
+                            child: _MagicTile(
+                              fresh: getIt<PrefsService>().showMagicNew(DateTime.now()),
+                              onTap: () => _scan(context, ScanMode.document, magic: true),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    _ScanCard(onTap: () => _scan(context, ScanMode.document)),
                   const SizedBox(height: 10),
                   Row(
                     children: [
@@ -923,103 +936,83 @@ class _ScanCard extends StatelessWidget {
   }
 }
 
-/// v1.4 B2-2: the Flash Magic card under "Scan a document": 60 dp, dark in
-/// both themes with a thin yellow border and a soft glow; the sparkle in a
-/// yellow tile, "Flash Magic" in yellow (NEW for 14 days), "Let AI scan it
-/// for you", a chevron. Opens the camera with Flash Magic on.
-class _MagicCard extends StatelessWidget {
-  const _MagicCard({required this.onTap, required this.fresh});
+/// v1.5 P4-10: one card of the Scan · Magic row: an icon tile on top, then
+/// the title and a short line; 116 dp, text scaled down rather than cut.
+class _HeroTile extends StatelessWidget {
+  const _HeroTile({
+    required this.onTap,
+    required this.semantics,
+    required this.color,
+    required this.icon,
+    required this.title,
+    required this.titleColor,
+    required this.line,
+    required this.lineColor,
+    this.side,
+    this.badge,
+    this.materialKey,
+  });
 
   final VoidCallback onTap;
-  final bool fresh;
+  final String semantics;
+  final Color color;
+  final BorderSide? side;
+  final Widget icon;
+  final String title;
+  final Color titleColor;
+  final String line;
+  final Color lineColor;
+  final Widget? badge;
+  final Key? materialKey;
 
-  static const _bg = Color(0xFF16181B);
+  static const double height = 116;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-    final l = context.l10n;
     return Semantics(
       button: true,
-      label: '${l.magicToggle}${fresh ? ', ${l.badgeNew}' : ''}. ${l.magicCardLine}',
+      label: semantics,
       excludeSemantics: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [BoxShadow(color: c.accent.withValues(alpha: 0.22), blurRadius: 18, spreadRadius: -2)],
-        ),
-        child: Material(
-          key: const ValueKey('home-magic-card'),
-          color: _bg,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: c.accent.withValues(alpha: 0.55)),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 60),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(Space.x3, Space.x2, Space.x3, Space.x2),
-                child: Row(
+      child: Material(
+        key: materialKey,
+        color: color,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: side ?? BorderSide.none),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            height: height,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Space.x4, 14, Space.x3, 14),
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(color: c.accent.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(10)),
-                      alignment: Alignment.center,
-                      child: AppIcon(AppIcons.sparkle, size: 20, color: c.accent),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [icon, const Spacer(), ?badge],
                     ),
-                    const SizedBox(width: Space.x3),
-                    Expanded(
-                      child: MediaQuery.withClampedTextScaling(
-                        maxScaleFactor: 1.3,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    l.magicToggle,
-                                    maxLines: 1,
-                                    style: context.text.titleMedium?.copyWith(fontSize: 16, fontWeight: FontWeight.w800, color: c.accent, height: 1.2),
-                                  ),
-                                  if (fresh) ...[
-                                    const SizedBox(width: Space.x2),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                      decoration: BoxDecoration(color: c.accent, borderRadius: Radii.pillR),
-                                      child: Text(
-                                        l.badgeNew,
-                                        style: context.text.labelSmall?.copyWith(fontSize: 10, fontWeight: FontWeight.w800, color: c.onAccent, letterSpacing: 0.4),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                l.magicCardLine,
-                                maxLines: 1,
-                                style: context.text.bodySmall?.copyWith(fontSize: 13, fontWeight: FontWeight.w600, color: const Color(0xFFD9D9D6)),
-                              ),
-                            ),
-                          ],
-                        ),
+                    const Spacer(),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        style: context.text.titleMedium?.copyWith(fontSize: 18, fontWeight: FontWeight.w800, color: titleColor, height: 1.15),
                       ),
                     ),
-                    const SizedBox(width: Space.x2),
-                    const AppIcon(AppIcons.chevronRight, size: 18, color: Color(0xFFD9D9D6)),
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        line,
+                        maxLines: 1,
+                        style: context.text.bodySmall?.copyWith(fontSize: 12.5, fontWeight: FontWeight.w600, color: lineColor),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1027,6 +1020,73 @@ class _MagicCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// v1.5 P4-10: "Scan a document" in the Scan · Magic row: amber, the page
+/// illustration as its icon. The main action, so the wider card.
+class _ScanTile extends StatelessWidget {
+  const _ScanTile({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return _HeroTile(
+      onTap: onTap,
+      semantics: l.homeScanTitle,
+      color: context.colors.accent,
+      icon: const SizedBox(width: 34, height: 40, child: CustomPaint(painter: _ScanIllustration())),
+      title: l.homeScanTitle,
+      titleColor: _ScanCard._ink,
+      line: l.homeScanSubtitle,
+      lineColor: _ScanCard._ink.withValues(alpha: 0.75),
+    );
+  }
+}
+
+/// v1.5 P4-10 (replaces B2-2's dark bar with a glow): Flash Magic beside
+/// Scan: the theme's card colour with a thin amber border, the sparkle in
+/// an amber tile, NEW for 14 days in the corner, "Let AI scan it for you".
+class _MagicTile extends StatelessWidget {
+  const _MagicTile({required this.onTap, required this.fresh});
+
+  final VoidCallback onTap;
+  final bool fresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final l = context.l10n;
+    return _HeroTile(
+      materialKey: const ValueKey('home-magic-card'),
+      onTap: onTap,
+      semantics: '${l.magicToggle}${fresh ? ', ${l.badgeNew}' : ''}. ${l.magicCardLine}',
+      color: c.surface,
+      side: BorderSide(color: c.accent.withValues(alpha: 0.6), width: 1.2),
+      icon: Container(
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(color: c.accent.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(11)),
+        alignment: Alignment.center,
+        child: AppIcon(AppIcons.sparkle, size: 20, color: c.accentText),
+      ),
+      badge: fresh
+          ? Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(color: c.accent, borderRadius: Radii.pillR),
+              child: Text(
+                l.badgeNew,
+                style: context.text.labelSmall?.copyWith(fontSize: 10, fontWeight: FontWeight.w800, color: c.onAccent, letterSpacing: 0.4),
+              ),
+            )
+          : null,
+      title: l.magicToggle,
+      titleColor: c.text,
+      line: l.magicCardLine,
+      lineColor: c.muted,
     );
   }
 }

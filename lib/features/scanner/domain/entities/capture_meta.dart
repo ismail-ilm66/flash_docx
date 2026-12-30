@@ -16,7 +16,15 @@ class CaptureMeta {
     this.focus = 'continuous',
     this.afState = '-',
     this.aeState = '-',
+    this.shownAspect,
   });
+
+  /// v1.5 (fix list of 30 Dec, P1-3/4): the shape (width / height) of the
+  /// preview box when the shutter fired. The preview shows the middle of
+  /// the photo cover-fitted to that box, so ingest crops the photo to that
+  /// same middle part: the page keeps exactly what was on screen, nothing
+  /// wider. Null (imports, tests): the photo is kept whole.
+  final double? shownAspect;
 
   /// v1.4 B23-3: how long the shutter waited for the lens to settle (0
   /// unless it was moving; at most 300 ms).
@@ -52,7 +60,7 @@ class CaptureMeta {
   final bool frontCamera;
 
   @override
-  String toString() => 'sensor=$sensorOrientation device=$deviceTurns${frontCamera ? ' front' : ''}${deviceInExif ? ' (in exif)' : ''}${liveLocked ? ' live' : ''}';
+  String toString() => 'sensor=$sensorOrientation device=$deviceTurns${frontCamera ? ' front' : ''}${deviceInExif ? ' (in exif)' : ''}${liveLocked ? ' live' : ''}${shownAspect != null ? ' shown=${shownAspect!.toStringAsFixed(3)}' : ''}';
 }
 
 /// Whether front-camera files come out mirrored on disk and need flipping.

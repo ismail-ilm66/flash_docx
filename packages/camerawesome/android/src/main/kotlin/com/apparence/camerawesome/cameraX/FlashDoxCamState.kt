@@ -42,6 +42,22 @@ object FlashDoxCamState {
     @Volatile var analysis: String = "?"
     @Volatile var captureMode: String = "?"
 
+    /** v1.5 P1-5: the preview's SENSOR_EXPOSURE_TIME / SENSOR_SENSITIVITY. */
+    @Volatile var exposureNs: Long = -1
+    @Volatile var iso: Int = -1
+
+    /**
+     * v1.5 P1-5, the last photo: native takePhoto() call → exposure start
+     * (CameraX onCaptureStarted) and → file saved, the short-shutter plan,
+     * and the exposure / ISO the frames had at exposure start.
+     */
+    @Volatile var shotStartMs: Long = -1
+    @Volatile var shotSavedMs: Long = -1
+    @Volatile var shotShort: String = "-"
+    @Volatile var shotExpUs: Long = -1
+    @Volatile var shotIso: Int = -1
+    @Volatile var shotWaitMs: Long = 0
+
     /** A new session is about to be bound: its frames count from now. */
     fun reset() {
         afState = -1
@@ -68,6 +84,8 @@ object FlashDoxCamState {
             var changed = false
             result.get(CaptureResult.CONTROL_AF_STATE)?.let { if (it != afState) { afState = it; changed = true } }
             result.get(CaptureResult.CONTROL_AE_STATE)?.let { if (it != aeState) { aeState = it; changed = true } }
+            result.get(CaptureResult.SENSOR_EXPOSURE_TIME)?.let { exposureNs = it }
+            result.get(CaptureResult.SENSOR_SENSITIVITY)?.let { iso = it }
             if (frames == 0L) {
                 firstFrameMs = SystemClock.elapsedRealtime() - boundAt
                 changed = true
@@ -117,11 +135,28 @@ object FlashDoxCamState {
         "capture" to capture,
         "analysis" to analysis,
         "capture_mode" to captureMode,
+        "exp_us" to if (exposureNs > 0) exposureNs / 1000 else -1L,
+        "iso" to iso,
+        "shot_start_ms" to shotStartMs,
+        "shot_saved_ms" to shotSavedMs,
+        "shot_short" to shotShort,
+        "shot_exp_us" to shotExpUs,
+        "shot_iso" to shotIso,
+        "shot_wait_ms" to shotWaitMs,
+        "short_shutter" to FlashDoxShutter.enabled,
     )
 
     fun register(messenger: BinaryMessenger) {
         MethodChannel(messenger, "com.swtnoa.flashdox/camstate").setMethodCallHandler { call, result ->
-            if (call.method == "state") result.success(toMap()) else result.notImplemented()
+            when (call.method) {
+                "state" -> result.success(toMap())
+                // v1.5 P1-5: Remote Config `short_shutter_enabled`.
+                "setShortShutter" -> {
+                    FlashDoxShutter.enabled = call.arguments as? Boolean ?: true
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
         }
         EventChannel(messenger, "com.swtnoa.flashdox/camstate/events").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {

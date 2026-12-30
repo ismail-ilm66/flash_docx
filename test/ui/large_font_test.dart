@@ -1261,7 +1261,7 @@ void main() {
     }
 
     for (final theme in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets('Home card under "Scan a document" (${theme.name}); a sparkle in Recent', (tester) async {
+      testWidgets('Home: Scan and Flash Magic side by side (${theme.name}); a sparkle in Recent', (tester) async {
         await tester.runAsync(() async {
           await getIt<PrefsService>().setFlashMagicTest(true);
           await magicDoc();
@@ -1273,9 +1273,13 @@ void main() {
         expect(card, findsOneWidget);
         expect(find.text(l.magicCardLine), findsOneWidget);
         expect(find.text(l.badgeNew), findsWidgets);
-        expect(tester.getSize(card).height, greaterThanOrEqualTo(60));
+        // v1.5 P4-10: one row of equal cards, Scan the wider one on the left.
         final scan = tester.getRect(find.ancestor(of: find.text(l.homeScanTitle), matching: find.byType(InkWell)).first);
-        expect(tester.getRect(card).top - scan.bottom, 10, reason: 'right under the Scan a document card');
+        final magic = tester.getRect(card);
+        expect(magic.top, scan.top, reason: "on the Scan card's row");
+        expect(magic.height, scan.height);
+        expect(magic.left - scan.right, 10);
+        expect(scan.width, greaterThan(magic.width), reason: 'Scan is the main action');
         expect(find.byKey(const ValueKey('magic-badge')), findsOneWidget);
         expect(find.textContaining('${l.magicToggle} · ${l.pagesCount(3)}'), findsOneWidget);
         expectNothingCutOff(tester, 'Home with Flash Magic (${theme.name})');

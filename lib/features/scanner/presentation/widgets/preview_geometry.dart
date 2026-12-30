@@ -80,6 +80,37 @@ abstract final class PreviewGeometry {
     return Offset(p.dx, (1 - k) / 2 + p.dy * k);
   }
 
+  /// v1.5 P1-3/4: the part of the photo (fractions) the [viewport] shows:
+  /// its middle, of the viewport's shape. Ingest cuts the photo to it
+  /// (`CaptureMeta.shownAspect`).
+  static Rect shownPart({required double photoAspect, required Size viewport}) {
+    final a = viewportToPhoto(Offset.zero, photoAspect: photoAspect, viewport: viewport);
+    final b = viewportToPhoto(const Offset(1, 1), photoAspect: photoAspect, viewport: viewport);
+    return Rect.fromLTRB(a.dx, a.dy, b.dx, b.dy);
+  }
+
+  /// [q] (fractions of the whole photo) as fractions of its [part]: where
+  /// it lies once the photo is cut to what was shown. Clamped to the part.
+  static Quad intoPart(Quad q, Rect part) {
+    Pt map(Pt p) => Pt(
+      ((p.x - part.left) / part.width).clamp(0.0, 1.0),
+      ((p.y - part.top) / part.height).clamp(0.0, 1.0),
+    );
+    return Quad(tl: map(q.tl), tr: map(q.tr), br: map(q.br), bl: map(q.bl));
+  }
+
+  /// Whether [q] (whole-photo fractions) lies inside [part], give or take
+  /// [slack] of the part's size: a live outline that ran off the screen is
+  /// not handed to ingest once the photo is cut.
+  static bool insidePart(Quad q, Rect part, {double slack = 0.03}) {
+    bool inside(Pt p) =>
+        p.x >= part.left - slack * part.width &&
+        p.x <= part.right + slack * part.width &&
+        p.y >= part.top - slack * part.height &&
+        p.y <= part.bottom + slack * part.height;
+    return q.points.every(inside);
+  }
+
   /// The guide frame in photo coordinates, as a [Quad].
   static Quad guideQuad(
     double aspect, {

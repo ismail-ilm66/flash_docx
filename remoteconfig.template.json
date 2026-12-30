@@ -90,6 +90,20 @@
       },
       "valueType": "BOOLEAN",
       "description": "v1.4 B2-2: Flash Magic is offered (Home card and the camera switch). Needs edge_model_enabled and a phone in the rollout; never on low-RAM phones."
+    },
+    "text_clean_enabled": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "valueType": "BOOLEAN",
+      "description": "v1.5 (fix list of 30 Dec): Auto and FD Magic clean text and background apart (white paper, no grey specks, letters as thick as on paper). false = the old Auto and the 29 Dec FD Magic, as a safety switch."
+    },
+    "short_shutter_enabled": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "valueType": "BOOLEAN",
+      "description": "v1.5 (fix list of 30 Dec, P1-5): when auto-exposure is slower than 1/50 s (flash off, camera with manual exposure), the photo is taken at ~1/60 s with more ISO (max 800), same brightness, less shake blur. [FD-CAM] short_shutter= shows it per shot."
     }
   }
 }

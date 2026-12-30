@@ -69,4 +69,29 @@ class CamState {
   bool get aeSettled => ae == 'converged' || ae == 'flash_required' || ae == 'locked';
 
   String field(String k) => '${raw[k] ?? '?'}';
+
+  /// v1.5 P1-5: Remote Config `short_shutter_enabled`: the camera may take
+  /// the photo at ~1/60 s when auto-exposure is slower (more ISO, same
+  /// brightness).
+  static Future<void> setShortShutter(bool on) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('setShortShutter', on);
+    } on Object {
+      // An older camera plugin: nothing to set.
+    }
+  }
+
+  /// v1.5 P1-5, the last photo, for the `[FD-CAM]` shot line: the native
+  /// takePhoto() call → exposure start (`shot_start_ms`) and → file saved,
+  /// the short shutter (`on`, or why not: `fast_enough`, `flash`,
+  /// `no_manual`, `off`…), and the exposure / ISO at exposure start.
+  Map<String, Object?> get shotFields => {
+    'shot_start_ms': raw['shot_start_ms'],
+    'shot_saved_ms': raw['shot_saved_ms'],
+    'short_shutter': raw['shot_short'],
+    'exp_us': raw['shot_exp_us'],
+    'iso': raw['shot_iso'],
+    'short_wait_ms': raw['shot_wait_ms'],
+  };
 }

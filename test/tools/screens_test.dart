@@ -11,6 +11,7 @@ import 'package:flash_dox/app/router/app_router.dart';
 import 'package:flash_dox/app/router/routes.dart';
 import 'package:flash_dox/app/theme/app_theme.dart';
 import 'package:flash_dox/core/services/file_store.dart';
+import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/features/documents/data/db/app_database.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/documents/domain/usecases/document_usecases.dart';
@@ -174,6 +175,16 @@ void main() {
     await real(tester, rounds: 10);
     await shot(tester, 'home_search');
     await close(tester);
+  });
+
+  testWidgets('home with Flash Magic (v1.5 P4-10): Scan and Magic on one row', (tester) async {
+    await tester.runAsync(() => getIt<PrefsService>().setFlashMagicTest(true));
+    for (final (theme, name) in [(ThemeMode.light, 'home_magic_light'), (ThemeMode.dark, 'home_magic_dark')]) {
+      await pumpApp(tester, Routes.home, theme: theme);
+      await real(tester, rounds: 20);
+      await shot(tester, name);
+      await close(tester);
+    }
   });
 
   testWidgets('camera (round 11): A · HD · ⋮, outline, Undo, Done, mode strip', (tester) async {

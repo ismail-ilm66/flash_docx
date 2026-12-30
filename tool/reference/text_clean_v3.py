@@ -1,0 +1,78 @@
+"""Prototype: text-aware page clean (paper -> white, ink toned per stroke, no thickening)."""
+import cv2, numpy as np, sys, glob, os
+
+def background(f):
+    h, w = f.shape[:2]
+    small = cv2.resize(f, (round(w*0.25), round(h*0.25)), interpolation=cv2.INTER_AREA)
+    k = max(3, int(min(small.shape[:2])*0.02) | 1)
+    kern = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    dil = cv2.dilate(small, kern)
+    blur = cv2.GaussianBlur(dil, (0, 0), k*1.5)
+    return np.maximum(cv2.resize(blur, (w, h), interpolation=cv2.INTER_LINEAR), 1)
+
+P = dict(curve=2.4, sharpen=0.7, sharp_sigma=1.0, full_dark=0.30, min_dark=0.60, colour=1.0, flat_colour=1.0, chroma_t=14)
+MAGIC = dict(curve=3.0, sharpen=0.9, full_dark=0.25, min_dark=0.70, colour=0.5, flat_colour=0.6)
+
+def clean(bgr, debug=None, **kw):
+    p = {**P, **kw}
+    f = bgr.astype(np.float32)
+    h, w = f.shape[:2]
+    r = f / background(f)                       # paper ~1
+    g = r.mean(axis=2)
+    sub = g[::4, ::4]
+    paper = sub[sub > 0.85]
+    med = float(np.median(paper)) if paper.size > 1000 else 1.0
+    sigma = float(1.4826*np.median(np.abs(paper-med))) if paper.size > 1000 else 0.02
+    # 1) ink mask by hysteresis: weak pixels count only when joined to a strong one
+    weak_t = med - max(0.07, 4.5*sigma)
+    inner = sub[int(sub.shape[0]*.06):int(sub.shape[0]*.94), int(sub.shape[1]*.06):int(sub.shape[1]*.94)]
+    inks = inner[inner < weak_t]
+    ink = float(np.median(inks)) if inks.size > 300 else med-0.35
+    strong_t = min(weak_t - 0.04, (ink + med)/2)
+    weak = (g < weak_t).astype(np.uint8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(weak, connectivity=8)
+    has = np.zeros(n, bool); has[np.unique(lab[g < strong_t])] = True; has[0] = False
+    amin = max(3, int(h*w*2.5e-6))
+    keep = has & (st[:, 4] >= amin)
+    inkm = keep[lab].astype(np.uint8)
+    # 2) colour areas (highlighter, stamps, coloured print) not already ink
+    lab_r = cv2.cvtColor(np.clip(r/med, 0, 1).astype(np.float32), cv2.COLOR_BGR2Lab)
+    chroma = np.hypot(lab_r[..., 1], lab_r[..., 2])
+    colm = cv2.morphologyEx((chroma > p['chroma_t']).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    # 3) each stroke's own core darkness (min filter near it), so faint print
+    #    gets dark too and its half-way edge stays where it is (no thickening)
+    k = max(7, int(round(w/110)) | 1)
+    gi = np.where(cv2.dilate(inkm, np.ones((3, 3), np.uint8)) > 0, g, med)
+    lc = cv2.erode(gi, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    lc = cv2.blur(lc, (k, k))
+    lc = np.minimum(lc, med - 0.10)
+    gb = cv2.GaussianBlur(g, (0, 0), p['sharp_sigma'])
+    gs = g + p['sharpen']*(g - gb)              # unsharp, used inside ink only
+    t = np.clip((gs - lc)/(med - lc), 0, 1)
+    c = p['curve']
+    t = 0.5 + 0.5*np.tanh(c*(t-0.5))/np.tanh(c*0.5)   # symmetric: the 50 % edge does not move
+    d = 1 - lc/med                               # stroke contrast on the page
+    dark = np.clip(d/p['full_dark'], p['min_dark'], 1.0)
+    y_ink = 1 - dark*(1 - t)                     # 0..1 output brightness of ink
+    # hue kept: each channel darkened in proportion to its own darkness
+    dn = np.clip(1 - r/med, 0, 1)
+    dg = np.maximum(1 - g/med, 0.05)[..., None]
+    ink_rgb = 1 - (1 - y_ink)[..., None]*np.clip(dn/dg, 0, 3)
+    grey = y_ink[..., None]
+    ink_rgb = grey + p['colour']*(ink_rgb - grey)
+    flat = np.clip(r/med, 0, 1)                  # colour areas: just flattened
+    fg = flat.mean(axis=2, keepdims=True)
+    flat = fg + p['flat_colour']*(flat - fg)
+    m_ink = cv2.GaussianBlur(cv2.dilate(inkm, np.ones((3, 3), np.uint8)).astype(np.float32), (0, 0), 0.8)[..., None]
+    m_col = cv2.GaussianBlur((colm & (1-inkm)).astype(np.float32), (0, 0), 1.0)[..., None]
+    out = m_ink*ink_rgb + (1-m_ink)*(m_col*flat + (1-m_col)*1.0)
+    if debug is not None:
+        debug.update(dict(sigma=round(sigma, 4), med=round(med, 3), ink=round(ink, 3), comps=int(keep.sum())))
+    return np.clip(out*255 + 0.5, 0, 255).astype(np.uint8)
+
+if __name__ == '__main__':
+    src, out = sys.argv[1], sys.argv[2]
+    for f in sorted(glob.glob(src+'/*_base.jpg')):
+        im = cv2.imread(f); d = {}
+        cv2.imwrite(f'{out}/{os.path.basename(f)[:-9]}_v3.png', clean(im, debug=d))
+        cv2.imwrite(f'{out}/{os.path.basename(f)[:-9]}_v3m.png', clean(im, **MAGIC))

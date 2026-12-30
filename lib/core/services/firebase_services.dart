@@ -6,6 +6,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flash_dox/core/constants/app_info.dart';
+import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flutter/foundation.dart';
 import 'package:in_app_update/in_app_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -129,6 +130,8 @@ class FirebaseServices extends ChangeNotifier {
     // The last activated value, even when stale: turning list ads off must
     // stick on a phone that hasn't fetched for a while.
     recentAdEvery = config.getInt('recent_ad_every');
+    // v1.5 P2-6/7/8: the text-aware Auto / FD Magic, or the old ones.
+    DebugSwitches.setTextClean(textCleanEnabled);
     highQualityAds =
         fresh &&
         config.getBool('rewarded_ads_enabled') &&
@@ -234,6 +237,16 @@ class FirebaseServices extends ChangeNotifier {
 
   @visibleForTesting
   bool? fdMagicFilterForTests;
+
+  /// v1.5 P2-6/7/8: Remote Config `text_clean_enabled` (default true):
+  /// Auto and FD Magic clean text and background apart. False brings back
+  /// the R2 Auto and the 29 Dec FD Magic (a safety switch).
+  bool get textCleanEnabled => _remote('text_clean_enabled')?.asBool() ?? true;
+
+  /// v1.5 P1-5: Remote Config `short_shutter_enabled` (default true): when
+  /// auto-exposure is slower than 1/50 s, the photo is taken at ~1/60 s
+  /// with more ISO (same brightness, less shake blur).
+  bool get shortShutterEnabled => _remote('short_shutter_enabled')?.asBool() ?? true;
 
   @visibleForTesting
   bool? edgeModelsForTests;

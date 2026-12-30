@@ -13,6 +13,7 @@ import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flash_dox/core/perf/perf_log.dart';
 import 'package:flash_dox/core/services/device_profile.dart';
 import 'package:flash_dox/core/services/file_store.dart';
+import 'package:flash_dox/core/services/firebase_services.dart';
 import 'package:flash_dox/core/services/isolate_runner.dart';
 import 'package:flash_dox/core/services/prefs_service.dart';
 import 'package:flash_dox/core/services/save_service.dart';
@@ -313,6 +314,8 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     _immersive(true);
     CamState.watch();
+    // v1.5 P1-5: the short shutter (Remote Config, default on).
+    unawaited(CamState.setShortShutter(FirebaseServices.instance.shortShutterEnabled));
     _orientation.start();
     // Round 11i, P1-22: camera-opening steps are timed from the Scan tap
     // (Home starts the clock; other ways in start it here).
@@ -1214,6 +1217,15 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       // flipped photos upside down there).
       // B23-3: only while the lens is moving, at most 300 ms.
       final af = await _afBeforeShot();
+      // v1.5 P1-3/4: the shown part of the photo; the live outline and the
+      // guide go into it (ingest cuts the photo to it).
+      final shown = PreviewGeometry.shownPart(photoAspect: _photoAspect, viewport: _layout.box.size);
+      // Round 11c, B2: the live outline at the shutter, the page's corners
+      // if detection finds none. One that ran off the screen isn't used.
+      final outlineAtShot = _outline;
+      final live = outlineAtShot != null && PreviewGeometry.insidePart(outlineAtShot, shown)
+          ? PreviewGeometry.intoPart(outlineAtShot, shown)
+          : null;
       final capture = CaptureMeta(
         sensorOrientation: _front ? 270 : 90,
         deviceTurns: _orientation.turns,
@@ -1222,20 +1234,34 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
         // of the auto-capture hold, ~0.2 s). Round 11i, P1-21: or a page
         // seen in the last 0.5 s; ingest refines it at 800 px instead of
         // the full detector.
-        liveLocked: _outline != null &&
+        liveLocked: live != null &&
             (_outlineSteady >= 0.25 || DateTime.now().difference(_lastPage) <= const Duration(milliseconds: 500)),
         focus: _focusMode,
         afState: af.af,
         aeState: af.ae,
         waitMs: af.waitMs,
+        // v1.5 P1-3/4: the photo is cut to what the preview showed.
+        shownAspect: _layout.box.width / _layout.box.height,
       );
-      // Round 11c, B2: the live outline at the shutter, the page's corners
-      // if detection finds none.
-      final live = _outline;
+      // v1.5 P1-5: tap → native takePhoto() (the rest is timed natively).
+      final tapToCall = total.elapsedMilliseconds;
       final shot = await _takePhoto(cam);
       debugPrint(
         '[perf] shutter tap → photo saved ${total.elapsedMilliseconds} ms',
       );
+      // v1.5 P1-5: when the exposure really started after the tap, and how
+      // long it was (read after the save: never in the shutter's way).
+      unawaited(CamState.read().then((st) {
+        if (st == null) return;
+        final start = (st.raw['shot_start_ms'] as num?)?.toInt() ?? -1;
+        PerfLog.tagged('CAM', {
+          'shot': shotPage,
+          'tap_to_call_ms': tapToCall,
+          // When the exposure began, counted from the finger's tap.
+          'tap_to_exposure_ms': start < 0 ? -1 : tapToCall + start,
+          ...st.shotFields,
+        });
+      }));
       PerfLog.step(
         'capture',
         total.elapsedMilliseconds,
@@ -1251,11 +1277,14 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       final layout = _layout;
       final guide = guideAspect == null
           ? null
-          : PreviewGeometry.guideQuad(
-              guideAspect,
-              photoAspect: _photoAspect,
-              viewport: layout.box.size,
-              area: layout.guideArea,
+          : PreviewGeometry.intoPart(
+              PreviewGeometry.guideQuad(
+                guideAspect,
+                photoAspect: _photoAspect,
+                viewport: layout.box.size,
+                area: layout.guideArea,
+              ),
+              shown,
             );
       if (widget.args.retake) {
         context.pop(RetakeShot(shot, guide: guide, capture: capture));

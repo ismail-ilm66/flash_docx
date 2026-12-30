@@ -13,12 +13,28 @@ abstract final class DebugSwitches {
   /// The grain cleaner (`_despeckle_L`).
   static bool grain = true;
 
+  /// v1.5 P2-6/7/8: Auto and FD Magic use the text-aware clean
+  /// (`text_clean.dart`). Remote Config `text_clean_enabled` (default true)
+  /// turns it off: the R2 Auto and the 29 Dec FD Magic come back.
+  static bool textClean = true;
+
+  /// Set by the isolate runner: sends the switches to its workers.
+  static void Function()? onChanged;
+
+  /// v1.5: Remote Config `text_clean_enabled`; the workers hear of a change.
+  static void setTextClean(bool on) {
+    if (on == textClean) return;
+    textClean = on;
+    PerfLog.mark('switches: ${describe()}');
+    onChanged?.call();
+  }
+
   /// Round 11g, P0-32 (test only, off by default): page 2's export job
   /// fails, to see the retry and the "couldn't be enhanced" question.
   static bool failPage2 = false;
 
   static Map<String, bool> toMap() =>
-      {'liveOutline': liveOutline, 'bentPages': bentPages, 'fingers': fingers, 'grain': grain, 'log': PerfLog.on};
+      {'liveOutline': liveOutline, 'bentPages': bentPages, 'fingers': fingers, 'grain': grain, 'textClean': textClean, 'log': PerfLog.on};
 
   /// In the worker isolate: the switches the main isolate sent.
   static void apply(Map<String, bool> m) {
@@ -26,6 +42,7 @@ abstract final class DebugSwitches {
     bentPages = m['bentPages'] ?? true;
     fingers = m['fingers'] ?? true;
     grain = m['grain'] ?? true;
+    textClean = m['textClean'] ?? true;
     PerfLog.on = m['log'] ?? PerfLog.on;
   }
 
@@ -36,6 +53,7 @@ abstract final class DebugSwitches {
       if (!bentPages) 'bent-page flattening',
       if (!fingers) 'finger detection',
       if (!grain) 'grain cleaner',
+      if (!textClean) 'text clean (v1.5 Auto / FD Magic)',
       if (failPage2) 'page 2 fails (test)',
     ];
     return off.isEmpty ? 'all on' : '${off.join(', ')} off';

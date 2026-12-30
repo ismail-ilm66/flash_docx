@@ -1,3 +1,4 @@
+import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flash_dox/features/documents/domain/entities/enums.dart';
 import 'package:flash_dox/features/editor/data/opencv/pipeline.dart' as pipe;
 import 'package:flash_dox/features/scanner/domain/entities/capture_checks.dart';
@@ -61,12 +62,26 @@ void main() {
   });
 
   test('v1.4 B23-1: Auto is the same for every page (no soft path)', () {
+    // v1.5: Auto is the text-aware clean after the denoise.
+    final dn = pipe.denoise(sharp);
+    final a = pipe.autoV3From(dn);
+    final b = pipe.applyFilter(sharp, FilterType.auto);
+    final d = cv.absDiff(a, b);
+    expect(cv.minMaxLoc(d.reshape(1, d.rows)).$2, 0);
+    for (final m in [dn, d, a, b]) {
+      m.dispose();
+    }
+  });
+
+  test('v1.5: text_clean_enabled off brings back the R2 Auto', () {
+    DebugSwitches.textClean = false;
+    addTearDown(() => DebugSwitches.textClean = true);
     final a = pipe.autoFilter(sharp, protect: true);
     final b = pipe.applyFilter(sharp, FilterType.auto);
     final d = cv.absDiff(a, b);
     expect(cv.minMaxLoc(d.reshape(1, d.rows)).$2, 0);
-    d.dispose();
-    a.dispose();
-    b.dispose();
+    for (final m in [d, a, b]) {
+      m.dispose();
+    }
   });
 }

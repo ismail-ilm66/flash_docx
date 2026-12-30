@@ -17,6 +17,7 @@ import 'package:flash_dox/core/utils/jpeg_size.dart';
 import 'package:flash_dox/core/utils/step_timer.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/data/models/edge_models.dart';
+import 'package:flash_dox/features/editor/data/opencv/text_clean.dart';
 import 'package:flash_dox/features/editor/domain/edge_models_spec.dart';
 import 'package:flash_dox/features/editor/domain/quad_shape.dart';
 import 'package:flash_dox/features/export/domain/entities/page_footer.dart';
@@ -94,6 +95,7 @@ cv.Mat applyExifOrientation(cv.Mat m, int orientation) {
 /// on A4) a larger photo is also shrunk, in the same single re-encode, at
 /// [shrunkJpegQuality]: a 16 MP / 4 MB camera file becomes ~1.3 MB.
 String normalizeCapture(String path, CaptureMeta? meta, {int? maxLongEdge}) {
+  final shown = cropToShown(path, meta);
   final o = readJpegOrientation(path);
   var size = jpegSize(path);
   if (size == null) {
@@ -115,7 +117,8 @@ String normalizeCapture(String path, CaptureMeta? meta, {int? maxLongEdge}) {
   final report =
       '[orient] exif=$o ${meta ?? 'import'} pixels=${size.width}x${size.height} '
       'final=${rot.turns * 90}°${rot.mirror ? ' mirrored' : ''}'
-      '${shrink ? ' shrunk to $maxLongEdge px' : ''}';
+      '${shrink ? ' shrunk to $maxLongEdge px' : ''}'
+      '${shown != null ? ' shown=$shown' : ''}';
   if (o <= 1 && rot.turns == 0 && !rot.mirror && !shrink) return report;
   // A 48 MP+ photo is decoded at half size straight from the JPEG: the
   // full decode alone would be ~150 MB.
@@ -158,16 +161,59 @@ String normalizeCapture(String path, CaptureMeta? meta, {int? maxLongEdge}) {
 /// into its EXIF orientation tag, which every read here applies
 /// ([readUpright]). Returns the `[orient]` line.
 String tagUpright(String path, CaptureMeta? meta) {
+  final shown = cropToShown(path, meta);
   final o = readJpegOrientation(path);
   final size = jpegSize(path);
   if (size == null) return '[orient] not a JPEG: kept as is';
   final rot = captureRotation(exif: o, width: size.width, height: size.height, meta: meta);
   final report =
       '[orient] exif=$o ${meta ?? 'import'} pixels=${size.width}x${size.height} '
-      'final=${rot.turns * 90}°${rot.mirror ? ' mirrored' : ''} (tag only)';
+      'final=${rot.turns * 90}°${rot.mirror ? ' mirrored' : ''} '
+      '${shown != null ? '(shown=$shown, then tag)' : '(tag only)'}';
   if (rot.turns == 0 && !rot.mirror) return report;
   writeJpegOrientation(path, composeOrientation(o, rot.turns, mirror: rot.mirror));
   return report;
+}
+
+/// v1.5 (fix list of 30 Dec, P1-3/4): a camera photo cut down to what the
+/// preview showed. The preview is the middle of the photo cover-fitted to
+/// a box of [CaptureMeta.shownAspect] (width / height, portrait UI), so the
+/// photo, turned as its EXIF tag says (the camera's portrait view), keeps
+/// its middle part of that shape. Written back in place (q95, no tag) and
+/// returns `WxH>wxh`; null when there is nothing to cut (no aspect, an
+/// import, a photo of that shape already, or a cut that wouldn't stay
+/// portrait).
+String? cropToShown(String path, CaptureMeta? meta) {
+  final aspect = meta?.shownAspect;
+  if (aspect == null || aspect <= 0.2 || aspect >= 1) return null;
+  final o = readJpegOrientation(path);
+  final size = jpegSize(path);
+  if (size == null) return null;
+  final swap = o >= 5 && o <= 8;
+  final w = swap ? size.height : size.width;
+  final h = swap ? size.width : size.height;
+  final own = w / h;
+  final cw = own > aspect ? (h * aspect).round() : w;
+  final ch = own > aspect ? h : (w / aspect).round();
+  // Under 1 % off: the same view; and the cut must stay portrait.
+  if ((cw >= w * 0.99 && ch >= h * 0.99) || ch <= cw) return null;
+  final raw = cv.imread(path, flags: cv.IMREAD_COLOR | cv.IMREAD_IGNORE_ORIENTATION);
+  if (raw.isEmpty) {
+    raw.dispose();
+    return null;
+  }
+  final upright = applyExifOrientation(raw, o);
+  if (!identical(upright, raw)) raw.dispose();
+  final roi = upright.region(cv.Rect((upright.cols - cw) ~/ 2, (upright.rows - ch) ~/ 2, cw, ch));
+  try {
+    final tmp = '$path.shown.jpg';
+    writeJpeg(roi, tmp, quality: 95);
+    File(tmp).renameSync(path);
+  } finally {
+    roi.dispose();
+    upright.dispose();
+  }
+  return '${w}x$h>${cw}x$ch';
 }
 
 /// The EXIF orientation that does [exif]'s transform, then [turns]
@@ -4390,6 +4436,14 @@ cv.Mat fdMagicFilter(cv.Mat bgr) {
 /// [fdMagicFilter] without its median (a cleaned page is denoised already).
 cv.Mat fdMagicFrom(cv.Mat page) => _part('fd_magic', () {
   final sw = Stopwatch()..start();
+  // v1.5 P2-8: the text-aware clean (FD Magic look); the 29 Dec reference
+  // behind the `text_clean_enabled` switch.
+  if (DebugSwitches.textClean) {
+    final report = TextCleanReport();
+    final out = textClean(page, look: TextCleanLook.fdMagic, report: report);
+    _logTextClean('fd_magic', report, sw.elapsedMilliseconds);
+    return out;
+  }
   final out = _fdMagic(page);
   PerfLog.tagged('ENH', {'filter': 'fd_magic', 'ms': sw.elapsedMilliseconds}, isolate: 'worker');
   return out;
@@ -4529,18 +4583,67 @@ double _medianOf(List<double> v) {
   return a.length.isOdd ? a[m] : (a[m - 1] + a[m]) / 2;
 }
 
+// ---------------------------------------------------------------------------
+// v1.5 (owner's fix list of 30 Dec, P2-6/7): Auto on text pages = the
+// text-aware clean ([textClean]); colour-covered pages keep the gentle path.
+// ---------------------------------------------------------------------------
+
+/// Auto from a cleaned page: a page mostly covered by colour (a cover, a
+/// card, a photo) keeps the gentle colour path; any other page is cleaned
+/// with background and text apart ([textClean]): white paper, no grey
+/// specks, letters as thick as on paper. With the `text_clean_enabled`
+/// switch off, the R2 Auto ([autoFrom]).
+cv.Mat autoV3From(cv.Mat dn, {String? cacheKey}) {
+  if (!DebugSwitches.textClean) return autoFrom(dn, cacheKey: cacheKey, protect: true);
+  final share = colourShare(dn);
+  if (share >= kCpGentle) {
+    PerfLog.tagged('PAGE', {'colour_areas': share.toStringAsFixed(2), 'path': 'gentle'}, isolate: 'worker');
+    return gentleColour(dn);
+  }
+  return _part('text_clean', () {
+    final sw = Stopwatch()..start();
+    final report = TextCleanReport();
+    final out = textClean(dn, report: report);
+    _logTextClean('auto', report, sw.elapsedMilliseconds, colourAreas: share);
+    return out;
+  });
+}
+
+void _logTextClean(String filter, TextCleanReport r, int ms, {double? colourAreas}) => PerfLog.tagged(
+  'ENH',
+  {
+    'filter': filter,
+    'engine': 'text_clean',
+    'paper': r.paper.toStringAsFixed(3),
+    'grain': r.sigma.toStringAsFixed(4),
+    'ink': r.ink.toStringAsFixed(3),
+    'strokes': r.strokes,
+    if (colourAreas != null) 'colour_areas': colourAreas.toStringAsFixed(2),
+    'ms': ms,
+  },
+  isolate: 'worker',
+);
+
 /// Filters whose Enhance result is cached between renders (the Auto look).
 bool usesAutoBase(FilterType f) => f == FilterType.auto;
 
 cv.Mat applyFilter(cv.Mat bgr, FilterType filter) => switch (filter) {
   FilterType.original => bgr.clone(),
-  FilterType.auto => autoFilter(bgr, protect: true),
+  FilterType.auto => _autoV3Filter(bgr),
   FilterType.idColor => idColorFilter(bgr),
   FilterType.colorBoost => colorBoostFilter(bgr),
   FilterType.grayscale => grayscaleFilter(bgr),
   FilterType.bwPrint => bwPrintFilter(bgr),
   FilterType.fdMagic => fdMagicFilter(bgr),
 };
+
+/// [autoV3From] after the denoise.
+cv.Mat _autoV3Filter(cv.Mat bgr) {
+  final dn = denoise(bgr);
+  final out = autoV3From(dn);
+  dn.dispose();
+  return out;
+}
 
 // ---------------------------------------------------------------------------
 // Cleaned base (round 6, P0-2): each page is cleaned (denoised) once, at
@@ -4562,7 +4665,7 @@ cv.Mat cleanPage(cv.Mat warped, {bool card = false, bool quick = false}) {
 /// render it from the original instead; here it is just a copy.
 cv.Mat applyFilterFromClean(cv.Mat clean, FilterType filter, {String? cacheKey}) => switch (filter) {
   FilterType.original => clean.clone(),
-  FilterType.auto => autoFrom(clean, cacheKey: cacheKey, protect: true),
+  FilterType.auto => autoV3From(clean, cacheKey: cacheKey),
   FilterType.idColor => idColorFrom(clean),
   FilterType.colorBoost => colorBoostFrom(clean, cacheKey: cacheKey),
   FilterType.grayscale => grayscaleFrom(clean, cacheKey: cacheKey),

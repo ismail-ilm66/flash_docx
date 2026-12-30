@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flash_dox/core/perf/debug_switches.dart';
 import 'package:flash_dox/features/documents/domain/entities/entities.dart';
 import 'package:flash_dox/features/editor/data/opencv/pipeline.dart' as pipe;
 import 'package:flutter_test/flutter_test.dart';
@@ -11,7 +12,12 @@ import 'package:opencv_dart/opencv.dart' as cv;
 /// 1700 × 2400 (INTER_CUBIC) at its corners, filtered, and compared with
 /// the Python result: mean absolute difference ≤ 3. The photos are in
 /// test/fixtures/private/fd_magic_29dec/ (git-ignored).
+///
+/// v1.5: FD Magic is the text-aware clean now (text_clean_golden_test); this
+/// checks the 29 Dec filter that `text_clean_enabled` = false brings back.
 void main() {
+  setUp(() => DebugSwitches.textClean = false);
+  tearDown(() => DebugSwitches.textClean = true);
   final dir = Directory('test/fixtures/private/fd_magic_29dec');
   final cases = dir.existsSync()
       ? (dir.listSync().whereType<File>().map((f) => f.path).where((p) => p.endsWith('_corners.json')).toList()..sort())

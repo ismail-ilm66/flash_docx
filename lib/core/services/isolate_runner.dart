@@ -70,6 +70,20 @@ class IsolateRunner {
   /// settings. A top-level or static function (it's sent to the isolate).
   static void Function()? workerInit;
 
+  IsolateRunner() {
+    // v1.5: a switch changed on the main isolate (Remote Config) reaches
+    // the running workers at once; new workers get it when they start.
+    DebugSwitches.onChanged = pushSwitches;
+  }
+
+  /// The current [DebugSwitches] to every running worker.
+  void pushSwitches() {
+    final m = DebugSwitches.toMap();
+    for (final w in [_worker, _lightWorker]) {
+      if (w != null && !w.dead) w.run<void>(_Job<Map<String, bool>, void>(applyDebugSwitches, m)).ignore();
+    }
+  }
+
   _Worker? _worker;
   Future<_Worker>? _starting;
   final _interactive = <_Pending>[];

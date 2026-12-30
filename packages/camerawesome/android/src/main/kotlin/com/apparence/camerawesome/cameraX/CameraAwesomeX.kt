@@ -390,7 +390,20 @@ class CameraAwesomeX : CameraInterface, FlutterPlugin, ActivityAware {
                 val imageFile = File(entry.value!!)
                 imageFile.parentFile?.mkdirs()
                 // cameraState.imageCaptures must be in the same order as the sensors / paths lists
-                res[entry.key] = takePhotoWith(cameraState.imageCaptures[index], imageFile)
+                // Flash Dox patch (v1.5 P1-5): a short shutter when AE is
+                // slow, and when the exposure really started.
+                val calledAt = SystemClock.elapsedRealtime()
+                FlashDoxCamState.shotStartMs = -1
+                FlashDoxCamState.shotSavedMs = -1
+                val plan = FlashDoxShutter.before(cameraState, activity!!)
+                FlashDoxCamState.shotShort = if (plan.applied) "on" else plan.state
+                FlashDoxCamState.shotWaitMs = plan.waitMs
+                try {
+                    res[entry.key] = takePhotoWith(cameraState.imageCaptures[index], imageFile, calledAt)
+                } finally {
+                    FlashDoxShutter.after(cameraState, plan)
+                }
+                FlashDoxCamState.shotSavedMs = SystemClock.elapsedRealtime() - calledAt
             }
             callback(Result.success(res.all { it.value == true }))
         }
@@ -398,7 +411,7 @@ class CameraAwesomeX : CameraInterface, FlutterPlugin, ActivityAware {
 
     @SuppressLint("RestrictedApi")
     private suspend fun takePhotoWith(
-        imageCapture: ImageCapture, imageFile: File
+        imageCapture: ImageCapture, imageFile: File, calledAt: Long = SystemClock.elapsedRealtime()
     ): Boolean = suspendCancellableCoroutine { continuation ->
         val metadata = ImageCapture.Metadata()
         if (cameraState.sensors.size == 1 && cameraState.sensors.first().position == PigeonSensorPosition.FRONT) {
@@ -414,6 +427,13 @@ class CameraAwesomeX : CameraInterface, FlutterPlugin, ActivityAware {
         imageCapture.takePicture(outputFileOptions,
             ContextCompat.getMainExecutor(activity!!),
             object : ImageCapture.OnImageSavedCallback {
+                // Flash Dox patch (v1.5 P1-5): the exposure started.
+                override fun onCaptureStarted() {
+                    FlashDoxCamState.shotStartMs = SystemClock.elapsedRealtime() - calledAt
+                    FlashDoxCamState.shotExpUs = if (FlashDoxCamState.exposureNs > 0) FlashDoxCamState.exposureNs / 1000 else -1
+                    FlashDoxCamState.shotIso = FlashDoxCamState.iso
+                }
+
                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
                     if (colorMatrix != null && noneFilter != colorMatrix) {
                         val exif = ExifInterface(outputFileResults.savedUri!!.path!!)

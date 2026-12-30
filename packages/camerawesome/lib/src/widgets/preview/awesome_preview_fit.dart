@@ -146,8 +146,20 @@ class PreviewFitWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Flash Dox patch (v1.5, fix list of 30 Dec, P1-3/4): the stream is
+    // centred in the box. Upstream only scaled it from the top-left corner,
+    // so a cover fit showed the LEFT part of the stream (the right part was
+    // cut off, not both sides): a page centred on screen sat left of centre
+    // in the photo, and the photo held more on the right than was shown.
+    final shownW = previewSize.width * scale;
+    final shownH = previewSize.height * scale;
+    final boxH = min(constraints.maxHeight, shownH);
+    final dx = (constraints.maxWidth - shownW) / 2;
+    final dy = (boxH - shownH) / 2;
     final transformController = TransformationController()
-      ..value = (Matrix4.identity()..scale(scale));
+      ..value = (Matrix4.identity()
+        ..translate(dx, dy)
+        ..scale(scale));
 
     return Align(
       alignment: alignment,
