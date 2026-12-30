@@ -44,4 +44,26 @@ void main() {
     green.dispose();
     out.dispose();
   });
+
+  test('Build 2.4.18: the half-size paper fill behind pictures stays within a brightness level of the full-size fill', () {
+    DebugSwitches.setTextClean(true);
+    for (final name in ['box_colors_photo', 'box_headphones_photo']) {
+      final img = cv.imread('test/fixtures/reference/${name}_warp.png');
+      if (img.isEmpty) continue;
+      final fast = autoFrom(img, protect: true);
+      inpaintHalfSize = false;
+      final exact = autoFrom(img, protect: true);
+      inpaintHalfSize = true;
+      final d = cv.absDiff(fast, exact);
+      final gray = cv.cvtColor(d, cv.COLOR_BGR2GRAY);
+      final m = cv.mean(d);
+      expect((m.val1 + m.val2 + m.val3) / 3, lessThan(1.5), reason: name);
+      // Nearly every pixel within 20 levels.
+      final (_, far) = cv.threshold(gray, 20, 1, cv.THRESH_BINARY);
+      expect(cv.countNonZero(far) / (img.rows * img.cols), lessThan(0.01), reason: name);
+      for (final x in [img, fast, exact, d, gray, far]) {
+        x.dispose();
+      }
+    }
+  });
 }

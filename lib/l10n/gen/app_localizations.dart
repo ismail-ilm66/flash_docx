@@ -553,7 +553,7 @@ abstract class AppLocalizations {
   /// No description provided for @filterIdColor.
   ///
   /// In en, this message translates to:
-  /// **'ID colour'**
+  /// **'Card'**
   String get filterIdColor;
 
   /// No description provided for @filterBwPrint.
@@ -979,7 +979,7 @@ abstract class AppLocalizations {
   /// No description provided for @enhanceFacePicked.
   ///
   /// In en, this message translates to:
-  /// **'ID colour picked – photo on page'**
+  /// **'Card filter picked – photo on page'**
   String get enhanceFacePicked;
 
   /// No description provided for @detectTestTitle.

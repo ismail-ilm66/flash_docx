@@ -254,7 +254,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get filterGrayscale => 'Grayscale';
 
   @override
-  String get filterIdColor => 'ID colour';
+  String get filterIdColor => 'Card';
 
   @override
   String get filterBwPrint => 'B&W';
@@ -476,7 +476,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pagePreparing => 'Preparing…';
 
   @override
-  String get enhanceFacePicked => 'ID colour picked – photo on page';
+  String get enhanceFacePicked => 'Card filter picked – photo on page';
 
   @override
   String get detectTestTitle => 'Detection test';

@@ -3171,7 +3171,7 @@ final Map<String, ({cv.Mat bg, cv.Mat? edges})> _paperBgCache = {};
   k.dispose();
   final count = cv.countNonZero(holes);
   if (count > 0 && count < 0.6 * sw * sh) {
-    final filled = cv.inpaint(bg, holes, 15, cv.INPAINT_TELEA);
+    final filled = _part('inpaint', () => _inpaintPaper(bg, holes, count));
     bg.dispose();
     bg = filled;
   }
@@ -3187,6 +3187,43 @@ final Map<String, ({cv.Mat bg, cv.Mat? edges})> _paperBgCache = {};
     return (bg: blurred, edges: null);
   }
   return (bg: blurred, edges: shadowEdges);
+}
+
+/// The paper behind protected objects, filled in from around them (TELEA,
+/// radius 15 at 500 px). v1.5 Build 2.4.18: holes over
+/// [kInpaintHalfFrom] of the page (a printed box, a page of pictures) are
+/// filled on a half-size copy (radius 8) and put back into the holes only:
+/// TELEA's cost grows with hole area times radius², and the owner's phone
+/// spent ~2 s here on a box; the fill is blurred afterwards anyway.
+const double kInpaintHalfFrom = 0.05;
+
+/// Off in the reference parity tests only, which compare with the
+/// reference's full-size fill.
+@visibleForTesting
+bool inpaintHalfSize = true;
+
+cv.Mat _inpaintPaper(cv.Mat bg, cv.Mat holes, int count) {
+  final sw = bg.cols;
+  final sh = bg.rows;
+  if (!inpaintHalfSize || count < kInpaintHalfFrom * sw * sh || sw < 64 || sh < 64) {
+    return cv.inpaint(bg, holes, 15, cv.INPAINT_TELEA);
+  }
+  final hw = sw ~/ 2;
+  final hh = sh ~/ 2;
+  final bgS = cv.resize(bg, (hw, hh), interpolation: cv.INTER_AREA);
+  // A half-size pixel is a hole if any of its pixels is.
+  final holesS0 = cv.resize(holes, (hw, hh), interpolation: cv.INTER_AREA);
+  final (_, holesS) = cv.threshold(holesS0, 0, 255, cv.THRESH_BINARY);
+  holesS0.dispose();
+  final filledS = cv.inpaint(bgS, holesS, 8, cv.INPAINT_TELEA);
+  bgS.dispose();
+  holesS.dispose();
+  final up = cv.resize(filledS, (sw, sh), interpolation: cv.INTER_LINEAR);
+  filledS.dispose();
+  final out = bg.clone();
+  up.copyTo(out, mask: holes);
+  up.dispose();
+  return out;
 }
 
 /// [y8] as float (a new Mat).

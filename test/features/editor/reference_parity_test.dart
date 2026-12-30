@@ -21,6 +21,10 @@ import 'package:path/path.dart' as p;
 /// filter that `text_clean_enabled` = false brings back.
 void main() {
   setUp(() => DebugSwitches.textClean = false);
+  // The reference fills the paper behind pictures at full size; the app's
+  // faster half-size fill is checked against it in auto_routing_test.
+  setUpAll(() => pipe.inpaintHalfSize = false);
+  tearDownAll(() => pipe.inpaintHalfSize = true);
   tearDown(() => DebugSwitches.textClean = true);
   final refDir = Directory('test/fixtures/reference');
   final names = refDir.existsSync()
