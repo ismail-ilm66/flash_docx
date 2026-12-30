@@ -3218,10 +3218,15 @@ double textPageStrength(cv.Mat gray) {
 /// (crayon fills, printed colour) out of the background division and the
 /// paper whitening. A result much darker than the page also takes the
 /// gentle path (R2-04's safety net).
-cv.Mat autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect = false}) {
+///
+/// [knownShare]: [colourShare] of [dn] when the caller has it already.
+/// v1.5 Build 2.4.16: a dark coloured surface ([darkColouredSurface]: a
+/// dark green card) takes the gentle path too: dividing by its "paper"
+/// turned it into white speckle.
+cv.Mat autoFrom(cv.Mat dn, {double chroma = 1.10, String? cacheKey, bool protect = false, double? knownShare}) {
   if (!protect) return _autoFrom(dn, chroma: chroma, cacheKey: cacheKey);
-  final share = colourShare(dn);
-  if (share >= kCpGentle) {
+  final share = knownShare ?? colourShare(dn);
+  if (share >= kCpGentle || darkColouredSurface(dn)) {
     PerfLog.tagged('PAGE', {'colour_areas': share.toStringAsFixed(2), 'path': 'gentle'}, isolate: 'worker');
     return gentleColour(dn);
   }
@@ -4135,6 +4140,68 @@ double colourShare(cv.Mat bgr) {
   return share;
 }
 
+/// Auto and Colour boost treat a page with at least [kTextCleanMaxColour]
+/// colour ([colourShare]) and a plain-paper share under
+/// [kTextCleanColourPaper] as a picture, not a text page (31 Dec: a printed
+/// box measured 0.34–0.61 colour on 0.64–0.76 paper; text pages with a
+/// highlighter, a stamp or a book's tinted paper up to 0.53 colour on 0.90+
+/// paper).
+const double kTextCleanMaxColour = 0.25;
+const double kTextCleanColourPaper = 0.85;
+
+/// A dark coloured surface rather than paper (v1.5 Build 2.4.16, owner's
+/// phone: a dark green card with gold print in document mode): the lightest
+/// 30 % of the page (500 px, Lab) is dark (median L under
+/// [kDarkSurfaceMaxL]) and coloured (median chroma over
+/// [kDarkSurfaceMinChroma]). Paper in dim light is as dark but grey
+/// (chroma 1–3), yellow paper as coloured but light (L 77+); the card was
+/// L 50–55, chroma 8–11.
+bool darkColouredSurface(cv.Mat bgr) {
+  final h = bgr.rows;
+  final w = bgr.cols;
+  final s = 500 / math.max(h, w);
+  final small = cv.resize(bgr, (math.max(1, (w * s).toInt()), math.max(1, (h * s).toInt())), interpolation: cv.INTER_AREA);
+  final lab = cv.cvtColor(small, cv.COLOR_BGR2Lab);
+  small.dispose();
+  final d = lab.isContinuous ? lab.data : lab.clone().data;
+  final n = lab.rows * lab.cols;
+  lab.dispose();
+  if (n == 0) return false;
+  final hist = Int32List(256);
+  for (var i = 0; i < n; i++) {
+    hist[d[3 * i]]++;
+  }
+  // The lightest 30 %: L at or above the 70th percentile.
+  var cut = 255;
+  for (var acc = 0, v = 255; v >= 0; v--) {
+    acc += hist[v];
+    if (acc >= 0.3 * n) {
+      cut = v;
+      break;
+    }
+  }
+  final ls = <double>[];
+  final cs = <double>[];
+  for (var i = 0; i < n; i++) {
+    final l = d[3 * i];
+    if (l < cut) continue;
+    final a = d[3 * i + 1] - 128.0;
+    final b = d[3 * i + 2] - 128.0;
+    ls.add(l * 100 / 255);
+    cs.add(math.sqrt(a * a + b * b));
+  }
+  if (ls.isEmpty) return false;
+  ls.sort();
+  cs.sort();
+  final topL = ls[ls.length ~/ 2];
+  final topC = cs[cs.length ~/ 2];
+  return topL < kDarkSurfaceMaxL && topC > kDarkSurfaceMinChroma;
+}
+
+/// See [darkColouredSurface].
+const double kDarkSurfaceMaxL = 62;
+const double kDarkSurfaceMinChroma = 6;
+
 /// [colourShare] and the colour areas it found (500 px, 255 inside; the
 /// caller owns the Mat). Auto hands them on to its shadow step
 /// ([shadowFreePage]) instead of finding them a second time.
@@ -4748,7 +4815,7 @@ double _medianOf(List<double> v) {
 cv.Mat autoV3From(cv.Mat dn, {String? cacheKey, TextCleanLook look = TextCleanLook.auto, double oldChroma = 1.10}) {
   if (!DebugSwitches.textClean) return autoFrom(dn, chroma: oldChroma, cacheKey: cacheKey, protect: true);
   final (share, areas) = colourShareAreas(dn);
-  if (share >= kCpGentle) {
+  if (share >= kCpGentle || darkColouredSurface(dn)) {
     areas.dispose();
     PerfLog.tagged('PAGE', {'colour_areas': share.toStringAsFixed(2), 'path': 'gentle'}, isolate: 'worker');
     return gentleColour(dn);
@@ -4756,8 +4823,15 @@ cv.Mat autoV3From(cv.Mat dn, {String? cacheKey, TextCleanLook look = TextCleanLo
   final out = _part('text_clean', () {
     final sw = Stopwatch()..start();
     final report = TextCleanReport();
-    // Pictures (not plain paper) are known before the shadow step.
-    if (!textCleanApplies(dn, report: report)) {
+    // Pictures (not plain paper) are known before the shadow step. A page
+    // with much colour and paper only here and there (a printed box:
+    // owner's phone, 31 Dec, the same box went one way or the other on a
+    // paper score of 0.70 vs 0.71, and the text clean turned its artwork
+    // into a grey-blue poster) is a picture too.
+    final paper = textCleanApplies(dn, report: report);
+    final colourPicture = share >= kTextCleanMaxColour && report.paperShare < kTextCleanColourPaper;
+    if (colourPicture) report.skipped = true;
+    if (!paper || colourPicture) {
       areas.dispose();
       _logTextClean(look == TextCleanLook.colorBoost ? 'color_boost' : 'auto', report, sw.elapsedMilliseconds, colourAreas: share);
       return null;
@@ -4771,7 +4845,7 @@ cv.Mat autoV3From(cv.Mat dn, {String? cacheKey, TextCleanLook look = TextCleanLo
   });
   // Not plain paper (a photo of a card on stone, a product box): the R2
   // Auto, which keeps pictures as pictures.
-  return out ?? autoFrom(dn, chroma: oldChroma, cacheKey: cacheKey, protect: true);
+  return out ?? autoFrom(dn, chroma: oldChroma, cacheKey: cacheKey, protect: true, knownShare: share);
 }
 
 /// v1.5 (owner's phone, 30 Dec): the page with its shadows taken out by the
