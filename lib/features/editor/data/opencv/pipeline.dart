@@ -2839,7 +2839,7 @@ cv.Mat flattenPage(cv.Mat dn, {String? cacheKey}) => _flatten(dn, cacheKey: cach
 /// paper under colour areas is filled in from the paper around them
 /// ([paperBackgroundColour]), and the colour-area mask comes back too
 /// (the reference's `_LAST_COLOUR_AREAS`, 500 px), or null.
-({cv.Mat flat, cv.Mat? colourAreas}) _flatten(cv.Mat dn, {String? cacheKey, bool protect = false}) {
+({cv.Mat flat, cv.Mat? colourAreas}) _flatten(cv.Mat dn, {String? cacheKey, bool protect = false, cv.Mat? areas}) {
   // Round 11c: the gray-world means on every 4th row and column.
   final means = _subMeans3(dn);
   final avg = (means[0] + means[1] + means[2]) / 3;
@@ -2858,7 +2858,7 @@ cv.Mat flattenPage(cv.Mat dn, {String? cacheKey}) => _flatten(dn, cacheKey: cach
   cv.Mat? shadowEdges;
   cv.Mat? colour;
   if (protect) {
-    (bg, shadowEdges, colour) = paperBackgroundColour(f, cacheKey: cacheKey);
+    (bg, shadowEdges, colour) = paperBackgroundColour(f, cacheKey: cacheKey, areas: areas);
   } else {
     (bg, shadowEdges) = paperBackground(f, cacheKey: cacheKey);
   }
@@ -2869,27 +2869,36 @@ cv.Mat flattenPage(cv.Mat dn, {String? cacheKey}) => _flatten(dn, cacheKey: cach
     x.dispose();
   }
   // Round 12: hard shadow edges, on text pages only.
+  double? docUnchanged;
   if (shadowEdges != null) {
     final f0 = flat.convertTo(cv.MatType.CV_8UC3, beta: _trunc);
     final g0 = cv.cvtColor(f0, cv.COLOR_BGR2GRAY);
     f0.dispose();
     final doc0 = textPageStrength(g0);
     g0.dispose();
+    docUnchanged = doc0;
     if (doc0 > 0.5) {
       final repaired = repairShadowEdges(f, flat, shadowEdges);
       if (!identical(repaired, flat)) {
         flat.dispose();
         flat = repaired;
+        docUnchanged = null;
       }
     }
     shadowEdges.dispose();
   }
-  // "Text page or photo-heavy page", decided on the shadow-free image.
-  final flat8 = flat.convertTo(cv.MatType.CV_8UC3, beta: _trunc);
-  final flatGray = cv.cvtColor(flat8, cv.COLOR_BGR2GRAY);
-  flat8.dispose();
-  final doc = textPageStrength(flatGray);
-  flatGray.dispose();
+  // "Text page or photo-heavy page", decided on the shadow-free image (the
+  // same image as just measured when no shadow edge was repaired).
+  final double doc;
+  if (docUnchanged != null) {
+    doc = docUnchanged;
+  } else {
+    final flat8 = flat.convertTo(cv.MatType.CV_8UC3, beta: _trunc);
+    final flatGray = cv.cvtColor(flat8, cv.COLOR_BGR2GRAY);
+    flat8.dispose();
+    doc = textPageStrength(flatGray);
+    flatGray.dispose();
+  }
   final blend = 0.75 + 0.25 * doc;
   final out = cv.addWeighted(flat, blend, f, 1 - blend, 0);
   flat.dispose();
@@ -3976,17 +3985,22 @@ cv.Mat _fillFromAroundBody(cv.Mat img, cv.Mat hole) {
 /// edge. Dividing then removes the shadows but leaves
 /// the colour as it is. Also returns the colour areas (500 px) when they
 /// cover more than nothing and at most [kCpMax] of the page, else null.
-(cv.Mat, cv.Mat?, cv.Mat?) paperBackgroundColour(cv.Mat f, {String? cacheKey}) {
+(cv.Mat, cv.Mat?, cv.Mat?) paperBackgroundColour(cv.Mat f, {String? cacheKey, cv.Mat? areas}) {
   final h = f.rows;
   final w = f.cols;
   final s = 500.0 / math.max(h, w);
   final sw = math.max(1, (w * s).toInt());
   final sh = math.max(1, (h * s).toInt());
-  final f8 = f.convertTo(cv.MatType.CV_8UC3, beta: _trunc);
-  final small = cv.resize(f8, (sw, sh), interpolation: cv.INTER_AREA);
-  f8.dispose();
-  final col = colourAreas(small);
-  small.dispose();
+  final cv.Mat col;
+  if (areas != null && areas.cols == sw && areas.rows == sh) {
+    col = areas.clone();
+  } else {
+    final f8 = f.convertTo(cv.MatType.CV_8UC3, beta: _trunc);
+    final small = cv.resize(f8, (sw, sh), interpolation: cv.INTER_AREA);
+    f8.dispose();
+    col = colourAreas(small);
+    small.dispose();
+  }
   final share = cv.countNonZero(col) / (sw * sh);
   final (bg, edges) = paperBackground(f, cacheKey: cacheKey);
   if (share == 0 || share > kCpMax) {
@@ -4112,6 +4126,15 @@ cv.Mat _fillFromAroundBody(cv.Mat img, cv.Mat hole) {
 /// Reference `colour_share`: the share of the page covered by colour areas,
 /// at 500 px after a gray-world balance.
 double colourShare(cv.Mat bgr) {
+  final (share, col) = colourShareAreas(bgr);
+  col.dispose();
+  return share;
+}
+
+/// [colourShare] and the colour areas it found (500 px, 255 inside; the
+/// caller owns the Mat). Auto hands them on to its shadow step
+/// ([shadowFreePage]) instead of finding them a second time.
+(double, cv.Mat) colourShareAreas(cv.Mat bgr) {
   final h = bgr.rows;
   final w = bgr.cols;
   final s = 500 / math.max(h, w);
@@ -4132,8 +4155,7 @@ double colourShare(cv.Mat bgr) {
   final col = colourAreas(merged);
   merged.dispose();
   final share = cv.countNonZero(col) / (col.rows * col.cols);
-  col.dispose();
-  return share;
+  return (share, col);
 }
 
 /// Reference `gentle_colour` (colour pages: a cover, a poster, a photo),
@@ -4696,15 +4718,17 @@ double _medianOf(List<double> v) {
 /// switch off, the R2 Auto ([autoFrom]).
 cv.Mat autoV3From(cv.Mat dn, {String? cacheKey}) {
   if (!DebugSwitches.textClean) return autoFrom(dn, cacheKey: cacheKey, protect: true);
-  final share = colourShare(dn);
+  final (share, areas) = colourShareAreas(dn);
   if (share >= kCpGentle) {
+    areas.dispose();
     PerfLog.tagged('PAGE', {'colour_areas': share.toStringAsFixed(2), 'path': 'gentle'}, isolate: 'worker');
     return gentleColour(dn);
   }
   final out = _part('text_clean', () {
     final sw = Stopwatch()..start();
     final report = TextCleanReport();
-    final flat = shadowFreePage(dn, cacheKey: cacheKey);
+    final flat = shadowFreePage(dn, cacheKey: cacheKey, areas: areas);
+    areas.dispose();
     final out = textCleanIfPaper(flat, report: report, judge: dn);
     flat.dispose();
     _logTextClean('auto', report, sw.elapsedMilliseconds, colourAreas: share);
@@ -4728,9 +4752,13 @@ cv.Mat autoV3From(cv.Mat dn, {String? cacheKey}) {
 /// come back as a copy: the step works at 500 px, so a thumbnail cost more
 /// than a page (0.5–1.7 s each on the owner's Huawei), and a shadow edge
 /// hardly shows at that size.
-cv.Mat shadowFreePage(cv.Mat dn, {String? cacheKey}) => _part('shadow_free', () {
+///
+/// [areas]: the page's colour areas when already found ([colourShareAreas],
+/// 500 px; not taken over), so they are not looked for again (~10 % of
+/// Auto's time).
+cv.Mat shadowFreePage(cv.Mat dn, {String? cacheKey, cv.Mat? areas}) => _part('shadow_free', () {
   if (math.max(dn.cols, dn.rows) < kShadowStepMinEdge) return dn.clone();
-  final f = _flatten(dn, cacheKey: cacheKey, protect: true);
+  final f = _flatten(dn, cacheKey: cacheKey, protect: true, areas: areas);
   f.colourAreas?.dispose();
   final out = f.flat.convertTo(cv.MatType.CV_8UC3, beta: _trunc);
   f.flat.dispose();

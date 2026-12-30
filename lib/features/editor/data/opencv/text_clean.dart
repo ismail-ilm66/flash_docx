@@ -64,27 +64,36 @@ const double kTextCleanMinPaper = 0.70;
 (double?, double) _paperCheck(cv.Mat bgr) {
   final long = math.max(bgr.cols, bgr.rows);
   final s = long > kTextCleanGateEdge ? kTextCleanGateEdge / long : 1.0;
-  final small = s < 1 ? cv.resize(bgr, ((bgr.cols * s).round(), (bgr.rows * s).round()), interpolation: cv.INTER_AREA) : bgr;
+  final small0 = s < 1 ? cv.resize(bgr, ((bgr.cols * s).round(), (bgr.rows * s).round()), interpolation: cv.INTER_AREA) : bgr;
+  final small = small0.isContinuous ? small0 : small0.clone();
   final f = small.convertTo(cv.MatType.CV_32FC3);
-  final bg = _paperBackground(f);
-  final r = cv.divide(f, bg);
-  final h = r.rows;
-  final w = r.cols;
-  final rv = _floats(r, 3);
-  for (final m in [f, bg, r]) {
-    m.dispose();
-  }
-  if (!identical(small, bgr)) small.dispose();
+  final up = _paperBackgroundUp(f);
+  f.dispose();
+  final h = small.rows;
+  final w = small.cols;
+  // Only every 4th pixel of every 4th row is used: the page over its paper
+  // there, as float32 (f / max(bg, 1), exactly as a full divide gives it).
+  final px = small.data;
+  final ud = up.data;
+  final bgv = ud.buffer.asFloat32List(ud.offsetInBytes, h * w * 3);
+  final q = Float32List(3);
   final paper = <double>[];
   var samples = 0;
   for (var y = 0; y < h; y += 4) {
     for (var x = 0; x < w; x += 4) {
       final j = (y * w + x) * 3;
-      final v = (rv[j] + rv[j + 1] + rv[j + 2]) / 3;
+      for (var c = 0; c < 3; c++) {
+        final b = bgv[j + c];
+        q[c] = px[j + c] / (b < 1 ? 1 : b);
+      }
+      final v = (q[0] + q[1] + q[2]) / 3;
       samples++;
       if (v > 0.85) paper.add(v);
     }
   }
+  up.dispose();
+  if (!identical(small, small0)) small.dispose();
+  if (!identical(small0, bgr)) small0.dispose();
   final share = samples == 0 ? 0.0 : paper.length / samples;
   if (math.max(w, h) < kTextCleanGateMinEdge || paper.length <= 1000) return (null, share);
   final med = _median(paper);
@@ -246,6 +255,14 @@ cv.Mat? _textClean(cv.Mat bgr, {required TextCleanLook look, required bool paper
   for (var i = 0, j = 0; i < n; i++, j += 3) {
     final mi = mInk[i];
     final mc = mCol[i];
+    // Plain paper (most of a page: no ink or colour area near it) is white
+    // whatever its tone; the full sum below gives exactly 255 there too.
+    if (mi == 0 && mc == 0) {
+      out[j] = 255;
+      out[j + 1] = 255;
+      out[j + 2] = 255;
+      continue;
+    }
     // Colour areas, flattened (FD Magic keeps part of the colour).
     final fb = _unit(rv[j] * inv);
     final fgc = _unit(rv[j + 1] * inv);
@@ -483,23 +500,25 @@ Float32List _deconvolve(Float32List g, int h, int w, double med, double blur, in
     sigV[i] = 1 - _unit(g[i] / med) + 1e-3;
   }
   final sig = _mat(h, w, cv.MatType.CV_32FC1, sigV);
-  var u = sig.clone();
+  final u = sig.clone();
   final s = blur * 0.9;
   final cap = cv.Mat.fromScalar(h, w, cv.MatType.CV_32FC1, cv.Scalar.all(1.5));
+  // The same buffers every round (was six new full-size Mats a round: on
+  // the owner's phone fresh memory costs as much as the arithmetic).
+  final est = cv.Mat.empty();
+  final ratio = cv.Mat.empty();
+  final corr = cv.Mat.empty();
   for (var r = 0; r < rounds; r++) {
-    final est = cv.gaussianBlur(u, (0, 0), s);
-    final est1 = est.convertTo(cv.MatType.CV_32FC1, beta: 1e-4);
-    final ratio = cv.divide(sig, est1);
-    final corr = cv.gaussianBlur(ratio, (0, 0), s);
-    final next = cv.multiply(u, corr);
-    final capped = cv.min(next, cap);
-    for (final m in [est, est1, ratio, corr, next, u]) {
-      m.dispose();
-    }
-    u = capped;
+    cv.gaussianBlur(u, (0, 0), s, dst: est);
+    est.convertTo(cv.MatType.CV_32FC1, inplace: true, beta: 1e-4);
+    cv.divide(sig, est, dst: ratio);
+    cv.gaussianBlur(ratio, (0, 0), s, dst: corr);
+    cv.multiply(u, corr, dst: u);
+    cv.min(u, cap, dst: u);
   }
-  cap.dispose();
-  sig.dispose();
+  for (final m in [est, ratio, corr, cap, sig]) {
+    m.dispose();
+  }
   final uv = _floats(u, 1);
   u.dispose();
   final out = Float32List(n);
@@ -527,6 +546,16 @@ final cv.Scalar _neutralBorder = cv.Scalar.all(double.maxFinite);
 /// The paper on a 1/4 copy: max filter (2 % of the short side), blur, back
 /// to full size; at least 1.
 cv.Mat _paperBackground(cv.Mat f) {
+  final up = _paperBackgroundUp(f);
+  final ones = cv.Mat.fromScalar(f.rows, f.cols, cv.MatType.CV_32FC3, cv.Scalar.all(1));
+  final out = cv.max(up, ones);
+  up.dispose();
+  ones.dispose();
+  return out;
+}
+
+/// [_paperBackground] before its floor of 1.
+cv.Mat _paperBackgroundUp(cv.Mat f) {
   final h = f.rows;
   final w = f.cols;
   final small = cv.resize(f, ((w * 0.25).round(), (h * 0.25).round()), interpolation: cv.INTER_AREA);
@@ -539,11 +568,7 @@ cv.Mat _paperBackground(cv.Mat f) {
   dil.dispose();
   final up = cv.resize(blur, (w, h), interpolation: cv.INTER_LINEAR);
   blur.dispose();
-  final ones = cv.Mat.fromScalar(h, w, cv.MatType.CV_32FC3, cv.Scalar.all(1));
-  final out = cv.max(up, ones);
-  up.dispose();
-  ones.dispose();
-  return out;
+  return up;
 }
 
 /// A new Mat holding a copy of [data] (bytes copied at once; dartcv4's
