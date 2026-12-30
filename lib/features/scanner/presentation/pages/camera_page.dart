@@ -483,6 +483,15 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
     _staleOutline?.cancel();
     _staleOutline = Timer(const Duration(milliseconds: 500), _dropOutline);
     final live = _live;
+    // v1.5: brightness (too dark) and glare are measured in every mode,
+    // before the outline's early return: ID card and passport modes have no
+    // live outline, so their frames never reached these checks.
+    if (_streaming && !_leaving && !_capturing) {
+      img.when(
+        nv21: (f) => _measureDark(f.bytes, f.width, f.height, f.width, nv21: true),
+        bgra8888: (f) => _measureDark(f.bytes, f.width, f.height, f.planes.isEmpty ? f.width * 4 : f.planes.first.bytesPerRow, nv21: false),
+      );
+    }
     // Round 11i, P1-21: no outline work from the shutter press until the
     // photo is saved (it competed with the capture and the worker).
     if (!_streaming || live == null || _leaving || _capturing || !_outlineWanted || _gate.off) return;
@@ -506,13 +515,11 @@ class _CameraViewState extends State<_CameraView> with WidgetsBindingObserver {
       // yuv_420_888toNv21), so their stride is the width; the planes'
       // bytesPerRow is the camera's own (padded) luma plane.
       nv21: (f) {
-        _measureDark(f.bytes, f.width, f.height, f.width, nv21: true);
         _logFrame(img, f.bytes.length, f.width, f.planes.length, f.planes.isEmpty ? null : f.planes.first.bytesPerRow, rotation);
         live.offerFrame(f.bytes, w: f.width, h: f.height, stride: f.width, nv21: true, rotation: rotation, savePng: save);
       },
       bgra8888: (f) {
         final stride = f.planes.isEmpty ? f.width * 4 : f.planes.first.bytesPerRow;
-        _measureDark(f.bytes, f.width, f.height, stride, nv21: false);
         _logFrame(img, f.bytes.length, stride, f.planes.length, stride, rotation);
         live.offerFrame(f.bytes, w: f.width, h: f.height, stride: stride, nv21: false, rotation: rotation, savePng: save);
       },
