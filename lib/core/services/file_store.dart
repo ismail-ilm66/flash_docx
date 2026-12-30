@@ -462,10 +462,11 @@ class FileStore {
   /// colour protection on Auto and Colour boost; 12, R2-03 / R2-04: faint
   /// text protection, ink colour lift; 13, owner's 20 Dec reference: colour
   /// areas filled by blur instead of inpaint; 14, v1.5: Auto and FD Magic
-  /// clean text and background apart). R2-01:
+  /// clean text and background apart; 15, v1.5 Build 2.4.12: Colour boost
+  /// too, and Auto's stress-test tuning). R2-01:
   /// part of [resultKey] only. Saved pages keep the look they were made
   /// with until the user edits them; nothing is deleted on an update.
-  static const int renderVersion = 14;
+  static const int renderVersion = 15;
 
   /// Export temp + the documents' export page caches (Settings → Clear
   /// temp). R2-01: the pages' display images and thumbnails stay: they

@@ -323,7 +323,12 @@ enum TextCleanLook {
   auto(curve: 2.4, sharpen: 0.7, fullDark: 0.26, minDark: 0.72, colour: 1.0, flatColour: 1.0, keepLight: 0.5),
 
   /// FD Magic: half the colour, a little darker and crisper.
-  fdMagic(curve: 3.0, sharpen: 0.9, fullDark: 0.22, minDark: 0.80, colour: 0.5, flatColour: 0.6, keepLight: 0.4);
+  fdMagic(curve: 3.0, sharpen: 0.9, fullDark: 0.22, minDark: 0.80, colour: 0.5, flatColour: 0.6, keepLight: 0.4),
+
+  /// Colour boost (v1.5 Build 2.4.12): Auto with coloured ink and colour
+  /// areas 1.35x as colourful (the R2 Colour boost's chroma); black ink
+  /// and white paper as Auto.
+  colorBoost(curve: 2.4, sharpen: 0.7, fullDark: 0.26, minDark: 0.72, colour: 1.35, flatColour: 1.35, keepLight: 0.5);
 
   const TextCleanLook({
     required this.curve,
@@ -351,7 +356,8 @@ enum TextCleanLook {
   final double fullDark;
   final double minDark;
 
-  /// Share of the ink's colour kept, and of colour areas'.
+  /// Share of the ink's colour kept, and of colour areas' (above 1: more
+  /// colourful than the photo).
   final double colour;
   final double flatColour;
 

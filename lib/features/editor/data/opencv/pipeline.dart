@@ -4533,10 +4533,21 @@ extension on cv.Mat {
 }
 
 /// "Colour boost": Auto with stronger colours (stamps, highlighter).
-cv.Mat colorBoostFilter(cv.Mat bgr) => autoFilter(bgr, chroma: 1.35, protect: true);
+cv.Mat colorBoostFilter(cv.Mat bgr) {
+  if (!DebugSwitches.textClean) return autoFilter(bgr, chroma: 1.35, protect: true);
+  final dn = denoise(bgr);
+  final out = colorBoostFrom(dn);
+  dn.dispose();
+  return out;
+}
 
-/// [colorBoostFilter] from an already cleaned page.
-cv.Mat colorBoostFrom(cv.Mat dn, {String? cacheKey}) => autoFrom(dn, chroma: 1.35, cacheKey: cacheKey, protect: true);
+/// [colorBoostFilter] from an already cleaned page. v1.5 Build 2.4.12: the
+/// text clean, like Auto ([autoV3From]), with 1.35x the colour (was the R2
+/// Auto with chroma 1.35: about 3x Auto's time, 4.5 s a page on the
+/// owner's phone, and its grey specks and bold text); colour pages and
+/// pictures keep their paths (gentle colour; the R2 Colour boost).
+cv.Mat colorBoostFrom(cv.Mat dn, {String? cacheKey}) =>
+    autoV3From(dn, cacheKey: cacheKey, look: TextCleanLook.colorBoost, oldChroma: 1.35);
 
 // ---------------------------------------------------------------------------
 // v1.4 B23-2: "FD Magic" (a separate filter; Auto stays the v1.0.3+11 Auto)
@@ -4716,8 +4727,12 @@ double _medianOf(List<double> v) {
 /// with background and text apart ([textClean]): white paper, no grey
 /// specks, letters as thick as on paper. With the `text_clean_enabled`
 /// switch off, the R2 Auto ([autoFrom]).
-cv.Mat autoV3From(cv.Mat dn, {String? cacheKey}) {
-  if (!DebugSwitches.textClean) return autoFrom(dn, cacheKey: cacheKey, protect: true);
+///
+/// [look] and [oldChroma] (the R2 Auto's colour, for the switch-off and
+/// not-paper paths): Colour boost is this with more colour
+/// ([colorBoostFrom]).
+cv.Mat autoV3From(cv.Mat dn, {String? cacheKey, TextCleanLook look = TextCleanLook.auto, double oldChroma = 1.10}) {
+  if (!DebugSwitches.textClean) return autoFrom(dn, chroma: oldChroma, cacheKey: cacheKey, protect: true);
   final (share, areas) = colourShareAreas(dn);
   if (share >= kCpGentle) {
     areas.dispose();
@@ -4729,14 +4744,14 @@ cv.Mat autoV3From(cv.Mat dn, {String? cacheKey}) {
     final report = TextCleanReport();
     final flat = shadowFreePage(dn, cacheKey: cacheKey, areas: areas);
     areas.dispose();
-    final out = textCleanIfPaper(flat, report: report, judge: dn);
+    final out = textCleanIfPaper(flat, look: look, report: report, judge: dn);
     flat.dispose();
-    _logTextClean('auto', report, sw.elapsedMilliseconds, colourAreas: share);
+    _logTextClean(look == TextCleanLook.colorBoost ? 'color_boost' : 'auto', report, sw.elapsedMilliseconds, colourAreas: share);
     return out;
   });
   // Not plain paper (a photo of a card on stone, a product box): the R2
   // Auto, which keeps pictures as pictures.
-  return out ?? autoFrom(dn, cacheKey: cacheKey, protect: true);
+  return out ?? autoFrom(dn, chroma: oldChroma, cacheKey: cacheKey, protect: true);
 }
 
 /// v1.5 (owner's phone, 30 Dec): the page with its shadows taken out by the
